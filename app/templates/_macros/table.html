@@ -1,0 +1,84 @@
+{% import '_macros/fmt.html' as fmt %}
+{% import '_macros/ui.html' as ui %}
+
+{# Tabela densa do handoff §4.7: 7 colunas, contêiner com overflow-x, campos
+   secundários como segunda linha dentro da célula principal. #}
+{% macro dense_table(itens) %}
+<div class="dense-wrap">
+    <div class="dense-head">
+        <span>Paciente</span><span>Procedimento</span><span>Data</span>
+        <span>Médico</span><span>Convênio / Unidade</span><span>Espera</span>
+        <span style="text-align:right">Ações</span>
+    </div>
+    {% for c in itens %}{{ dense_row(c) }}{% endfor %}
+</div>
+{% endmacro %}
+
+{% macro dense_row(c) %}
+{% set sem_convenio = not (c.ConvenioCod and c.ConvenioCod != 0) %}
+{% set eh_sus = c.ConvenioCod in [129, 130, 131, 132] %}
+<div class="dense-row"
+    data-empresa="{{ c.EmpresaNome }}" data-medico="{{ c.MedicoNome }}"
+    data-convenio="{{ c.ConvenioNome }}" data-marca="{{ c.Marca }}"
+    data-paciente="{{ c.PacienteNome|lower }}" data-cod="{{ c.PacienteID }}"
+    data-solicitacao="{{ c.SolicitacaoID }}"
+    data-solicitacao-iso="{{ c.DataSolicitacao.strftime('%Y-%m-%d') if c.DataSolicitacao else '' }}"
+    data-sync="{{ c.Data_Sincronizacao.strftime('%Y-%m-%dT%H:%M:%S') if c.Data_Sincronizacao else '' }}">
+
+    <div>
+        <div class="dense-strong" title="{{ c.PacienteNome }}">{{ c.PacienteNome }}</div>
+        <div class="dense-sub is-mono">{{ c.SolicitacaoID }} · pront. {{ c.PacienteID }}{% if c.PacienteTelefone %} · {{ fmt.telefone(c.PacienteTelefone) }}{% endif %}</div>
+    </div>
+    <div>
+        {%- set proc = fmt.procedimentos(c.Procedimentos)|trim -%}
+        <div title="{{ proc }}">{{ proc }}</div>
+        <div class="dense-sub">{{ c.StatusNome }}</div>
+    </div>
+    <div>{{ c.DataSolicitacao_str or '—' }}</div>
+    <div title="{{ c.MedicoNome }}">{{ c.MedicoNome or '—' }}</div>
+    <div>
+        <div title="{{ c.ConvenioNome }}">{% if sem_convenio %}<span class="chip chip-warn">Sem convênio</span>{% else %}{{ c.ConvenioNome }}{% endif %}</div>
+        <div class="dense-sub" title="{{ c.Unidade }}">{{ c.Unidade or ([c.EmpresaNome, c.Marca]|select|join(' · ')) or '—' }}</div>
+    </div>
+    <div>{{ ui.chip(c.EsperaFmt or c.DuracaoAtual or '—', 'alert' if c.IsUrgente else 'mute') }}</div>
+    <div class="dense-actions">
+        {% if sem_convenio %}
+            {% if not eh_sus %}
+            <a href="#" class="btn btn-success btn-sm is-disabled" aria-disabled="true"
+               title="Informe o convênio na solicitação">Agendar</a>
+            {% endif %}
+            <button type="button" class="btn btn-secondary btn-sm" disabled
+                title="Informe o convênio na solicitação">Autorizar agora</button>
+        {% else %}
+            {% if not eh_sus %}
+            <button type="button" class="btn btn-success btn-sm js-agendar"
+                    data-codigo="{{ c.SolicitacaoID }}"
+                    data-paciente="{{ c.PacienteNome }}"
+                    data-cod="pront. {{ c.PacienteID }}">Agendar</button>
+            {% endif %}
+            <form method="POST" action="{{ url_for('autorizacao.autorizar') }}"
+                  class="form-autorizar"
+                  data-nome="{{ c.PacienteNome }}"
+                  data-cod="{{ c.SolicitacaoID }} · pront. {{ c.PacienteID }}">
+                <input type="hidden" name="SolicitacaoID" value="{{ c.SolicitacaoID }}">
+                <button type="submit"
+                    class="btn btn-sm {{ 'btn-success' if eh_sus else 'btn-secondary' }}"
+                    title="Envia para autorização na etapa de Documentação">Autorizar agora</button>
+            </form>
+        {% endif %}
+        {{ ui.icon_button('fa-pen', 'Editar', "abrirModalEdicao('" ~ c.SolicitacaoID ~ "')") }}
+        {# Comentar existe no card e precisa existir aqui também: alternar para a
+           tabela não pode tirar uma ação. Como ícone, para caber nos 152px da
+           coluna; a contagem vai no title e no badge. #}
+        <button type="button"
+            class="icon-btn btn-comentar {% if sem_convenio %}is-disabled{% endif %}"
+            data-status="{{ c.StatusHistoricoID }}" data-solicitacao="{{ c.SolicitacaoID }}"
+            title="Comentários ({{ c.ComentariosCount or 0 }})"
+            aria-label="Comentários"
+            {% if sem_convenio %}disabled{% endif %}>
+            <i class="fa-regular fa-comment"></i>
+            {% if c.ComentariosCount %}<span class="icon-btn-badge qtd-comentarios">{{ c.ComentariosCount }}</span>{% endif %}
+        </button>
+    </div>
+</div>
+{% endmacro %}

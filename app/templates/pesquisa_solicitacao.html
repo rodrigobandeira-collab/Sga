@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% block title %}Pesquisa de Solicitações{% endblock %}
+
+{% block content %}
+
+<link rel="stylesheet" href="{{ url_for('static', filename='css/autorizacao.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pesquisa.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
+
+<style>
+    /* ======================================================
+   🔽 ROLAGEM SOMENTE NA ÁREA DOS CARDS
+   ====================================================== */
+    .scroll-cards {
+        max-height: calc(100vh - 240px);
+        /* Ajuste conforme necessário */
+        overflow-y: auto;
+        margin-top: 10px;
+        padding-right: 10px;
+    }
+
+    .scroll-cards::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .scroll-cards::-webkit-scrollbar-thumb {
+        background: #888;
+        border-radius: 6px;
+    }
+
+    .scroll-cards::-webkit-scrollbar-thumb:hover {
+        background: #555;
+    }
+
+    /* Margem padrão dos cards */
+    .scroll-cards .card {
+        margin-bottom: 15px;
+    }
+</style>
+
+<div class="container-principal pesquisa-container">
+
+    <h2 class="pesquisa-title">Pesquisa de Solicitações</h2>
+
+    <!-- 🔍 Barra de busca + botão voltar -->
+    <div class="pesquisa-header">
+
+        <form method="GET" action="{{ url_for('autorizacao.pesquisa_solicitacao') }}" class="pesquisa-form input-group">
+            <input type="text" name="q" class="form-control pesquisa-input"
+                placeholder="Paciente, Prontuário ou Solicitação" value="{{ termo or '' }}">
+            <button class="btn btn-primary btn-buscar-solicitacao">Buscar</button>
+        </form>
+
+        <a href="{{ url_for('autorizacao.autorizacao_orientador') }}" class="btn-voltar">⬅ Voltar</a>
+    </div>
+
+    <div class="pesquisa-meta">
+        <h4>Resultados da busca: "{{ termo }}"</h4>
+        {% if cards %}
+        <span class="resultado-contador">{{ cards|length }} resultado(s)</span>
+        {% endif %}
+    </div>
+
+    {% if cards|length == 0 %}
+    <p class="text-danger">Nenhum resultado encontrado.</p>
+    {% endif %}
+
+    <!-- ======================================================
+         🔽 LISTA DE CARDS COM ROLAGEM
+         ====================================================== -->
+    <div class="cards-container scroll-cards resultado-container">
+
+        {% for a in cards %}
+        {% set sem_convenio = not (a.ConvenioCod and a.ConvenioCod != 0) %}
+        <div class="card {% if sem_convenio %}sem-convenio{% endif %}" data-solicitacao="{{ a.SolicitacaoID }}" data-status="{{ a.StatusID }}">
+
+            <!-- Quantidade de procedimentos -->
+            <span class="badge-proc">{{ a.Procedimentos|length }}</span>
+
+            <!-- Botão Auditoria -->
+            <button class="btn-auditoria" title="Ver histórico de auditoria"
+                onclick="abrirModalAuditoria('{{ a.SolicitacaoID }}')">🧾</button>
+            {% if a.StatusID not in [14, 15, 16, 20] %}
+            <button class="btn-editar-icon" title="Editar dados do paciente"
+                onclick="abrirModalEdicao('{{ a.SolicitacaoID }}')">✏️</button>
+            {% endif %}
+
+
+            <h2>{{ a.PacienteNome }}</h2>
+
+            <p><strong>Solicitação:</strong> {{ a.SolicitacaoID }}</p>
+            <p><strong>Prontuário:</strong> {{ a.PacienteID }}</p>
+
+            <p><strong>Procedimentos:</strong></p>
+            <ul>
+                {% for p in a.Procedimentos %}
+                <li>{{ p }}</li>
+                {% endfor %}
+            </ul>
+
+            <p><strong>Lateralidade:</strong> {{ a.Lateralidade }}</p>
+            <p><strong>Data:</strong> {{ a.DataRegistro }}</p>
+            <p><strong>Médico:</strong> {{ a.MedicoNome }}</p>
+            {% if sem_convenio %}
+            <div class="bloco-alerta-convenio">
+                <p><strong>Convênio:</strong> <span class="convenio-nao-informado">— Não informado —</span></p>
+                <p class="alerta-convenio"><strong>⚠️ Obrigatório informar o convênio para enviar o paciente para qualquer etapa. Use Editar para incluir.</strong></p>
+            </div>
+            {% else %}
+            <p><strong>Convênio:</strong> {{ a.ConvenioNome }}</p>
+            {% endif %}
+            <p><strong>Empresa:</strong> {{ a.EmpresaNome }}</p>
+            <p><strong>Marca:</strong> {{ a.Marca }}</p>
+            <p><strong>Status:</strong> {{ a.StatusNome }}</p>
+            {% if a.StatusID in [14,15,20] %}
+            <p><strong>Data da Cirurgia:</strong> {{ a.DataCirurgia }}</p>
+            <p><strong>Início:</strong> {{ a.HoraInicio }}</p>
+            <p><strong>Fim:</strong> {{ a.HoraFim }}</p>
+            {% endif %}
+
+
+            <p>⏱ <b>Duração:</b> {{ a.DuracaoAtual or '-' }}</p>
+
+            <!-- ======================================================
+                 BOTÕES DO CARD
+            ======================================================= -->
+            <div class="card-buttons">
+
+                <!-- Comentários -->
+                <a href="javascript:void(0)" class="btn-comentar {% if sem_convenio %}disabled{% endif %}" data-status="{{ a.StatusHistoricoID }}"
+                    data-solicitacao="{{ a.SolicitacaoID }}" onclick="{% if sem_convenio %}return false;{% else %}openComentarioModal('{{ a.StatusHistoricoID }}'){% endif %}">
+                    Comentar (<span class="qtd-comentarios">{{ a.ComentariosCount or 0 }}</span>)
+                </a>
+
+                <!-- Botão Anexos -->
+                <button class="btn-anexos" {% if sem_convenio %}disabled title="Informe o convênio na solicitação"{% endif %}
+                    onclick="{% if not sem_convenio %}abrirModalAnexosPesquisa('{{ a.SolicitacaoID }}','{{ a.PacienteID }}'){% endif %}">
+                    Anexos
+                </button>
+
+                <!-- Botão Vincular Requisição -->
+                <button class="btn btn-sm btn-req-vincular" {% if sem_convenio %}disabled title="Informe o convênio na solicitação"{% endif %}
+                    onclick="{% if not sem_convenio %}abrirModalVincularRequisicao('{{ a.SolicitacaoID }}'){% endif %}" title="Vincular requisição">
+                    📋 Vincular Requisição
+                </button>
+
+                <!-- ⭐ BOTÃO ADICIONAR PROCEDIMENTO (só habilita na etapa 4 e com convênio) -->
+                {% if a.StatusID == 4 and not sem_convenio %}
+                <button class="btn-add-proc" onclick="abrirModalAdicionarProcedimento('{{ a.SolicitacaoID }}')">
+                    ➕ Procedimento
+                </button>
+                {% else %}
+                <button class="btn-add-proc" disabled style="background:#ccc; cursor:not-allowed; opacity:0.6;"
+                    title="{% if sem_convenio %}Informe o convênio na solicitação{% else %}Disponível apenas na etapa Documentação{% endif %}">
+                    ➕ Procedimento
+                </button>
+                {% endif %}
+
+            </div>
+        </div>
+
+        {% endfor %}
+    </div>
+</div>
+
+<div id="comentarioModal" class="modal"></div>
+
+<!-- ======================================================
+     IMPORTAÇÃO DOS MODAIS
+========================================================== -->
+{% include 'modal-status-orientacao.html' %}
+{% include 'modal-edicao.html' %}
+{% include 'modal_auditoria.html' %}
+{% include 'componentes/modal_anexos.html' %}
+{% include 'componentes/modal_procedimento.html' %}
+{% include 'componentes/modal_vincular_requisicao.html' %}
+
+<!-- ======================================================
+     JS EXCLUSIVO DA PÁGINA
+========================================================== -->
+<script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
+<script src="{{ url_for('static', filename='js/pesquisa_solicitacao.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-status-orientacao.js') }}"></script>
+<script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-vincular-requisicao.js') }}"></script>
+
+{% endblock %}

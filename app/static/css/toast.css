@@ -1,0 +1,34 @@
+/* ================================
+   ✔ FIXA O TOAST SEM MEXER NA TELA
+   ================================ */
+.toast {
+    position: fixed !important;
+    top: 20px;
+    right: 20px;
+    z-index: 99999 !important;
+
+    background: #333;
+    color: white;
+    padding: 12px 20px;
+    border-radius: 8px;
+
+    opacity: 0;
+    transform: translateY(-20px);
+    transition: opacity .3s ease, transform .3s ease;
+
+    max-width: 300px;
+    font-size: 15px;
+
+    pointer-events: none; /* não atrapalha cliques */
+}
+
+/* Quando o toast aparece */
+.toast.show {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* Tipos de mensagens */
+.toast.success { background: #28a745; }
+.toast.error   { background: #dc3545; }
+.toast.info    { background: #0d6efd; }

@@ -1,0 +1,33 @@
+{# Casca das telas no padrão SGA (handoff_autorizacao/README.md, item 2).
+   .app + .sidebar + .main, com os blocos header / content / scripts. #}
+<!doctype html>
+<html lang="pt-br">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}SGA{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/sga.css') }}">
+    {% block head %}{% endblock %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/menu-modo.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dialogo.css') }}">
+{# Antes de qualquer script de tela: o dialogo.js troca o window.alert, e um
+   alert disparado durante o carregamento já precisa cair na caixa do sistema. #}
+<script src="{{ url_for('static', filename='js/dialogo.js') }}"></script>
+</head>
+<body>
+    <div class="app">
+        {% include 'partials/sidebar_sga.html' %}
+        <main class="main">
+            {% include 'partials/topbar_modo.html' %}
+            {% block header %}{% endblock %}
+            <div class="content">{% block content %}{% endblock %}</div>
+        </main>
+    </div>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

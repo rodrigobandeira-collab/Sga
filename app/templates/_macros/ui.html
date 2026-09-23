@@ -1,0 +1,54 @@
+{# Componentes de uso geral. Nenhum define cor ou tamanho aqui: tudo por classe
+   de sgc.css (PADROES.md §1). #}
+
+{% macro chip(texto, variante='mute') %}
+<span class="chip chip-{{ variante }}">{{ texto }}</span>
+{% endmacro %}
+
+{% macro icon_button(icone, titulo, onclick='', desabilitado=false) %}
+<button type="button" class="icon-btn" title="{{ titulo }}" aria-label="{{ titulo }}"
+    {% if desabilitado %}disabled{% elif onclick %}onclick="{{ onclick }}"{% endif %}>
+    <i class="fa-solid {{ icone }}"></i>
+</button>
+{% endmacro %}
+
+{% macro empty_state(titulo, dica='', url_limpar='') %}
+<div class="empty-state">
+    <div class="empty-state-title">{{ titulo }}</div>
+    {% if dica %}<div class="empty-state-hint">{{ dica }}</div>{% endif %}
+    {% if url_limpar %}<a class="link-btn" href="{{ url_limpar }}">Limpar filtros</a>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro skeletons(n=8) %}
+{% for _ in range(n) %}<div class="skeleton"></div>{% endfor %}
+{% endmacro %}
+
+{# Diálogo de confirmação. Um só por página: o script preenche nome, código e
+   destino conforme o botão que disparou. #}
+{% macro confirm_dialog() %}
+<div class="dialog-backdrop" id="dlgConfirmar" hidden>
+    <div class="dialog" role="dialog" aria-modal="true"
+         aria-labelledby="dlgTitulo" aria-describedby="dlgTexto">
+        <h2 class="dialog-title" id="dlgTitulo">Enviar para autorização?</h2>
+        <p class="dialog-body" id="dlgTexto">
+            A solicitação sai da lista de pendentes e passa a ser tratada pela
+            equipe de autorização.
+        </p>
+
+        <div class="dialog-alvo">
+            <div class="dialog-alvo-nome" id="dlgNome"></div>
+            <div class="dialog-alvo-cod" id="dlgCod"></div>
+            <div class="dialog-alvo-destino">
+                <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+                <span>Etapa: <strong id="dlgEtapa">Documentação</strong></span>
+            </div>
+        </div>
+
+        <div class="dialog-actions">
+            <button type="button" class="btn btn-secondary" id="dlgCancelar">Cancelar</button>
+            <button type="button" class="btn btn-primary" id="dlgConfirmar">Enviar para autorização</button>
+        </div>
+    </div>
+</div>
+{% endmacro %}

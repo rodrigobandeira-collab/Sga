@@ -1,0 +1,178 @@
+{# Itens da fila de exames. Também é o parcial do scroll infinito.
+
+   As ações não são fixas: vêm de status_transicao (card.Destinos), como no
+   resto do sistema. Fixar "Pré Autorização" e "Agendada" no template faria a
+   tela ignorar o fluxo configurado em Configurações. #}
+{% import '_macros/fmt.html' as fmt %}
+{# Fila de agendamento (sem autorização): não tem "Enviar para", e o botão de
+   agendar chama-se só "Agendar". #}
+{% set agendamento = endpoint is defined and endpoint == 'exames.fila_agendamento' %}
+
+{% if view == 'cards' %}
+  {% for p in pedidos %}
+  <article class="card" data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}">
+    <div class="card__head">
+      <div class="card__id">
+        <div class="card__name">{{ p.PacienteNome }}</div>
+        <div class="card__meta">pedido {{ p.PedidoID }} · pront. {{ p.PacienteID }}</div>
+      </div>
+      <div class="card__tags">
+        <span class="tag tag--{{ p.TipoSlug }}">{{ p.TipoExame|capitalize }}</span>
+        {# Desde quando o pedido está NESTA etapa: o marco é a última
+           movimentação registrada e, quem nunca se moveu, a data do pedido. #}
+        <span class="chip {% if p.EsperaAlerta %}chip--alert{% else %}chip--muted{% endif %}"
+              title="Nesta etapa desde {{ p.EtapaDesdeFmt or '—' }}">na etapa há {{ p.EsperaFmt or '—' }}</span>
+      </div>
+    </div>
+
+    <div class="card__proc">
+      <div class="card__proc-label">
+        {% if p.Exames|length > 1 %}{{ p.Exames|length }} exames{% else %}Exame{% endif %}
+      </div>
+      <div>
+        {%- for ex in p.Exames -%}
+          {%- if not loop.first %} · {% endif -%}
+          {{ ex.NomeExame }}{% if ex.Lateralidade %} ({{ ex.Lateralidade }}){% endif %}
+        {%- endfor -%}
+      </div>
+    </div>
+
+    <dl class="card__fields">
+      <dt>Data</dt><dd>{{ p.DataFmt }}</dd>
+      <dt>Médico</dt><dd>{{ p.MedicoNome or '—' }}</dd>
+      <dt>Convênio</dt><dd>{{ p.ConvenioNome or '—' }}</dd>
+      <dt>Atendimento</dt><dd class="mono">{{ p.Atendimento or '—' }}</dd>
+      <dt>Telefone</dt><dd class="mono">{{ p.TelefoneFmt }}</dd>
+    </dl>
+
+    {# Mesma grade da tela de cirurgias. A chave do pedido (EXI3097) faz o
+       papel do SolicitacaoID nas tabelas auxiliares — ver exames.chave_pedido. #}
+    {# Na fila de AGENDAMENTO o card tem uma ação só: agendar. Anexos,
+       comentários, lembrete, pendência e desfazer são do fluxo de autorização —
+       ali continuam todos. #}
+    {% if agendamento %}
+    <div class="card__actions card__actions--1">
+      {% if p.StatusID in (12, 35) %}
+      {% set _exs = [] %}
+      {% for ex in p.Exames %}{% set _ = _exs.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
+      <button type="button" class="btn btn--primary btn--grid js-agendar-mv"
+              data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
+              data-paciente-id="{{ p.PacienteID }}"
+              data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
+              data-exames='{{ _exs|tojson }}'>Agendar</button>
+      {% else %}
+      <button type="button" class="btn btn--primary btn--grid" disabled
+              title="A etapa atual não permite agendar">Agendar</button>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="card__actions">
+      {% if not agendamento %}
+      <button type="button" class="btn btn--primary btn--grid js-enviar-para"
+              data-item="{{ p.Exames[0].SolicitacaoExameID }}"
+              data-pedido="{{ p.PedidoID }}"
+              data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
+              data-status="{{ p.StatusID }}"
+              data-destinos='{{ p.Destinos|tojson }}'
+              {% if not p.Destinos %}disabled title="Nenhuma etapa de destino configurada"{% endif %}>Enviar para</button>
+      {% endif %}
+
+      {# "Agendar" nas etapas agendáveis: Liberada (12, veio da autorização) e
+         Para Agendar (35, fila de agendamento sem autorização). Na fila de
+         agendamento o rótulo é só "Agendar". #}
+      {% if p.StatusID in (12, 35) %}
+      {% set _exs = [] %}
+      {% for ex in p.Exames %}{% set _ = _exs.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
+      <button type="button" class="btn btn--{{ 'primary' if agendamento else 'grid btn--ok' }} btn--grid js-agendar-mv"
+              data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
+              data-paciente-id="{{ p.PacienteID }}"
+              data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
+              data-exames='{{ _exs|tojson }}'>{{ 'Agendar' if agendamento else 'Agendar no MV' }}</button>
+      {% endif %}
+
+      <button type="button" class="btn btn--grid btn-anexos"
+              onclick="abrirModalAnexos('{{ p.Chave }}', '{{ p.PacienteID }}', '{{ (p.PacienteNome or '')|replace("'", "\\'") }}')">
+        Anexos <span class="badge-anexo" id="contador-anexos-{{ p.Chave }}">{{ p.AnexosCount or 0 }}</span></button>
+
+      <a href="javascript:void(0)" class="btn btn--grid btn-comentar"
+         data-status="{{ p.Chave }}" data-solicitacao="{{ p.Chave }}"
+         onclick="openComentarioModal('{{ p.Chave }}')">
+        <span>Comentar (<span class="qtd-comentarios">{{ p.ComentariosCount or 0 }}</span>)</span></a>
+
+      <button type="button" class="btn btn--grid btn-lembrete {% if p.LembreteID %}definido{% endif %}"
+              data-solicitacao="{{ p.Chave }}"
+              data-lembreteid="{{ p.LembreteID or '' }}"
+              data-lembrete="{{ p.LembreteDataHora or '' }}"
+              data-mensagem="{{ p.LembreteMensagem or '' }}">Lembrar-me</button>
+
+      {# Mesma regra da cirurgia: o modal só tem ação nas etapas 5, 8, 7 e 21. #}
+      {% set pode_pendencia = p.StatusID in (5, 8, 7, 21) %}
+      <a href="#" class="btn btn--grid btn--warn btn-pendencia {% if not pode_pendencia %}disabled{% endif %}"
+         {% if not pode_pendencia %}aria-disabled="true" title="Pendência não se aplica a esta etapa"{% endif %}
+         onclick="event.preventDefault(); {% if pode_pendencia %}abrirModalPendencia('{{ p.Chave }}', '{{ p.StatusID }}');{% endif %}">Pendência</a>
+
+      {# Mesma regra da tela de cirurgias: de "Solicitação Recebida" (1) e
+         "Documentação" (4) não há etapa anterior para onde voltar. #}
+      <button type="button" class="btn btn--grid btn--danger js-desfazer"
+              data-item="{{ p.Exames[0].SolicitacaoExameID }}"
+              data-pedido="{{ p.PedidoID }}"
+              data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
+              {% if p.StatusID in (1, 4) %}disabled title="Não há etapa anterior para desfazer"{% endif %}>Desfazer</button>
+    </div>
+    {% endif %}
+  </article>
+  {% endfor %}
+
+{% else %}
+  {% for p in pedidos %}
+  <div class="dense__row" data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}">
+    <div class="cell">
+      <div class="cell__main">{{ p.PacienteNome }}</div>
+      <div class="cell__sub mono">pedido {{ p.PedidoID }} · pront. {{ p.PacienteID }} · {{ p.TelefoneFmt }}</div>
+    </div>
+    <div class="cell">
+      <div class="cell__main cell__main--regular">
+        {%- for ex in p.Exames -%}{%- if not loop.first %} · {% endif -%}{{ ex.NomeExame }}{%- endfor -%}
+      </div>
+      <div class="cell__sub">{{ p.TipoExame|capitalize }} · {{ p.Exames|length }} exame{{ 's' if p.Exames|length != 1 }}
+        · cód. {%- for ex in p.Exames %} {{ ex.CodigoExame }}{% if not loop.last %},{% endif %}{% endfor %}
+        {% if p.Exames|length > 1 and p.Detalhe %}
+        <button type="button" class="link-btn link-btn--inline js-detalhe" data-detalhe='{{ p.Detalhe|tojson }}'
+                title="Ver todos os exames deste pedido">ver {{ p.Exames|length }} exames</button>
+        {% endif %}
+      </div>
+    </div>
+    <div>{{ p.DataFmt }}</div>
+    <div class="truncate">{{ p.MedicoNome or '—' }}</div>
+    <div class="truncate">{{ p.ConvenioNome or '—' }}</div>
+    <div class="mono">{{ p.Atendimento or '—' }}</div>
+    {# Coluna própria, como em Todas as solicitações: é o número que se varre de
+       cima a baixo para achar o pedido parado. #}
+    <div class="{% if p.EsperaAlerta %}dem-fora{% endif %}"
+         title="Nesta etapa desde {{ p.EtapaDesdeFmt or '—' }}">
+      {{ p.EsperaFmt or '—' }}
+      <span class="cell__sub">na etapa</span>
+    </div>
+    <div class="dense__actions">
+      {% if not agendamento %}
+      <button type="button" class="btn btn--primary btn--sm js-enviar-para"
+              data-item="{{ p.Exames[0].SolicitacaoExameID }}"
+              data-pedido="{{ p.PedidoID }}"
+              data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
+              data-status="{{ p.StatusID }}"
+              data-destinos='{{ p.Destinos|tojson }}'
+              {% if not p.Destinos %}disabled title="Nenhuma etapa de destino configurada"{% endif %}>Enviar para</button>
+      {% endif %}
+      {% if p.StatusID in (12, 35) %}
+      {% set _exsd = [] %}
+      {% for ex in p.Exames %}{% set _ = _exsd.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
+      <button type="button" class="btn btn--primary btn--sm js-agendar-mv"
+              data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
+              data-paciente-id="{{ p.PacienteID }}"
+              data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
+              data-exames='{{ _exsd|tojson }}'>{{ 'Agendar' if agendamento else 'Agendar no MV' }}</button>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+{% endif %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Tela não configurada{% endblock %}
+
+{% block content %}
+<div class="container-principal">
+    <div class="container-header">
+        <h1>Tela: {{ tela_slug }}</h1>
+    </div>
+    <div class="alert alert-info" style="padding: 24px; margin: 20px; border-radius: 8px; background: #e7f3ff; border: 1px solid #b3d7ff;">
+        <p style="margin: 0 0 16px 0; font-size: 1.1em;">{{ mensagem }}</p>
+        <a href="{{ url_for('configuracoes.pagina_configuracoes') }}" class="btn btn-primary">
+            Ir para Configurações
+        </a>
+    </div>
+</div>
+{% endblock %}

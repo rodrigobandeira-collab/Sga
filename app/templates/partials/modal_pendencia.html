@@ -1,0 +1,210 @@
+<!-- ====================================================== -->
+<!-- 🔹 Modal de Pendência (registrar / resolver / confirmar) -->
+<!-- ====================================================== -->
+{# A aparência vem de css/modal-status.css, a mesma folha do modal
+   "Enviar para outra etapa". O <style> que havia aqui desenhava outra moldura,
+   com ✖, emojis nos botões e três cores de ação lado a lado. #}
+
+<div id="modalPendencia" class="modal-pendencia" role="dialog" aria-modal="true"
+     aria-labelledby="tituloPendencia">
+    <div class="modal-content">
+        <header class="mst-topo">
+            <div>
+                <h3 id="tituloPendencia">Registrar pendência</h3>
+                <p class="mst-sub" id="pendenciaSub"></p>
+            </div>
+            <button type="button" id="fecharModalPendencia" class="mst-fechar"
+                    title="Fechar" aria-label="Fechar">&times;</button>
+        </header>
+
+        <div class="mst-corpo">
+            <input type="hidden" id="pendenciaSolicitacao">
+            <label class="mst-rotulo" for="pendenciaDescricao">Descrição da pendência</label>
+            <textarea id="pendenciaDescricao" class="mst-area"
+                      placeholder="O que está faltando?"></textarea>
+            <p class="mst-nota">A guia vai para a etapa Pendente até a resolução ser confirmada.</p>
+        </div>
+
+        <footer class="mst-rodape" id="acoesRegistrarPendencia">
+            <button type="button" id="cancelarPendencia" class="mst-btn">Cancelar</button>
+            <button type="button" id="salvarPendencia" class="mst-btn mst-btn--ok">Salvar</button>
+        </footer>
+
+        <footer class="mst-rodape" id="acoesResolverPendencia" style="display:none;">
+            <button type="button" id="abrirAnexosPendencia" class="mst-btn">Ver anexos</button>
+            <button type="button" id="fecharResolver" class="mst-btn">Fechar</button>
+            <button type="button" id="resolverPendencia" class="mst-btn mst-btn--ok">Resolver</button>
+        </footer>
+
+        <footer class="mst-rodape" id="acoesConfirmarPendencia" style="display:none;">
+            <button type="button" id="devolverPendencia" class="mst-btn mst-btn--perigo">Devolver</button>
+            <button type="button" id="fecharConfirmar" class="mst-btn">Fechar</button>
+            <button type="button" id="confirmarPendencia" class="mst-btn mst-btn--ok">Confirmar resolução</button>
+        </footer>
+    </div>
+</div>
+
+<!-- 🔹 Container para Toasts -->
+<div id="toastContainer"></div>
+
+<script>
+console.log("🟠 Script de pendência carregado.");
+
+// ======================================================
+// 🔹 Função Toast
+// ======================================================
+function showToast(msg, tipo = "sucesso") {
+    const toast = document.createElement("div");
+    toast.className = `toast ${tipo === "erro" ? "erro" : ""}`;
+    toast.textContent = msg;
+    document.body.appendChild(toast);
+
+    setTimeout(() => toast.classList.add("show"), 100);
+    setTimeout(() => {
+        toast.classList.remove("show");
+        setTimeout(() => toast.remove(), 300);
+    }, 3000);
+}
+
+// ======================================================
+// 🔹 Mover card entre abas
+// ======================================================
+function moverCardDeAba(solicitacaoId, novoStatus) {
+    const card = document.querySelector(`.card[data-solicitacao='${solicitacaoId}']`);
+    if (!card) return;
+
+    const containers = {
+        7: "#coluna-pendentes",
+        21: "#coluna-aguardando",
+        6: "#coluna-autorizadas"
+    };
+
+    const destino = document.querySelector(containers[novoStatus]);
+    if (destino) destino.prepend(card);
+    card.dataset.status = novoStatus;
+
+    if (typeof atualizarCards === "function") atualizarCards();
+}
+
+// ======================================================
+// 🔹 Abrir Modal
+// ======================================================
+async function abrirModalPendencia(solicitacaoId, statusId) {
+    const modal = document.getElementById("modalPendencia");
+    const titulo = document.getElementById("tituloPendencia");
+    const descricao = document.getElementById("pendenciaDescricao");
+    const registrar = document.getElementById("acoesRegistrarPendencia");
+    const resolver = document.getElementById("acoesResolverPendencia");
+    const confirmar = document.getElementById("acoesConfirmarPendencia");
+    const btnAnexos = document.getElementById("abrirAnexosPendencia");
+
+    modal.dataset.solicitacao = solicitacaoId;
+    descricao.value = "";
+
+    if ([7, 21].includes(parseInt(statusId))) {
+        const resp = await fetch(`/pendencia/buscar/${solicitacaoId}`);
+        const data = await resp.json();
+        if (data.success && data.pendencia) descricao.value = data.pendencia.Descricao || "";
+    }
+
+    registrar.style.display = resolver.style.display = confirmar.style.display = "none";
+    if (statusId == 5 || statusId == 8) { titulo.textContent = "Registrar Pendência"; registrar.style.display = "flex"; }
+    else if (statusId == 7) { titulo.textContent = "Resolver Pendência"; resolver.style.display = "flex"; btnAnexos.style.display = "inline-block"; }
+    else if (statusId == 21) { titulo.textContent = "Pendência Resolvida — Aguardando Confirmação"; confirmar.style.display = "flex"; }
+
+    modal.style.display = "flex";
+}
+
+// ======================================================
+// 🔹 Execução central das ações
+// ======================================================
+async function executarAcaoPendencia(url, solicitacaoId, body) {
+    const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(body),
+    });
+    const data = await resp.json();
+    const modal = document.getElementById("modalPendencia");
+    modal.style.display = "none";
+
+    if (data.success) {
+        showToast(data.mensagem, "sucesso");
+        if (data.novo_status) moverCardDeAba(solicitacaoId, data.novo_status);
+    } else {
+        showToast("❌ " + (data.error || "Erro desconhecido."), "erro");
+    }
+}
+
+// ======================================================
+// 🔹 Registrar / Resolver / Confirmar / Devolver
+// ======================================================
+document.addEventListener("click", async (e) => {
+    const modal = document.getElementById("modalPendencia");
+    // Obtém o SolicitacaoID salvo no data attribute do modal
+    const solicitacaoId = modal.dataset.solicitacao;
+    // Obtém o valor atual da descrição no textarea
+    const descricao = document.getElementById("pendenciaDescricao").value.trim();
+
+    // ➡️ Ver Anexos
+    if (e.target.id === "abrirAnexosPendencia") {
+        const card = document.querySelector(`.card[data-solicitacao='${solicitacaoId}']`);
+        const pacienteId = card?.dataset.prontuario || "";
+        if (typeof window.abrirModalAnexos === "function") {
+            window.abrirModalAnexos(solicitacaoId, pacienteId);
+            const anexosModal = document.getElementById("modal-anexos");
+            if (anexosModal) {
+                modal.classList.add("is-behind");
+                if (!modal.dataset.anexosObserver) {
+                    const obs = new MutationObserver(() => {
+                        const aberto = getComputedStyle(anexosModal).display !== "none";
+                        if (!aberto) {
+                            modal.classList.remove("is-behind");
+                        }
+                    });
+                    obs.observe(anexosModal, { attributes: true, attributeFilter: ["style", "class"] });
+                    modal.dataset.anexosObserver = "1";
+                }
+            }
+        } else {
+            showToast("❌ Função de anexos não encontrada.", "erro");
+        }
+    }
+
+    // ➡️ Registrar Pendência (8 -> 7)
+    if (e.target.id === "salvarPendencia")
+        await executarAcaoPendencia("/pendencia/registrar", solicitacaoId, { SolicitacaoID: solicitacaoId, Descricao: descricao });
+
+    // ➡️ Resolver Pendência (7 -> 21)
+    if (e.target.id === "resolverPendencia" && await confirmar("Deseja marcar esta pendência como resolvida?"))
+        await executarAcaoPendencia("/pendencia/resolver", solicitacaoId, { SolicitacaoID: solicitacaoId, Descricao: descricao });
+
+    // ➡️ Confirmar Resolução (21 -> 6)
+    if (e.target.id === "confirmarPendencia" && await confirmar("Confirmar a resolução desta pendência?"))
+        // 💡 CORRIGIDO: Agora envia a Descrição
+        await executarAcaoPendencia("/pendencia/confirmar", solicitacaoId, { SolicitacaoID: solicitacaoId, Descricao: descricao });
+
+    // ➡️ Devolver Pendência (21 -> 7)
+    if (e.target.id === "devolverPendencia" && await confirmar("Deseja devolver esta pendência para revisão?"))
+        // 💡 CORRIGIDO: Agora envia a Descrição
+        await executarAcaoPendencia("/pendencia/devolver", solicitacaoId, { SolicitacaoID: solicitacaoId, Descricao: descricao });
+});
+
+// ======================================================
+// 🔹 Fechar modal + atualizar cards automaticamente
+// ======================================================
+document.addEventListener("click", async (e) => {
+    const modal = document.getElementById("modalPendencia");
+    const botoesFechar = ["cancelarPendencia", "fecharModalPendencia", "fecharResolver", "fecharConfirmar"];
+
+    if (botoesFechar.includes(e.target.id) || e.target === modal) {
+        modal.style.display = "none";
+        setTimeout(async () => {
+            if (typeof atualizarCards === "function") {
+                await atualizarCards();
+                showToast("🔄 Cards atualizados com sucesso!", "sucesso");
+            }
+        }, 250);
+    }
+});
+</script>

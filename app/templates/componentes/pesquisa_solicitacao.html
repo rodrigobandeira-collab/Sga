@@ -1,0 +1,163 @@
+<style>
+/* ============================================================
+   🔎 PÁGINA DE RESULTADOS – ESTILO PREMIUM
+   ============================================================ */
+
+/* Título */
+.resultado-titulo {
+    font-size: 1.6rem;
+    font-weight: 700;
+    margin-bottom: 18px;
+    color: #333;
+}
+
+/* Botão voltar */
+.btn-voltar {
+    background: #6c757d;
+    color: #fff !important;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    text-decoration: none;
+    display: inline-block;
+    margin-bottom: 20px;
+}
+.btn-voltar:hover {
+    background: #5a6268;
+}
+
+/* Container dos cards */
+.resultado-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    margin-top: 10px;
+}
+
+/* Cards */
+.resultado-container .card {
+    width: 320px;
+    min-height: 380px;
+    max-height: 520px;
+    padding: 16px;
+    border: 1px solid #ddd;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.08);
+    overflow-y: auto;
+}
+
+/* Esconde itens que não devem aparecer */
+.resultado-container .btn-auditoria,
+.resultado-container .btn-editar-icon,
+.resultado-container .btn-comentar,
+.resultado-container .btn-desfazer,
+.resultado-container .btn-pendencia,
+.resultado-container .btn-lembrete,
+.resultado-container .btn.btn-sm.btn-primary {
+    display: none !important;
+}
+
+/* Mostra apenas */
+.resultado-container .btn-status,
+.resultado-container .btn-anexos {
+    display: inline-flex !important;
+}
+
+/* Mensagem quando sem resultado */
+.sem-resultado {
+    font-size: 1.2rem;
+    font-weight: 600;
+    color: #a00;
+    text-align: center;
+    margin-top: 40px;
+}
+
+/* ============================================================
+   🔧 MODAL STATUS
+   ============================================================ */
+
+.modal-status {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    display: none;
+    justify-content: center;
+    align-items: center;
+    z-index: 99999;
+}
+
+.modal-status.show {
+    display: flex;
+}
+
+.modal-status .modal-content {
+    background: #fff;
+    border-radius: 10px;
+    padding: 20px 26px;
+    min-width: 380px;
+}
+
+.modal-status h3 {
+    font-size: 1.25rem;
+    margin-bottom: 12px;
+}
+
+.modal-status select {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+    margin-bottom: 15px;
+}
+
+.modal-status .btn {
+    padding: 8px 18px;
+    border-radius: 6px;
+    font-weight: 600;
+}
+
+
+</style>
+    .card {
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        padding: 15px;
+        box-shadow: 2px 2px 12px rgba(0,0,0,0.1);
+    }
+    .card h3 {
+        margin-top: 0;
+    }
+    .btn-status, .btn-anexos {
+        margin-right: 10px;
+    }
+
+<div class="container" style="padding: 30px;">
+    <h2>Resultados da Busca</h2>
+
+    <div class="cards-container" style="display:flex; flex-wrap:wrap; gap:20px;">
+        {% for a in autorizacoes %}
+        <div class="card" data-solicitacao="{{ a.SolicitacaoID }}" style="width:300px;">
+            
+            <h3>{{ a.PacienteNome }}</h3>
+            <p><b>Solicitação:</b> {{ a.SolicitacaoID }}</p>
+            <p><b>Prontuário:</b> {{ a.PacienteID }}</p>
+
+            <p><b>Procedimentos:</b></p>
+            <ul>
+                {% for p in a.Procedimentos %}
+                <li>{{ p }}</li>
+                {% endfor %}
+            </ul>
+
+            <p><b>Médico:</b> {{ a.MedicoNome }}</p>
+            <p><b>Convênio:</b> {{ a.ConvenioNome }}</p>
+            <p><b>Marca:</b> {{ a.Marca }}</p>
+
+            <button class="btn-status">Enviar para</button>
+            <button class="btn-anexos">Anexos</button>
+        </div>
+        {% endfor %}
+    </div>
+</div>

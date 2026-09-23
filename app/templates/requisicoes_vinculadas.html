@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+
+{% block title %}Requisições Vinculadas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/autorizacao.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/autorizacao_load.css') }}">
+
+<style>
+/* Override: autorizacao.css .btn { width: 100% } - botões header/filtros não ocupam linha toda */
+.req-vinculadas-page .req-vinculadas-header .btn,
+.req-vinculadas-page .req-filtros .btn { width: auto !important; min-width: auto; }
+.req-vinculadas-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.req-vinculadas-header h1 { margin: 0; font-size: 22px; flex-shrink: 0; }
+.req-vinculadas-header .btn { flex-shrink: 0; }
+.req-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.req-filtros input, .req-filtros select { padding: 6px 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 13px; width: auto; max-width: 160px; }
+.req-filtros input[type="text"] { min-width: 140px; max-width: 200px; }
+.req-filtros .btn { padding: 6px 14px; flex-shrink: 0; }
+/* Cards centralizados na tela */
+.req-vinculadas-page .cards-container { gap: 10px; justify-content: center; grid-template-columns: repeat(auto-fill, minmax(280px, 280px)); }
+.req-vinculadas-page .card.req-card-vinculada { padding: 22px 12px 10px 12px; position: relative; }
+.req-vinculadas-page .card.req-card-vinculada .badge-status { position: absolute; top: 4px; right: 8px; font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: 600; }
+.req-vinculadas-page .card.req-card-vinculada .badge-status.atendida { background: #d1fae5; color: #065f46; }
+.req-vinculadas-page .card.req-card-vinculada .badge-status.aberto { background: #fef3c7; color: #92400e; }
+.req-vinculadas-page .card-buttons .req-btn-desvincular { background: linear-gradient(180deg, #e74c3c, #c0392b) !important; color: #fff !important; }
+.req-vinculadas-page .card-buttons .req-btn-desvincular:hover { background: linear-gradient(180deg, #ec7063, #922b21) !important; }
+.req-vinculadas-page .req-credito-valor { color: #059669; font-weight: 700; }
+.req-vinculadas-page .req-credito-zero { color: #6b7280; font-weight: 600; }
+.req-contador-wrapper { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; justify-content: center; }
+.req-contador-card { padding: 12px 18px; background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); font-size: 14px; min-width: 180px; }
+.req-contador-card .req-contador-label { display: block; color: #6b7280; font-size: 12px; margin-bottom: 4px; }
+.req-contador-card .req-contador-valor { font-weight: 700; font-size: 16px; }
+.req-scroll-container { max-height: calc(100vh - 280px); overflow-y: auto; scroll-behavior: smooth; -webkit-overflow-scrolling: touch; }
+.req-scroll-container::-webkit-scrollbar { width: 6px; }
+.req-scroll-container::-webkit-scrollbar-thumb { background: #888; border-radius: 6px; }
+.container-principal.req-vinculadas-page { opacity: 1 !important; }
+</style>
+
+<div class="container-principal req-vinculadas-page">
+    <div class="container-header">
+        <div class="req-vinculadas-header">
+            <h1>📋 Requisições Vinculadas</h1>
+            <a href="{{ url_for('autorizacao.autorizacao_orientador') }}" class="btn btn-secondary">← Voltar à Autorização Orientador</a>
+        </div>
+
+        <div class="req-contador-wrapper">
+            <div class="req-contador-card">
+                <span class="req-contador-label">Quantidade</span>
+                <span class="req-contador-valor" id="reqContadorQtd">0</span> requisição(ões)
+            </div>
+            <div class="req-contador-card">
+                <span class="req-contador-label">Total crédito disponível</span>
+                <span id="reqContadorCredito" class="req-contador-valor req-credito-valor">R$ 0,00</span>
+            </div>
+        </div>
+        <div class="req-filtros filters">
+            <select id="filtroStatus">
+                <option value="">Todos (requisição)</option>
+                <option value="atendida">Atendida</option>
+                <option value="aberto">Em aberto</option>
+            </select>
+            <select id="filtroStatusSolicitacao">
+                <option value="">Todos (status solicitação)</option>
+            </select>
+            <input type="date" id="filtroDataInicio" placeholder="Data início">
+            <input type="date" id="filtroDataFim" placeholder="Data fim">
+            <input type="text" id="filtroBusca" placeholder="Solicitação, Código paciente ou Nome do paciente">
+            <button type="button" class="btn btn-primary" id="btnFiltrar">Buscar</button>
+            <button type="button" class="btn btn-secondary" id="btnLimparFiltros" title="Limpar todos os filtros">Limpar filtros</button>
+        </div>
+    </div>
+
+    <div class="req-scroll-container container-cards scroll-cards-orientador">
+        <div id="reqCardsContainer" class="cards-container"></div>
+        <div id="reqLoading" style="display:none; text-align:center; padding:20px;">Carregando...</div>
+        <div id="reqFimLista" style="display:none; text-align:center; padding:12px; color:#666;">Fim da lista</div>
+    </div>
+</div>
+
+<script>
+(function() {
+    const container = document.getElementById("reqCardsContainer");
+    const loadingEl = document.getElementById("reqLoading");
+    const fimListaEl = document.getElementById("reqFimLista");
+    let page = 1;
+    let totalPages = 1;
+    let loading = false;
+    let totalCreditoAcumulado = 0;
+
+    function formatarMoeda(val) {
+        if (val == null || val === undefined || isNaN(Number(val))) return "-";
+        return Number(val).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    }
+
+    function construirCard(c) {
+        const badgeClass = (c.StatusRequisicao || "").toLowerCase().includes("atendida") ? "atendida" : "aberto";
+        const solId = String(c.SolicitacaoID || "");
+        const produtos = c.produtos || [];
+        const produtosHtml = produtos.length
+            ? "<ul>" + produtos.map(p => `<li>${escapeHtml(String(p.CD_Produto || ""))} – ${escapeHtml(String(p.DS_Produto || ""))}</li>`).join("") + "</ul>"
+            : "<p style='margin:0;color:#999;'>Nenhum produto</p>";
+        const creditoValor = (c.CreditoDisponivel != null && Number(c.CreditoDisponivel) > 0) ? Number(c.CreditoDisponivel) : 0;
+        const creditoClasse = creditoValor > 0 ? "req-credito-valor" : "req-credito-zero";
+        const creditoHtml = `<p><strong>Crédito disponível:</strong> <span class="${creditoClasse}">${formatarMoeda(creditoValor)}</span></p>`;
+        return `
+            <div class="card req-card-vinculada" data-solicitacao="${solId}">
+                <span class="badge-status ${badgeClass}">${escapeHtml(c.StatusRequisicao || "Em aberto")}</span>
+                <h2>${escapeHtml(c.PacienteNome || "-")}</h2>
+                <p><strong>Solicitação:</strong> ${escapeHtml(String(c.SolicitacaoID || ""))}</p>
+                <p><strong>Prontuário:</strong> ${escapeHtml(String(c.PacienteID || ""))}</p>
+                <p><strong>Requisição:</strong> ${escapeHtml(String(c.REQ_Num || ""))}</p>
+                <p><strong>DT Requisição:</strong> ${escapeHtml(c.REQ_Data || "-")}</p>
+                <p><strong>DT Atendimento:</strong> ${escapeHtml(c.REQ_DtAtend || "-")}</p>
+                <p><strong>Tempo:</strong> ${c.tempo_dias || 0} dia(s)</p>
+                <p><strong>Status:</strong> ${escapeHtml(c.StatusNome || "-")}</p>
+                <p><strong>Usuário:</strong> ${escapeHtml(c.Usuario || "-")}</p>
+                ${creditoHtml}
+                <p><strong>Produtos:</strong></p>
+                ${produtosHtml}
+                <div class="card-buttons">
+                    <button type="button" class="btn btn-sm req-btn-desvincular" data-solicitacao="${solId}" title="Desvincular requisição">✕ Desvincular</button>
+                </div>
+            </div>`;
+    }
+
+    function escapeHtml(s) {
+        const div = document.createElement("div");
+        div.textContent = s;
+        return div.innerHTML;
+    }
+
+    async function carregar() {
+        if (loading) return;
+        loading = true;
+        loadingEl.style.display = "block";
+
+        const params = new URLSearchParams({
+            page: String(page),
+            per_page: "50",
+            status: document.getElementById("filtroStatus")?.value || "",
+            status_solicitacao: document.getElementById("filtroStatusSolicitacao")?.value || "",
+            data_inicio: document.getElementById("filtroDataInicio")?.value || "",
+            data_fim: document.getElementById("filtroDataFim")?.value || "",
+            busca: document.getElementById("filtroBusca")?.value?.trim() || ""
+        });
+
+        try {
+            const url = "{{ url_for('autorizacao.requisicoes_vinculadas_list') }}?" + params;
+            const resp = await fetch(url);
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || "Erro ao carregar");
+
+            const statusDisponiveis = data.status_disponiveis || [];
+            const selStatus = document.getElementById("filtroStatusSolicitacao");
+            if (selStatus && page === 1) {
+                const valorAtual = selStatus.value;
+                selStatus.innerHTML = '<option value="">Todos (status solicitação)</option>' +
+                    statusDisponiveis.map(s => `<option value="${escapeHtml(String(s.StatusID || ''))}">${escapeHtml(s.StatusNome || '-')}</option>`).join("");
+                if (valorAtual && statusDisponiveis.some(s => String(s.StatusID) === valorAtual)) {
+                    selStatus.value = valorAtual;
+                }
+            }
+
+            if (page === 1) container.innerHTML = "";
+            const cards = data.cards || [];
+            cards.forEach(c => {
+                container.insertAdjacentHTML("beforeend", construirCard(c));
+            });
+            totalPages = data.total_pages || 1;
+            fimListaEl.style.display = (page >= totalPages && cards.length > 0) ? "block" : "none";
+
+            const qtdEl = document.getElementById("reqContadorQtd");
+            const creditoEl = document.getElementById("reqContadorCredito");
+            if (qtdEl) qtdEl.textContent = String(data.total ?? 0);
+            if (creditoEl && data.total_credito != null && !isNaN(Number(data.total_credito))) {
+                totalCreditoAcumulado = Number(data.total_credito);
+                creditoEl.textContent = formatarMoeda(totalCreditoAcumulado);
+            } else if (page === 1) {
+                totalCreditoAcumulado = 0;
+                if (creditoEl) creditoEl.textContent = formatarMoeda(0);
+            }
+            if (page === 1 && cards.length === 0) {
+                container.innerHTML = `
+                    <div style="grid-column:1/-1; text-align:center; padding:60px 20px; color:#666;">
+                        <p style="font-size:16px; margin-bottom:8px;">Nenhuma requisição vinculada encontrada.</p>
+                        <p style="font-size:14px; margin-bottom:16px;">Vincule requisições nos cards da página <strong>Orientação de Pacientes</strong> usando o botão "Vincular Requisição".</p>
+                        <a href="{{ url_for('autorizacao.autorizacao_orientador') }}" class="btn btn-primary">Ir para Orientação de Pacientes</a>
+                    </div>`;
+            }
+        } catch (e) {
+            if (page === 1) container.innerHTML = "<p style='text-align:center;padding:40px;color:#e74c3c;'>Erro ao carregar: " + escapeHtml(e.message || "Erro") + "</p>";
+        } finally {
+            loading = false;
+            loadingEl.style.display = "none";
+        }
+    }
+
+    document.getElementById("btnFiltrar")?.addEventListener("click", () => { page = 1; carregar(); });
+    document.getElementById("btnLimparFiltros")?.addEventListener("click", () => {
+        document.getElementById("filtroStatus").value = "";
+        document.getElementById("filtroStatusSolicitacao").value = "";
+        document.getElementById("filtroDataInicio").value = "";
+        document.getElementById("filtroDataFim").value = "";
+        document.getElementById("filtroBusca").value = "";
+        page = 1;
+        carregar();
+    });
+    document.getElementById("filtroBusca")?.addEventListener("keydown", e => { if (e.key === "Enter") { page = 1; carregar(); } });
+    document.getElementById("filtroStatus")?.addEventListener("change", () => { page = 1; carregar(); });
+    document.getElementById("filtroStatusSolicitacao")?.addEventListener("change", () => { page = 1; carregar(); });
+    document.getElementById("filtroDataInicio")?.addEventListener("change", () => { page = 1; carregar(); });
+    document.getElementById("filtroDataFim")?.addEventListener("change", () => { page = 1; carregar(); });
+
+    const scrollEl = document.querySelector(".req-scroll-container");
+    if (scrollEl) {
+        scrollEl.addEventListener("scroll", () => {
+            if (loading || page >= totalPages) return;
+            const { scrollTop, scrollHeight, clientHeight } = scrollEl;
+            if (scrollTop + clientHeight >= scrollHeight - 100) {
+                page++;
+                carregar();
+            }
+        });
+    }
+
+    document.addEventListener("click", async function(e) {
+        const btn = e.target.closest(".req-btn-desvincular");
+        if (!btn) return;
+        const solicitacaoID = btn.dataset.solicitacao;
+        if (!solicitacaoID) return;
+        if (!await confirmar("Desvincular a requisição desta solicitação?")) return;
+        btn.disabled = true;
+        fetch("/desvincular_requisicao", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+            body: JSON.stringify({ SolicitacaoID: solicitacaoID })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                const card = btn.closest(".card.req-card-vinculada");
+                if (card) card.remove();
+            } else {
+                alert(data.msg || "Erro ao desvincular");
+                btn.disabled = false;
+            }
+        })
+        .catch(() => { alert("Erro ao desvincular"); btn.disabled = false; });
+    });
+
+    carregar();
+})();
+</script>
+{% endblock %}

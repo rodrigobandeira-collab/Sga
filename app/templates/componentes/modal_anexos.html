@@ -1,0 +1,66 @@
+{# =============================================================================
+   Modal de anexos — fragmento reutilizável
+   -----------------------------------------------------------------------------
+   Marcação apenas. Comportamento em js/modal_anexos.js, aparência em
+   css/modal_anexos.css.
+
+   Contrato com o JS (não renomear): #modal-anexos, #solicitacao-id,
+   #paciente-id, #lista-anexos. O painel da direita (#anx-visualizacao) tem o
+   conteúdo trocado a cada arquivo aberto.
+============================================================================= #}
+<div id="modal-anexos" class="modal-anexos" style="display:none;" role="dialog" aria-modal="true"
+     aria-labelledby="tituloModalAnexos">
+  <div class="modal-content">
+
+    <header class="anx-topo">
+      <div class="anx-topo-txt">
+        <h3 id="tituloModalAnexos">Anexos <span class="anx-contador" id="anx-contador" hidden>0</span></h3>
+        <p class="anx-sub" id="anx-sub"></p>
+      </div>
+      <button type="button" class="anx-fechar" onclick="fecharModalAnexos()"
+              title="Fechar" aria-label="Fechar">&times;</button>
+    </header>
+
+    <div class="anx-corpo">
+      <input type="hidden" id="solicitacao-id">
+      <input type="hidden" id="paciente-id">
+
+      <div class="anx-coluna">
+        {# Envio. O input fica escondido: quem recebe o clique e o arraste é a
+           área inteira, o que dá um alvo muito maior que um botão. #}
+        <label class="anx-solta" id="anx-solta">
+          <input type="file" id="anx-arquivos" multiple
+                 accept=".pdf,.jpg,.jpeg,.png,.bmp,.tif,.tiff,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip">
+          <span class="anx-solta-titulo">Arraste arquivos ou clique para escolher</span>
+          <span class="anx-solta-dica">PDF, imagem, Word, Excel, texto ou ZIP</span>
+        </label>
+
+        <div class="anx-envio" id="anx-envio" hidden></div>
+
+        <div class="anx-obrig" id="anx-obrigatorios" hidden></div>
+        <input type="file" id="anx-arquivo-tipo" hidden>
+
+        <h4 class="anx-rotulo">Anexos existentes</h4>
+        <ul id="lista-anexos" class="anx-lista"></ul>
+      </div>
+
+      <section class="anx-visualizacao" id="anx-visualizacao">
+        <div class="anx-visu-topo">
+          <span class="anx-visu-nome" id="anx-visu-nome">Visualização</span>
+          <div class="anx-visu-acoes" id="anx-visu-acoes" hidden>
+            <button type="button" class="anx-btn" id="anx-nova-aba">Abrir em nova aba</button>
+            <button type="button" class="anx-btn" id="anx-baixar">Baixar</button>
+          </div>
+        </div>
+        <div class="anx-visu-area" id="anx-visu-area">
+          <p class="anx-visu-dica">Selecione um arquivo para visualizar</p>
+        </div>
+      </section>
+    </div>
+
+    <footer class="anx-rodape">
+      <span class="anx-nota">Alterações em anexos ficam registradas no histórico da guia.</span>
+      <button type="button" class="anx-btn anx-btn--fechar" onclick="fecharModalAnexos()">Fechar</button>
+    </footer>
+  </div>
+</div>

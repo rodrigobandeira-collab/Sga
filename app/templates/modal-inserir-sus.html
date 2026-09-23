@@ -1,0 +1,94 @@
+<!-- Modal Inserir Solicitação SUS -->
+<div id="modal-inserir-sus" class="modal-inserir-externo">
+    <div class="modal-content-inserir">
+        <h3>Nova Solicitação SUS</h3>
+
+        <form id="form-inserir-sus">
+
+            <!-- CÓDIGO DA SOLICITAÇÃO (S00001) -->
+            <label for="paciente_id_sus">Código da Solicitação (automático)</label>
+            <input type="text" id="paciente_id_sus" readonly>
+
+            <label for="data_solicitacao_preview_sus">Data da Solicitação</label>
+            <input type="text" id="data_solicitacao_preview_sus" readonly>
+
+            <!-- PACIENTE -->
+            <label for="paciente_busca_sus">Paciente (nome ou prontuário)</label>
+            <div class="campo-busca">
+                <input type="text" id="paciente_busca_sus" placeholder="Buscar paciente por código ou nome"
+                    autocomplete="off" required>
+                <button type="button" id="btn-limpar-paciente-sus" title="Limpar">×</button>
+                <ul id="lista_paciente_sus" class="lista-opcoes"></ul>
+            </div>
+
+            <!-- 🔹 Prontuário real (PAC_Cod) -->
+            <input type="hidden" id="paciente_prontuario_sus">
+
+            <label for="paciente_nome_sus">Nome do Paciente</label>
+            <input type="text" id="paciente_nome_sus" placeholder="Nome" readonly required>
+
+            <label for="paciente_telefone_sus">Telefone</label>
+            <input type="text" id="paciente_telefone_sus" placeholder="(DDD) número" readonly required>
+
+            <!-- MÉDICO -->
+            <label for="medico_busca_sus">Médico</label>
+            <div class="campo-busca">
+                <input type="text" id="medico_busca_sus" placeholder="Buscar médico por código ou nome"
+                    autocomplete="off" required>
+                <button type="button" id="btn-limpar-medico-sus" title="Limpar">×</button>
+                <ul id="lista_medico_sus" class="lista-opcoes"></ul>
+                <input type="hidden" id="medico_cod_sus">
+                <input type="hidden" id="medico_nome_sus">
+            </div>
+
+            <!-- CONVÊNIO SUS (fixo) -->
+            <label for="convenio_sus">Convênio SUS</label>
+            <select id="convenio_sus" required>
+                <option value="">Selecione o convênio SUS</option>
+                <option value="129">129 - SUS</option>
+                <option value="130">130 - SUS</option>
+                <option value="131">131 - SUS</option>
+                <option value="132">132 - SUS</option>
+            </select>
+            <input type="hidden" id="convenio_cod_sus">
+            <input type="hidden" id="convenio_nome_sus" value="SUS">
+
+            <!-- EMPRESA (visível e selecionável) -->
+            <label for="empresa_busca_sus">Empresa</label>
+            <div class="campo-busca">
+                <input type="text" id="empresa_busca_sus" placeholder="Buscar empresa por código ou nome"
+                    autocomplete="off" required>
+                <button type="button" id="btn-limpar-empresa-sus" title="Limpar">×</button>
+                <ul id="lista_empresa_sus" class="lista-opcoes"></ul>
+                <input type="hidden" id="empresa_cod_sus">
+                <input type="hidden" id="empresa_nome_sus">
+            </div>
+
+            <!-- PROCEDIMENTOS (MÚLTIPLOS) -->
+            <label>Procedimentos</label>
+            <div id="lista-procedimentos-sus" class="lista-procedimentos"></div>
+            <button type="button" id="btn-adicionar-proced-sus" class="btn-add-proced">➕ Adicionar Procedimento</button>
+
+            <!-- LATERALIDADE -->
+            <label for="lateralidade_sus">Lateralidade</label>
+            <select id="lateralidade_sus" required>
+                <option value="">Selecione</option>
+                <option value="OD">OD</option>
+                <option value="OE">OE</option>
+                <option value="AO">AO</option>
+            </select>
+
+            <!-- MARCA (fixa como SUS) -->
+            <input type="hidden" id="marca_sus" value="SUS">
+            <label>Marca: <strong>SUS</strong></label>
+
+            <!-- BOTÕES -->
+            <div class="botoes-inserir">
+                <button type="button" class="btn-cancelar-inserir"
+                    onclick="fecharModalInserirSus()">Cancelar</button>
+                <button type="submit" class="btn-salvar-inserir">Salvar</button>
+            </div>
+
+        </form>
+    </div>
+</div>

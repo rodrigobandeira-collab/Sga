@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+
+{% block title %}Autorização SUS{% endblock %}
+
+{% block content %}
+
+<div id="loadingOverlay">
+    <div class="spinner"></div>
+    <div class="loading-text">Carregando solicitações SUS...</div>
+</div>
+
+<link rel="stylesheet" href="{{ url_for('static', filename='css/autorizacao_load.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/autorizacao.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-desfazer.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_vincular.css') }}">
+
+<style>
+    .scroll-cards-orientador {
+        scroll-behavior: smooth;
+        -webkit-overflow-scrolling: touch;
+    }
+    .scroll-cards-orientador::-webkit-scrollbar {
+        width: 6px;
+    }
+    .scroll-cards-orientador::-webkit-scrollbar-thumb {
+        background: #888;
+        border-radius: 6px;
+    }
+    .scroll-cards-orientador::-webkit-scrollbar-thumb:hover {
+        background: #555;
+    }
+</style>
+<div class="container-principal">
+    <div class="container-header">
+        <h1>Autorização SUS</h1>
+
+        <div class="filters">
+            <input type="text" style="display:none" autocomplete="username">
+            <input type="password" style="display:none" autocomplete="current-password">
+            <input type="text" id="buscaInput" name="buscaInput" placeholder="Paciente ou Código" autocomplete="off"
+                autocapitalize="off" spellcheck="false">
+
+            <div class="multiselect" id="medicoFilter">
+                <div class="selectBox" onclick="toggleDropdown('medico')">
+                    <span class="selected-text">Todos os Médicos</span>
+                    <div class="arrow">&#9662;</div>
+                </div>
+                <div id="medicoDropdown" class="checkboxes">
+                    {% for m in medicos %}
+                    <label>
+                        <input type="checkbox" value="{{ m }}" onchange="updateSelected('medico')">
+                        {{ m }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="multiselect" id="convenioFilter">
+                <div class="selectBox" onclick="toggleDropdown('convenio')">
+                    <span class="selected-text">Todos os Convênios</span>
+                    <div class="arrow">&#9662;</div>
+                </div>
+                <div id="convenioDropdown" class="checkboxes">
+                    {% for c in convenios %}
+                    <label>
+                        <input type="checkbox" value="{{ c }}" onchange="updateSelected('convenio')">
+                        {{ c }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="multiselect" id="empresaFilter">
+                <div class="selectBox" onclick="toggleDropdown('empresa')">
+                    <span class="selected-text">Todas as Empresas</span>
+                    <div class="arrow">&#9662;</div>
+                </div>
+                <div id="empresaDropdown" class="checkboxes">
+                    {% for e in empresas %}
+                    <label>
+                        <input type="checkbox" value="{{ e }}" onchange="updateSelected('empresa')">
+                        {{ e }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <button id="btnLimparFiltros" class="btn-limpar-filtros" type="button">Limpar Filtros</button>
+        </div>
+
+        <div class="tabs">
+            {% set primeira_aba_com_cards = none %}
+            {% for status in status_list %}
+            {% set status_id_int = status.StatusID|int %}
+            {% set count = (status_counts.get(status_id_int, 0) if status_counts else 0) %}
+            {% if not primeira_aba_com_cards and count > 0 %}
+                {% set primeira_aba_com_cards = status.StatusID %}
+            {% endif %}
+            {% endfor %}
+            {% for status in status_list %}
+            {% set status_id_int = status.StatusID|int %}
+            {% set count = (status_counts.get(status_id_int, 0) if status_counts else 0) %}
+            {% set is_active = False %}
+            {% if status_id is defined and status.StatusID == status_id and count > 0 %}
+                {# Só marca como ativa se o status_id foi passado E tem cards #}
+                {% set is_active = True %}
+            {% elif not status_id and primeira_aba_com_cards and status.StatusID == primeira_aba_com_cards %}
+                {# Se não há status_id, marca primeira aba com cards #}
+                {% set is_active = True %}
+            {% elif not status_id and not primeira_aba_com_cards and loop.first %}
+                {# Fallback: primeira aba se nenhuma tem cards #}
+                {% set is_active = True %}
+            {% endif %}
+            <div class="tab {% if is_active %}active{% endif %}"
+                data-status="{{ status.StatusID }}" data-status-name="{{ status.StatusNome }}">
+                {{ status.StatusNome }} ({{ count }})
+            </div>
+            {% endfor %}
+        </div>
+        
+        <!-- Contador de cards carregados -->
+        <div id="contadorCards" style="text-align: center; padding: 8px; color: #666; font-size: 13px; display: none;">
+            <span id="cardsCarregados">0</span> / <span id="cardsTotal">0</span> cards carregados
+        </div>
+
+    </div>
+    <div id="loadingEtapa" style="display:none; text-align:center; padding:10px; color:#666;">
+        Carregando etapa...
+    </div>
+    <div class="container-cards scroll-cards-orientador">
+        {% set status_id_valido = none %}
+        {% if status_id is defined and status_id %}
+            {% set status_id_int = status_id|int %}
+            {% set count_status = (status_counts.get(status_id_int, 0) if status_counts else 0) %}
+            {% if count_status > 0 %}
+                {% set status_id_valido = status_id %}
+            {% endif %}
+        {% endif %}
+        {% if not status_id_valido and primeira_aba_com_cards %}
+            {% set status_id_valido = primeira_aba_com_cards %}
+        {% endif %}
+        <div class="cards-container" id="cardsContainer" {% if status_id_valido %}data-status-id="{{ status_id_valido }}"{% endif %}
+            data-page="{{ pagina_atual }}" data-total-pages="{{ total_paginas }}"
+            data-per-page="{{ per_page }}" data-query="{{ query_string }}"
+            data-total-registros="{{ total_solicitacoes|default(0) }}">
+            {% include 'partials/autorizacao_cards.html' %}
+        </div>
+        <div id="cardsSentinel" aria-hidden="true"></div>
+        <div id="fimLista" style="display:none; text-align:center; padding:12px; color:#666;">
+            Fim da lista
+        </div>
+    </div>
+</div>
+<div id="comentarioModal" class="modal"></div>
+
+<div id="modalStatus" class="modal-status">
+    <div class="modal-content">
+        <h3>Selecionar Próximo Status</h3>
+        <select id="selectStatus">
+            {% for status in status_list %}
+            <option value="{{ status.StatusID }}">{{ status.StatusNome }}</option>
+            {% endfor %}
+        </select>
+        <div style="margin-top:12px;">
+            <button id="btnConfirmStatus" class="btn">Confirmar</button>
+            <button id="btnCancelStatus" class="btn" style="background:#aaa;">Cancelar</button>
+        </div>
+    </div>
+</div>
+
+<div id="modalDesfazer" class="modal-desfazer" role="dialog" aria-modal="true">
+    <div class="modal-content">
+        <h3>Confirmar Desfazer</h3>
+        <p>Digite sua senha para confirmar:</p>
+
+        <form id="formDesfazer" autocomplete="off" onsubmit="return false;">
+            <input type="text" name="fakeusernameremembered" style="display:none">
+            <input type="password" name="fakepasswordremembered" style="display:none">
+
+            <input type="password" id="senhaDesfazer" name="senhaDesfazer" placeholder="Senha"
+                autocomplete="new-password" autocapitalize="off" spellcheck="false">
+        </form>
+
+        <div id="feedbackDesfazer" style="margin-top: 10px; font-weight: bold;"></div>
+
+        <div class="modal-actions">
+            <button class="confirmar" id="confirmarDesfazer">Confirmar</button>
+            <button class="cancelar" id="cancelarDesfazer">Cancelar</button>
+        </div>
+    </div>
+</div>
+
+{% include 'componentes/modal_anexos.html' %}
+{% include 'modal-edicao.html' %}
+{% include 'modal_auditoria.html' %}
+{% include 'componentes/modal_lembrete.html' %}
+{% include 'partials/modal_pendencia.html' %}
+{% include 'partials/modal_vincular.html' %}
+
+<!-- Scripts de modais e utilitários (devem carregar antes do JS principal) -->
+<script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-status-sus.js') }}"></script>
+<script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
+<script src="{{ url_for('static', filename='js/lembretes.js') }}"></script>
+<!-- JS específico para Autorização SUS (deve carregar por último) -->
+<script src="{{ url_for('static', filename='js/autorizacao_sus.js') }}"></script>
+
+{% endblock %}

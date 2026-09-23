@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Agendar Paciente</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; font-family:'Arial',sans-serif; }
+        body { background-color:#f5f5f5; color:#333; font-size:15px; padding:20px; }
+
+        .form-container {
+            max-width:500px; margin:0 auto; background:#fff; padding:30px 25px;
+            border-radius:12px; box-shadow:0 4px 15px rgba(0,0,0,0.1);
+            display:flex; flex-direction:column; gap:15px;
+        }
+
+        h1 { text-align:center; font-size:28px; color:#2c3e50; margin-bottom:20px; }
+        p { font-size:16px; margin-bottom:10px; }
+        label { font-weight:bold; margin-bottom:5px; display:block; }
+        input[type="date"], select {
+            width:100%; padding:10px 12px; border-radius:6px; border:1px solid #ccc;
+            font-size:14px; margin-bottom:15px;
+        }
+        input:focus, select:focus { outline:none; border-color:#3498db; box-shadow:0 0 5px rgba(52,152,219,0.5); }
+        input[type="submit"] {
+            width:100%; background-color:#3498db; color:#fff; border:none;
+            padding:12px 0; border-radius:6px; font-size:16px; font-weight:bold;
+            cursor:pointer; transition:background 0.3s;
+        }
+        input[type="submit"]:hover { background-color:#2980b9; }
+
+        .back-button {
+            display:block; text-align:center; margin-top:10px; text-decoration:none;
+            color:#fff; background-color:#7f8c8d; padding:10px 0; border-radius:6px;
+            transition:background 0.3s;
+        }
+        .back-button:hover { background-color:#606f70; }
+
+        /* Estilo para erro */
+        .error-message {
+            color:#e74c3c;
+            font-weight:bold;
+            background:#fdecea;
+            border:1px solid #e74c3c;
+            padding:10px;
+            border-radius:6px;
+            text-align:center;
+            margin-bottom:15px;
+        }
+
+        @media (max-width:500px) {
+            .form-container { padding:20px; }
+            h1 { font-size:24px; }
+            input[type="submit"], .back-button { font-size:14px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="form-container">
+        <h1>Agendar Consulta</h1>
+
+        <p><strong>Paciente:</strong> {{ consulta.PacienteNome }}</p>
+
+        {% if erro %}
+            <div class="error-message">
+                {{ erro }}
+            </div>
+        {% endif %}
+
+        <form method="POST">
+            <label for="orientador">Orientador:</label>
+            <select name="OrientadorID" id="orientador" required>
+                <option value="" disabled {% if not request.form.get('OrientadorID') %}selected{% endif %}>
+                    Selecione um orientador
+                </option>
+                {% for o in orientadores %}
+                    <option value="{{ o.OrientadorID }}"
+                        {% if request.form.get('OrientadorID') == o.OrientadorID|string %}selected{% endif %}>
+                        {{ o.OrientadorNome }}
+                    </option>
+                {% endfor %}
+            </select>
+
+            <label for="data_agenda">Data da Agenda:</label>
+            <input type="date" name="DataAgendamentoData" id="data_agenda"
+                   value="{{ request.form.get('DataAgendamentoData','') }}" required>
+
+            <label for="hora_agenda">Horário:</label>
+            <select name="DataAgendamentoHora" id="hora_agenda" required>
+                <option value="" disabled selected>Selecione um horário</option>
+            </select>
+
+            <input type="submit" value="Agendar">
+            <a href="/solicitacao" class="back-button">Voltar</a>
+        </form>
+    </div>
+
+    <script>
+        const orientadorSelect = document.getElementById("orientador");
+        const dataInput = document.getElementById("data_agenda");
+        const horaSelect = document.getElementById("hora_agenda");
+
+        function carregarHorarios() {
+            const orientador = orientadorSelect.value;
+            const data = dataInput.value;
+
+            if (!orientador || !data) {
+                horaSelect.innerHTML = "<option value='' disabled selected>Selecione um horário</option>";
+                return;
+            }
+
+            fetch(`/get_horarios/${orientador}/${data}`)
+                .then(response => response.json())
+                .then(horarios => {
+                    horaSelect.innerHTML = "<option value='' disabled selected>Selecione um horário</option>";
+                    if (horarios.length === 0) {
+                        horaSelect.innerHTML = "<option value='' disabled>Sem horários disponíveis</option>";
+                        return;
+                    }
+                    horarios.forEach(h => {
+                        const option = document.createElement("option");
+                        option.value = h;
+                        option.textContent = h;
+                        horaSelect.appendChild(option);
+                    });
+                })
+                .catch(err => {
+                    console.error("Erro ao carregar horários:", err);
+                    horaSelect.innerHTML = "<option value='' disabled>Erro ao carregar horários</option>";
+                });
+        }
+
+        orientadorSelect.addEventListener("change", carregarHorarios);
+        dataInput.addEventListener("change", carregarHorarios);
+    </script>
+</body>
+</html>

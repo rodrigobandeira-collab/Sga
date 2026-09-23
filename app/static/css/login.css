@@ -1,0 +1,181 @@
+/* =============================================================================
+   Tela de login
+   -----------------------------------------------------------------------------
+   Usa os tokens de sgc.css. Layout em duas colunas: apresentação à esquerda,
+   sobre o fundo escuro da navegação; formulário à direita, sobre o fundo claro
+   das telas internas — de modo que o login já apresente as duas superfícies do
+   sistema.
+============================================================================= */
+
+.login-body { margin: 0; background: var(--bg); }
+
+.login-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    min-height: 100vh;
+}
+
+/* ---------------------------------------------------------------- esquerda */
+.login-brand {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 40px;
+    padding: 48px;
+    background: var(--nav-bg);
+    color: var(--nav-ink);
+}
+
+.login-brand-top { display: flex; align-items: center; gap: 10px; }
+
+.login-brand-name {
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+}
+
+.login-brand-title {
+    margin: 0;
+    font-size: 30px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: #fff;
+    text-wrap: balance;
+}
+
+.login-brand-sub {
+    margin: 10px 0 0;
+    font-size: 14px;
+    color: var(--nav-ink);
+}
+
+.login-steps {
+    margin: 28px 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 10px;
+}
+.login-steps li {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    font-size: 13.5px;
+    color: #e6ebf1;
+}
+.login-step-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--primary-bright);
+}
+
+.login-brand-foot {
+    margin: 0;
+    font-size: 12px;
+    color: #8d97a3;
+}
+
+/* ----------------------------------------------------------------- direita */
+.login-panel {
+    display: grid;
+    place-items: center;
+    padding: 48px 40px;
+}
+
+.login-form { width: 100%; max-width: 340px; }
+
+.login-title {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+}
+.login-subtitle {
+    margin: 4px 0 22px;
+    font-size: 12.5px;
+    color: var(--ink-3);
+}
+
+.login-fields { display: grid; gap: 14px; }
+.login-field { display: grid; }
+.login-field .field { width: 100%; }
+
+/* O botão fica dentro do campo; o padding à direita reserva o espaço dele para
+   o texto da senha não passar por baixo. */
+.login-senha { position: relative; display: flex; align-items: center; }
+.login-senha .field { width: 100%; padding-right: 74px; }
+
+.login-mostrar {
+    position: absolute;
+    right: 6px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--r-6);
+    background: transparent;
+    color: var(--ink-3);
+    font-family: var(--font);
+    font-size: 12px;
+    cursor: pointer;
+}
+.login-mostrar:hover { background: var(--surface-2); color: var(--ink); }
+
+.login-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    cursor: pointer;
+}
+.login-check input { width: 15px; height: 15px; accent-color: var(--primary); cursor: pointer; }
+
+.login-submit { width: 100%; justify-content: center; margin-top: 2px; }
+
+.login-erro {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+    padding: 10px 12px;
+    border: 1px solid var(--alert-bg);
+    border-radius: var(--r-8);
+    background: var(--alert-bg);
+    color: var(--alert-ink);
+    font-size: 12.5px;
+}
+.login-erro-icone {
+    flex: none;
+    width: 17px; height: 17px;
+    display: grid; place-items: center;
+    border-radius: 50%;
+    background: var(--alert-ink);
+    color: var(--alert-bg);
+    font-size: 11px; font-weight: 700; font-style: normal;
+}
+
+.login-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 28px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--ink-3);
+}
+.login-versao { font-family: var(--mono); }
+
+/* -------------------------------------------------------------- responsivo */
+@media (max-width: 860px) {
+    .login-split { grid-template-columns: 1fr; }
+    /* No celular o formulário vem primeiro: quem abre o login quer entrar,
+       não ler a apresentação. */
+    .login-panel { order: -1; padding: 32px 20px; min-height: 100vh; align-content: center; }
+    .login-brand { padding: 28px 20px; gap: 22px; }
+    .login-brand-title { font-size: 22px; }
+    .login-steps { margin-top: 16px; }
+}

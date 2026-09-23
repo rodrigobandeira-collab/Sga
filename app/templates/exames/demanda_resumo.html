@@ -1,0 +1,117 @@
+{% extends "base_sga.html" %}
+{% set active = 'demanda' %}
+{% block title %}Resumo por exame · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Resumo por exame</h1>
+      <p class="page-lead">Tudo que foi pedido no PEP no período, com quanto de cada exame
+        já entra na fila e quanto fica de fora por falta de marcação do exame ou do convênio.</p>
+    </div>
+    <div class="page-actions">
+      <a class="btn" href="{{ url_for('exames.demanda') }}">Ver solicitação por solicitação</a>
+      <a class="btn" href="{{ url_for('exames.catalogo') }}">Abrir catálogo</a>
+    </div>
+  </div>
+
+  <div class="page-counters">
+    <span><strong>{{ itens|length }}</strong> exames</span>
+    <span class="sep"></span>
+    <span><strong>{{ total_pedidos }}</strong> pedidos no período</span>
+    <span class="sep"></span>
+    <span class="dem-ok"><strong>{{ total_trazido }}</strong> trazidos</span>
+    <span class="sep"></span>
+    <span class="dem-fora"><strong>{{ total_fora }}</strong> fora da fila</span>
+  </div>
+
+  <form class="filters" method="get" action="{{ url_for('exames.demanda_resumo') }}">
+    <input class="field" type="date" name="de" value="{{ filtros.de }}">
+    <span class="filters__sep">até</span>
+    <input class="field" type="date" name="ate" value="{{ filtros.ate }}">
+    <select class="field" name="tipo">
+      <option value="">Todos os tipos</option>
+      <option value="IMAGEM" {% if filtros.tipo == 'IMAGEM' %}selected{% endif %}>Imagem</option>
+      <option value="LABORATORIO" {% if filtros.tipo == 'LABORATORIO' %}selected{% endif %}>Laboratório</option>
+    </select>
+    <select class="field" name="grupo">
+      <option value="">Todos os grupos</option>
+      {% for g in grupos %}
+        <option value="{{ g.GrupoNome }}" {% if filtros.grupo == g.GrupoNome %}selected{% endif %}>{{ g.GrupoNome }}</option>
+      {% endfor %}
+      <option value="__sem__" {% if filtros.grupo == '__sem__' %}selected{% endif %}>Sem grupo</option>
+    </select>
+    <input class="field field--min" type="number" name="min" min="0" placeholder="Qtd. mínima"
+           value="{{ filtros.min }}" title="Mostrar só exames com pelo menos esta quantidade no período">
+    {# O recorte antigo da tela vira um filtro: quem quer só o que falta marcar
+       continua a um clique de distância. #}
+    <label class="filters__check" title="Esconder os exames em que todos os pedidos já entram na fila">
+      <input type="checkbox" name="fora" value="1" {% if filtros.fora %}checked{% endif %}>
+      <span>Só o que está fora da fila</span>
+    </label>
+    <a class="link-btn" href="{{ url_for('exames.demanda_resumo') }}">Limpar filtros</a>
+    <button type="submit" class="btn btn--primary">Filtrar</button>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not itens %}
+<div class="empty">
+  <div class="empty__title">
+    {% if filtros.fora %}Nenhum exame fora da fila neste período{% else %}Nenhuma solicitação no período{% endif %}
+  </div>
+  <p class="empty__text">
+    {% if filtros.fora %}Todos os pedidos do período já são trazidos pelas regras atuais.
+    {% else %}Amplie o intervalo de datas ou limpe os filtros.{% endif %}
+  </p>
+</div>
+{% else %}
+{# A linha inteira abre os convênios: é a pergunta seguinte natural — "de quem
+   vêm esses pedidos?" — e a resposta decide o que marcar no catálogo. #}
+<div class="dense dense--demanda" id="demanda"
+     data-url="{{ url_for('exames.demanda_convenios', tipo_exame='TIPO', codigo_exame='CODIGO') }}"
+     data-de="{{ filtros.de }}" data-ate="{{ filtros.ate }}">
+  <div class="dense__head">
+    <span>Tipo</span><span>Código</span><span>Grupo</span><span>Exame</span>
+    <span class="right">Pedidos</span><span class="right">Trazidos</span>
+    <span class="right">Fora</span><span class="right">Convênios</span><span>Último pedido</span>
+  </div>
+
+  {% for i in itens %}
+  <div class="dense__row dem-linha{% if not i.QtdFora %} dem-linha--ok{% endif %}"
+       data-tipo="{{ i.TipoExame }}" data-codigo="{{ i.CodigoExame }}"
+       tabindex="0" role="button" aria-label="Ver convênios de {{ i.NomeExame }}">
+    <span class="tag tag--{{ i.TipoSlug }}">{{ i.TipoExame|capitalize }}</span>
+    <span class="mono">{{ i.CodigoExame }}</span>
+    <span class="truncate" title="{{ i.GrupoNome or 'Sem grupo' }}">{{ i.GrupoNome or '—' }}</span>
+    <span class="truncate" title="{{ i.NomeExame }}">{{ i.NomeExame }}</span>
+    <span class="right dem-qtd">{{ i.Qtd }}</span>
+    <span class="right dem-ok" title="{{ i.PctTrazida }}% dos pedidos entram na fila">{{ i.QtdTrazida }}</span>
+    <span class="right {% if i.QtdFora %}dem-fora{% else %}dem-zero{% endif %}">{{ i.QtdFora }}</span>
+    <span class="right">{{ i.Convenios }}</span>
+    <span>{{ i.UltimoFmt }}</span>
+  </div>
+  <div class="dem-convenios" hidden></div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<p class="dem-nota">
+  {% if sincronizacao.Ate %}
+    Dados do PEP até {{ sincronizacao.Ate.strftime('%d/%m/%Y') }}.
+  {% else %}
+    Nenhum dado de demanda carregado ainda.
+  {% endif %}
+  Atualize com <code>sincronizar_exames_mv.py --demanda</code>.
+</p>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/demanda-exames.js') }}" defer></script>
+{% endblock %}

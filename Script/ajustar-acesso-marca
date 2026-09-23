@@ -1,0 +1,51 @@
+-- =====================================================
+-- 🔹 1. Criação da tabela de associação usuário ↔ marca
+-- =====================================================
+CREATE TABLE IF NOT EXISTS usuario_marcas (
+    UsuarioMarcaID INT AUTO_INCREMENT PRIMARY KEY,
+    UsuarioID INT NOT NULL,
+    Marca VARCHAR(100) NOT NULL COLLATE 'utf8mb4_uca1400_ai_ci',
+    CONSTRAINT FK_UsuarioMarca_Usuario FOREIGN KEY (UsuarioID)
+        REFERENCES usuarios (UsuarioID)
+        ON DELETE CASCADE
+)
+ENGINE=InnoDB
+COLLATE='utf8mb4_uca1400_ai_ci';
+
+-- =====================================================
+-- 🔹 2. Inserir as marcas permitidas para o usuário 14
+-- =====================================================
+INSERT INTO usuario_marcas (UsuarioID, Marca)
+VALUES 
+    (14, 'CEOP'),
+    (14, 'VC'),
+    (14, 'OFTA'),
+    (14, 'IRIS'),
+    (14, 'SEOP');
+
+
+
+
+CREATE TABLE orientador_marcas (
+    OrientadorMarcaID INT AUTO_INCREMENT PRIMARY KEY,
+    OrientadorID INT NOT NULL,
+    Marca VARCHAR(100) NOT NULL COLLATE 'utf8mb4_uca1400_ai_ci',
+    CONSTRAINT FK_OrientadorMarca_Orientador FOREIGN KEY (OrientadorID)
+        REFERENCES orientadores (OrientadorID)
+        ON DELETE CASCADE
+)
+ENGINE=InnoDB
+COLLATE='utf8mb4_uca1400_ai_ci';
+
+
+-- 🔹 CEOP
+INSERT INTO orientador_marcas (OrientadorID, Marca) VALUES
+(1, 'CEOP'), (2, 'CEOP'), (3, 'CEOP');
+
+-- 🔹 OFTA
+INSERT INTO orientador_marcas (OrientadorID, Marca) VALUES
+(4, 'OFTA'), (5, 'OFTA');
+
+-- 🔹 IRIS
+INSERT INTO orientador_marcas (OrientadorID, Marca) VALUES
+(6, 'IRIS'), (7, 'IRIS');

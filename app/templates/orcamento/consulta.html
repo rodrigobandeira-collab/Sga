@@ -1,0 +1,108 @@
+{% extends "base_sga.html" %}
+{% set active = 'orcamentos' %}
+{% block title %}Orçamentos · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Orçamentos</h1>
+      <p class="page-sub">Emitidos no SGC e na tela do MV</p>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn--primary" href="{{ url_for('orcamento.novo') }}">Novo orçamento</a>
+    </div>
+  </div>
+
+  <div class="page-counters">
+    <span><strong>{{ total }}</strong> orçamento{{ '' if total == 1 else 's' }}</span>
+  </div>
+
+  <form class="filters filters--uma-linha" method="get" action="/orcamento/consulta">
+    <input class="field field--grow" type="search" name="q" value="{{ filtros.q }}"
+           placeholder="Paciente ou número do orçamento">
+    <input class="field" type="date" name="de" value="{{ filtros.de }}" title="De">
+    <span class="filters__sep">até</span>
+    <input class="field" type="date" name="ate" value="{{ filtros.ate }}" title="Até">
+    <a class="link-btn" href="/orcamento/consulta">Limpar filtros</a>
+    <button type="submit" class="btn btn--primary">Filtrar</button>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not orcamentos %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhum orçamento encontrado</div>
+  <p class="empty__text">Ajuste a busca ou o período.</p>
+</div>
+{% else %}
+<table class="dtl-tabela tabela-agendas">
+  <thead>
+    <tr><th>Nº</th><th>Paciente</th><th>Emitido</th><th>Validade</th><th>Tipo</th>
+        <th>Itens</th><th>Total</th><th>Situação</th><th>Crédito</th><th>Ações</th></tr>
+  </thead>
+  <tbody>
+    {% for o in orcamentos %}
+    <tr>
+      <td class="mono">{{ o.numero }}</td>
+      <td>{{ o.paciente }}{% if o.telefone %}<br><span class="muted">{{ o.telefone }}</span>{% endif %}</td>
+      <td>{{ o.data }}</td>
+      <td>{{ o.validade or '—' }}</td>
+      <td>{{ o.tipo }}</td>
+      <td class="mono">{{ o.itens }}</td>
+      <td class="mono">{{ o.total_fmt }}</td>
+      <td>
+        {% if o.cancelado %}
+          <span class="chip chip--muted" title="{{ o.cancelado.MotivoCancelamento or '' }}">cancelado</span>
+          <br><span class="muted mini">{{ o.cancelado.CanceladoPor or '' }}</span>
+        {% else %}
+          <span class="chip chip--ok">ativo</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if o.credito %}
+          {# Os números do MV: o contrato é o que o SGC acompanha, o conta a
+             receber é por onde a tesouraria acha a cobrança. #}
+          <span class="chip chip--{{ 'ok' if o.credito.Status == 'Pago' else 'warn' }}">
+            #{{ o.credito.CreditoID }} {{ o.credito.Status|lower }}</span>
+          {% if o.credito.ConRecMV %}
+            <br><span class="muted mini">c/r {{ o.credito.ConRecMV }}</span>
+          {% endif %}
+        {% else %}—{% endif %}
+      </td>
+      <td>
+        <div class="linha-acoes">
+          <a class="btn btn--sm" target="_blank"
+             href="/orcamento/{{ o.numero }}/impressao">Abrir</a>
+          {# imprimir=1 abre a caixa de impressão direto, para reimpressão. #}
+          <a class="btn btn--sm" target="_blank"
+             href="/orcamento/{{ o.numero }}/impressao?imprimir=1">Reimprimir</a>
+          {% if not o.cancelado %}
+            {% if not o.credito %}
+            <form method="post" action="/orcamento/{{ o.numero }}/credito">
+              <button class="btn btn--sm btn--ok" type="submit">Gerar crédito</button>
+            </form>
+            {% endif %}
+            {# Cancelar leva o crédito junto; se ele já foi pago, o servidor
+               recusa e explica que o estorno é no MV. #}
+            <form method="post" action="/orcamento/{{ o.numero }}/cancelar"
+                  onsubmit="return confirm('Cancelar o orçamento {{ o.numero }}{% if o.credito %} e o crédito #{{ o.credito.CreditoID }}{% endif %}?');">
+              <input type="hidden" name="motivo" value="Cancelado na consulta de orçamentos">
+              <button class="btn btn--sm btn--danger" type="submit">Cancelar</button>
+            </form>
+          {% endif %}
+        </div>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

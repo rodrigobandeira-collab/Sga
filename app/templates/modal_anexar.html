@@ -1,0 +1,26 @@
+<!-- Modal Bootstrap -->
+<div class="modal fade" id="modalAnexar" tabindex="-1" aria-labelledby="modalAnexarLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered"> <!-- modal-lg deixa mais largo -->
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="modalAnexarLabel">Anexar Documentos</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+
+      <form id="formAnexar" method="POST" enctype="multipart/form-data" action="{{ url_for('anexar_documentos_v2') }}">
+        <input type="hidden" name="AutorizacaoID" id="autorizacaoID">
+
+        <!-- Corpo com scroll -->
+        <div class="modal-body" id="categoriasContainer" style="max-height:60vh; overflow-y:auto;">
+          <!-- Categorias e checklists via JS -->
+        </div>
+
+        <!-- Rodapé -->
+        <div class="modal-footer">
+          <button type="submit" id="btnEnviar" class="btn btn-success" disabled>Enviar</button>
+          <button type="button" class="btn btn-danger" data-bs-dismiss="modal">Cancelar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

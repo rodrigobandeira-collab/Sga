@@ -1,0 +1,42 @@
+<div id="modalAgendar" class="mag-modal" aria-hidden="true">
+  <div class="mag-backdrop" onclick="fecharModalAgendar()"></div>
+  <div class="mag-card" role="dialog" aria-modal="true" aria-labelledby="mag-titulo">
+    <header class="mag-head">
+      <h2 id="mag-titulo">Agendar orientação</h2>
+      <button type="button" class="mag-close" onclick="fecharModalAgendar()" aria-label="Fechar">&times;</button>
+    </header>
+
+    <div class="mag-body">
+      <div class="mag-paciente">
+        <span class="mag-paciente__label">Paciente</span>
+        <strong id="mag-paciente-nome">—</strong>
+        <span class="mag-paciente__cod mono" id="mag-cod"></span>
+      </div>
+
+      <p class="mag-erro" id="mag-erro" hidden></p>
+
+      <label class="mag-label" for="mag-orientador">Orientador</label>
+      <select class="mag-input" id="mag-orientador">
+        <option value="">Carregando…</option>
+      </select>
+
+      <div class="mag-grid2">
+        <div>
+          <label class="mag-label" for="mag-data">Data</label>
+          <input class="mag-input" type="date" id="mag-data">
+        </div>
+        <div>
+          <label class="mag-label" for="mag-hora">Horário</label>
+          <select class="mag-input" id="mag-hora">
+            <option value="">Selecione orientador e data</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <footer class="mag-foot">
+      <button type="button" class="btn btn-secondary" onclick="fecharModalAgendar()">Cancelar</button>
+      <button type="button" class="btn btn-primary" id="mag-confirmar" onclick="confirmarAgendamento()">Agendar</button>
+    </footer>
+  </div>
+</div>

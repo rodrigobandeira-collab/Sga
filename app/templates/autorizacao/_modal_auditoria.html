@@ -1,0 +1,97 @@
+{# Histórico de auditoria da guia — linha do tempo.
+   Devolvido por auditoria.auditoria_modal e inserido em #modal-auditoria pelo
+   js/auditoria.js. Os filtros repostam a mesma rota via fetch, então só este
+   fragmento é trocado. #}
+<div class="modal-content modal-content--audit" role="dialog" aria-modal="true"
+     aria-labelledby="aud-titulo">
+
+  <header class="aud__head">
+    <div class="aud__head-main">
+      <div class="aud__title-row">
+        <h2 class="aud__title" id="aud-titulo">Histórico de auditoria</h2>
+        <span class="aud__pill">{{ total }}</span>
+      </div>
+      <div class="aud__subtitle">
+        {%- if paciente %}{{ paciente }} · {% endif -%}
+        <span class="aud__mono">guia {{ solicitacao_id }}</span>
+      </div>
+    </div>
+    <button type="button" class="aud__fechar" data-aud-fechar
+            title="Fechar" aria-label="Fechar">&times;</button>
+  </header>
+
+  <form class="aud__filters" data-aud-filtros
+        action="{{ url_for('auditoria.auditoria_modal', solicitacao_id=solicitacao_id) }}">
+    <input class="aud__busca" type="search" name="q" value="{{ q or '' }}"
+           placeholder="Buscar no histórico" autocomplete="off">
+    <div class="aud__chips">
+      {% for slug, label in tipos %}
+        <button type="submit" name="tipo" value="{{ slug }}"
+                class="aud__chip {% if tipo == slug %}is-active{% endif %}">{{ label }}</button>
+      {% endfor %}
+    </div>
+  </form>
+
+  <div class="aud__list">
+    {% if not grupos %}
+      <div class="aud__empty">
+        <div class="aud__empty-titulo">Nenhum registro encontrado</div>
+        <p class="aud__empty-texto">
+          {% if q or tipo != 'todos' %}Ajuste a busca ou o tipo de evento.
+          {% else %}Esta guia ainda não tem ações registradas.{% endif %}
+        </p>
+      </div>
+    {% endif %}
+
+    {% for grupo in grupos %}
+    <section>
+      <div class="aud__day">{{ grupo.dia }}</div>
+
+      {% for e in grupo.eventos %}
+      <div class="aud__item">
+        <div class="aud__rail">
+          <span class="aud__dot aud__dot--{{ e.tipo }}"></span>
+          <span class="aud__line"></span>
+        </div>
+
+        <div class="aud__body">
+          <div class="aud__evento">
+            <span class="aud__evento-titulo">{{ e.titulo }}</span>
+            <span class="aud__tag aud__tag--{{ e.tipo }}">{{ e.tipo_label }}</span>
+            <span class="aud__hora">{{ e.hora }}</span>
+          </div>
+
+          {% if e.texto %}
+            {# Comentário é texto de uma pessoa: ganha moldura. O resto é
+               descrição do próprio evento e fica como texto simples. #}
+            <div class="{% if e.tipo == 'comentario' %}aud__quote{% else %}aud__texto{% endif %}">{{ e.texto }}</div>
+          {% endif %}
+
+          {% if e.para %}
+          <div class="aud__diff">
+            {% if e.de %}<span class="aud__from">{{ e.de }}</span>
+            <span class="aud__arrow">&rarr;</span>{% endif %}
+            <span class="aud__tag aud__tag--{{ e.tipo }}">{{ e.para }}</span>
+          </div>
+          {% endif %}
+
+          <div class="aud__author">
+            <span class="aud__avatar">{{ e.autor_iniciais }}</span>
+            <span>{{ e.autor }}</span>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </section>
+    {% endfor %}
+  </div>
+
+  <footer class="aud__foot">
+    <span class="aud__nota">
+      {% if filtrado is not none %}{{ filtrado }} de {{ total }} registros
+      {% else %}Registro imutável. Todas as ações da guia ficam aqui.{% endif %}
+    </span>
+    <a class="aud__btn" href="{{ url_for('auditoria.auditoria_csv', solicitacao_id=solicitacao_id) }}">Exportar CSV</a>
+    <button type="button" class="aud__btn" data-aud-fechar>Fechar</button>
+  </footer>
+</div>

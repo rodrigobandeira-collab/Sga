@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="refresh" content="60">
+    <title>Cirurgias de Hoje</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tv_cirurgias_hoje.css') }}">
+</head>
+<body>
+    <header class="tv-header">
+        <div class="tv-title">
+            <h1>Cirurgias de Hoje</h1>
+            <p class="tv-date">{{ data.strftime('%d/%m/%Y') }}</p>
+        </div>
+        <div class="tv-stats">
+            <div class="stat">
+                <span class="stat-label">Médicos</span>
+                <span class="stat-value">{{ total_medicos }}</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Cirurgias</span>
+                <span class="stat-value">{{ total_cirurgias }}</span>
+            </div>
+            <div class="stat clock" id="tvClock">--:--</div>
+        </div>
+    </header>
+
+    <main class="tv-content">
+        {% if medicos %}
+            <div class="medicos-grid">
+                {% for medico in medicos %}
+                    <section class="medico-card">
+                        <div class="medico-header">
+                            <h2>{{ medico.nome }}</h2>
+                            <span class="badge">{{ medico.total }} cirurgia(s)</span>
+                        </div>
+                        <ul class="cirurgias-lista">
+                            {% for item in medico.itens %}
+                                <li class="cirurgia-item">
+                                    <span class="hora">{{ item.hora }}</span>
+                                    <span class="paciente">{{ item.paciente }}</span>
+                                    <span class="procedimentos">{{ item.procedimentos }}</span>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    </section>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-state">
+                Nenhuma cirurgia agendada ou confirmada para hoje.
+            </div>
+        {% endif %}
+    </main>
+
+    <script>
+        (function atualizarRelogio() {
+            const el = document.getElementById("tvClock");
+            if (!el) return;
+            const agora = new Date();
+            const hh = String(agora.getHours()).padStart(2, "0");
+            const mm = String(agora.getMinutes()).padStart(2, "0");
+            el.textContent = `${hh}:${mm}`;
+            setTimeout(atualizarRelogio, 1000);
+        })();
+    </script>
+</body>
+</html>

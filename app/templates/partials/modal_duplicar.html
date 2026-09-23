@@ -1,0 +1,38 @@
+<div id="modalDuplicar" class="modal-duplicar">
+  <div class="modal-duplicar-content animate-scale">
+    <div class="modal-duplicar-header">
+      <h2>🔁 Duplicar Solicitação</h2>
+      <button class="close-btn" onclick="fecharModalDuplicar()">×</button>
+    </div>
+
+    <div class="modal-duplicar-body">
+      <p>Selecione a quantidade de duplicações e a lateralidade única a ser aplicada:</p>
+
+      <div class="input-group">
+        <label for="qtdDuplicar">Quantidade:</label>
+        <select id="qtdDuplicar" class="select-qtd">
+          <option value="1" selected>1</option>
+        </select>
+      </div>
+
+      <div class="input-group">
+        <label for="lateralidadeUnica">Lateralidade:</label>
+        <select id="lateralidadeUnica" class="select-qtd">
+          <option value="OD" selected>OD</option>
+          <option value="OE">OE</option>
+          </select>
+      </div>
+      <p class="info-text">
+        ⚠️ A duplicação dependia da sincronização com o sistema legado (NAJA),
+        que foi desativado. No momento esta ação está <b>indisponível</b>.
+      </p>
+    </div>
+
+    <div class="modal-duplicar-footer">
+      <button id="btnDuplicarConfirmar" class="btn btn-primary" onclick="confirmarDuplicacao()">
+        Confirmar
+      </button>
+      <button class="btn btn-secondary" onclick="fecharModalDuplicar()">Cancelar</button>
+    </div>
+  </div>
+</div>

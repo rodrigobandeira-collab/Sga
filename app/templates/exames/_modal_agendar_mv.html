@@ -1,0 +1,26 @@
+<div id="modalAgendarMV" class="agmv-modal" aria-hidden="true">
+  <div class="agmv-backdrop" onclick="fecharModalAgendarMV()"></div>
+  <div class="agmv-card" role="dialog" aria-modal="true" aria-labelledby="agmv-titulo">
+    <header class="agmv-head">
+      <h3 id="agmv-titulo">Agendar exame no MV</h3>
+      <button type="button" class="agmv-close" onclick="fecharModalAgendarMV()" aria-label="Fechar">&times;</button>
+    </header>
+
+    <div class="agmv-body">
+      <div class="agmv-paciente">
+        <span class="agmv-paciente__label">Paciente</span>
+        <strong id="agmv-paciente">—</strong>
+        <span class="mono" id="agmv-pedido"></span>
+      </div>
+
+      <p class="agmv-erro" id="agmv-erro" hidden></p>
+
+      <div id="agmv-exames"><!-- um bloco por exame, montado pelo JS --></div>
+    </div>
+
+    <footer class="agmv-foot">
+      <button type="button" class="btn" onclick="fecharModalAgendarMV()">Cancelar</button>
+      <button type="button" class="btn btn--primary" id="agmv-confirmar" onclick="confirmarAgendarMV()">Agendar no MV</button>
+    </footer>
+  </div>
+</div>

@@ -1,0 +1,33 @@
+{# Casca das telas já migradas para o padrão do handoff (PADROES.md §3).
+
+   Existe em paralelo ao base.html antigo de propósito: as telas ainda não
+   migradas dependem do CSS e da estrutura antigos, e trocar a casca de todas de
+   uma vez as quebraria. Conforme cada tela é migrada, ela troca o extends para
+   cá; quando a última migrar, base.html some. #}
+<!doctype html>
+<html lang="pt-br">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}SGC{% endblock %}</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/sgc.css') }}">
+    {% block head %}{% endblock %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/menu-modo.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dialogo.css') }}">
+{# Antes de qualquer script de tela: o dialogo.js troca o window.alert, e um
+   alert disparado durante o carregamento já precisa cair na caixa do sistema. #}
+<script src="{{ url_for('static', filename='js/dialogo.js') }}"></script>
+</head>
+<body>
+    <div class="app">
+        {% include 'partials/sidebar_sgc.html' %}
+        <main class="main">
+            {% include 'partials/topbar_modo.html' %}
+            {% block header %}{% endblock %}
+            <div class="content">{% block content %}{% endblock %}</div>
+        </main>
+    </div>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

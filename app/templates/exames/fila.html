@@ -1,0 +1,195 @@
+{% extends "base_sga.html" %}
+{% import '_macros/fmt.html' as fmt %}
+{% set active = 'agendar_exames' if endpoint == 'exames.fila_agendamento' else 'exames' %}
+{% block title %}{{ titulo or 'Fila de Exames' }} · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-comentarios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-agendar-mv.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">{{ titulo or 'Fila de Exames' }}</h1>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn btn--primary js-avulso">+ Agendamento avulso</button>
+      <div class="viewtoggle" role="group" aria-label="Visualização">
+        <a class="viewtoggle__btn {% if view == 'cards' %}is-active{% endif %}"
+           href="{{ url_for(endpoint, **dict(query, view='cards')) }}">Cards</a>
+        <a class="viewtoggle__btn {% if view == 'table' %}is-active{% endif %}"
+           href="{{ url_for(endpoint, **dict(query, view='table')) }}">Tabela densa</a>
+      </div>
+      <div class="viewtoggle">
+        <span class="viewtoggle__btn is-active">Fila</span>
+        <a class="viewtoggle__btn" href="{{ url_for('exames.catalogo') }}">Catálogo</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-counters">
+    <span><strong>{{ por_tipo.get('IMAGEM', 0) }}</strong> imagem</span>
+    <span class="sep"></span>
+    <span><strong>{{ por_tipo.get('LABORATORIO', 0) }}</strong> laboratório</span>
+  </div>
+
+  <form class="filters filters--uma-linha" method="get" action="{{ url_for(endpoint) }}">
+    <input type="hidden" name="view" value="{{ view }}">
+    <input type="hidden" name="status" value="{{ filtros.status }}">
+    <input class="field field--grow" type="search" name="q" value="{{ filtros.q or '' }}"
+           placeholder="Paciente, exame, médico ou nº do pedido">
+    <select class="field" name="tipo">
+      <option value="">Todos os tipos</option>
+      <option value="IMAGEM" {% if filtros.tipo == 'IMAGEM' %}selected{% endif %}>Imagem</option>
+      <option value="LABORATORIO" {% if filtros.tipo == 'LABORATORIO' %}selected{% endif %}>Laboratório</option>
+    </select>
+    <select class="field" name="medico">
+      <option value="">Todos os médicos</option>
+      {% for m in medicos|default([], true) %}
+        <option value="{{ m.MedicoCod }}"
+          {% if filtros.medico == m.MedicoCod|string %}selected{% endif %}>{{ m.MedicoNome }}</option>
+      {% endfor %}
+    </select>
+    <a class="link-btn" href="{{ url_for(endpoint, view=view) }}">Limpar filtros</a>
+    <button type="submit" class="btn btn--primary">Filtrar</button>
+  </form>
+
+  {# As etapas vêm de status_etapas_tela, e não de uma lista fixa: quem configura
+     o fluxo em Configurações manda nas abas desta tela também. #}
+  <div class="tabs-wrap">
+    <button type="button" class="tabs-nav tabs-nav--prev" aria-label="Etapas anteriores">&#8249;</button>
+    <button type="button" class="tabs-nav tabs-nav--next" aria-label="Próximas etapas">&#8250;</button>
+    <nav class="tabs" aria-label="Etapas">
+      {% for e in etapas %}
+        <a class="tab {% if etapa_atual == e.StatusID %}is-active{% endif %}"
+           href="{{ url_for(endpoint, status=e.StatusID, view=view,
+                            q=filtros.q or None, tipo=filtros.tipo or None,
+                            medico=filtros.medico or None) }}">
+          {{ e.StatusNome }} <span class="tab__n">{{ contadores.get(e.StatusID, 0) }}</span>
+        </a>
+      {% endfor %}
+    </nav>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if marcados == 0 and endpoint != 'exames.fila_agendamento' %}
+<div class="alert alert--warn">
+  <span class="alert__mark">!</span>
+  <div class="alert__text">Nenhum exame está marcado como exigindo autorização, então nada é
+    importado do MV. Abra o catálogo e marque os exames e os convênios.</div>
+  <a class="btn btn--sm" href="{{ url_for('exames.catalogo') }}">Abrir catálogo</a>
+</div>
+{% endif %}
+
+<div id="lista"
+     class="{% if view == 'cards' %}cards-grid{% else %}dense dense--exames{% endif %}"
+     data-view="{{ view }}">
+  {% if view == 'table' and pedidos %}
+    <div class="dense__head">
+      <span>Paciente</span><span>Exame</span><span>Data</span><span>Médico</span>
+      <span>Convênio</span><span>Atendimento</span><span>Tempo na etapa</span><span>Ações</span>
+    </div>
+  {% endif %}
+  {% include 'exames/_lista_fila.html' %}
+</div>
+
+{% if pedidos %}
+<div id="scroll-sentinel" class="scroll-status" data-rotulo="pedidos"
+     data-next-url="{{ next_url or '' }}"
+     data-loaded="{{ pedidos|length }}" data-total="{{ status_total }}">
+  <span class="spinner" hidden></span>
+  <span class="scroll-status__label">{{ pedidos|length }} de {{ status_total }} pedidos</span>
+</div>
+{% else %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhum pedido nesta etapa</div>
+  <p class="empty__text">Ajuste os filtros ou escolha outra etapa acima.</p>
+</div>
+{% endif %}
+{# Pedido inteiro, a partir da tabela densa: lá a coluna do exame corta a lista
+   e o botão "ver N exames" abre isto. #}
+<div id="dtlModal" class="dtl" hidden>
+  <div class="dtl-caixa" role="dialog" aria-modal="true" aria-labelledby="dtl-titulo">
+    <header class="dtl-topo">
+      <div>
+        <h3 class="dtl-titulo" id="dtl-titulo">—</h3>
+        <p class="dtl-sub" id="dtl-sub"></p>
+      </div>
+      <button type="button" class="dtl-fechar" id="dtl-fechar" title="Fechar" aria-label="Fechar">&times;</button>
+    </header>
+    <div class="dtl-corpo">
+      <div class="dtl-sit" id="dtl-sit"></div>
+      <dl class="dtl-campos" id="dtl-campos"></dl>
+      <p class="dtl-rotulo">Exames solicitados <span id="dtl-contagem"></span></p>
+      <table class="dtl-tabela">
+        <thead><tr><th>Código</th><th>Exame</th><th>Situação</th></tr></thead>
+        <tbody id="dtl-exames"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div id="comentarioModal" class="modal"></div>
+{% include 'componentes/modal_anexos.html' %}
+{% include 'partials/modal_pendencia.html' %}
+{% include 'componentes/modal_lembrete.html' %}
+{% include 'exames/_modal_agendar_mv.html' %}
+{% include 'exames/_modal_avulso.html' %}
+
+{# Mesmo modal da tela de cirurgias (css/modal-status.css). As opções são
+   preenchidas pelo JS a partir dos destinos do card clicado, porque cada etapa
+   permite um conjunto diferente. #}
+<div id="modalStatus" class="modal-status" role="dialog" aria-modal="true"
+     aria-labelledby="tituloModalStatus">
+    <div class="modal-content">
+        <header class="mst-topo">
+            <div>
+                <h3 id="tituloModalStatus">Enviar para outra etapa</h3>
+                <p class="mst-sub" id="mst-sub"></p>
+            </div>
+            <button type="button" class="mst-fechar" id="btnFecharStatus"
+                    title="Fechar" aria-label="Fechar">&times;</button>
+        </header>
+
+        <div class="mst-corpo">
+            <label class="mst-rotulo" for="selectStatus">Próxima etapa</label>
+            <select id="selectStatus" class="mst-select"></select>
+            <p class="mst-nota">O pedido inteiro muda de etapa, com todos os exames dele.</p>
+        </div>
+
+        <footer class="mst-rodape">
+            <button type="button" id="btnCancelStatus" class="mst-btn">Cancelar</button>
+            <button type="button" id="btnConfirmStatus" class="mst-btn mst-btn--ok">Confirmar</button>
+        </footer>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+window.EXAMES_STATUS_URL = "{{ url_for('exames.alterar_status') }}";
+{# Caminho literal, e não url_for: templates são relidos do disco a cada
+   requisição, mas rotas em .py só existem depois de reiniciar o serviço. No
+   intervalo, url_for('exames.desfazer_status') levanta BuildError e o decorator
+   de autenticação transforma isso num redirect para a tela inicial — a fila
+   inteira caía por causa de um botão. Com o caminho fixo, a tela abre e só o
+   Desfazer fica inerte até o serviço subir. #}
+window.EXAMES_DESFAZER_URL = "/exames/desfazer";
+</script>
+<script src="{{ url_for('static', filename='js/comentarios.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/lembretes.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/fila-exames.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/detalhe-exames.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/infinite-scroll.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/agendar-mv-exame.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/avulso-exame.js') }}" defer></script>
+{% endblock %}

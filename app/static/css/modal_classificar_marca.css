@@ -1,0 +1,119 @@
+/* Modal Classificar Marca */
+.modal-classificar-marca {
+    display: none;
+}
+
+.modal-classificar-marca .modal-content {
+    max-width: 520px;
+    padding: 24px;
+}
+
+.modal-classificar-marca h2 {
+    margin: 0 0 8px 0;
+    font-size: 1.35rem;
+}
+
+.modal-classificar-subtitle {
+    color: #666;
+    margin: 0 0 20px 0;
+}
+
+.classificar-cards-container {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.classificar-card {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 70px;
+    padding: 16px;
+    border: 2px solid #e0e0e0;
+    border-radius: 10px;
+    background: #fff;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+.classificar-card:hover {
+    border-color: #3498db;
+    background: #f8fbff;
+}
+
+.classificar-card .classificar-card-label {
+    color: #2c3e50;
+}
+
+.modal-classificar-info {
+    font-size: 13px;
+    color: #7f8c8d;
+    margin: 0 0 16px 0;
+}
+
+.modal-classificar-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.btn-classificar-marca {
+    background: linear-gradient(180deg, #3498db, #2980b9);
+    color: #fff;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.btn-classificar-marca:hover {
+    background: linear-gradient(180deg, #5dade2, #2e86c1);
+}
+
+@media (max-width: 600px) {
+    .classificar-cards-container {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+/* Botão Classificar nos cards (ícone e texto) */
+.btn-classificar,
+.btn-classificar-icon {
+    border: none;
+    background: #f0f4f8;
+    color: #9b59b6;
+    cursor: pointer;
+    padding: 7px;
+    font-size: 14px;
+    transition: transform 0.2s ease, color 0.2s ease, background 0.2s ease;
+    border-radius: 8px;
+}
+
+.btn-classificar:hover,
+.btn-classificar-icon:hover {
+    color: #fff;
+    background: #9b59b6;
+    transform: scale(1.1);
+}
+
+.card-actions .btn-classificar {
+    padding: 7px 12px;
+}
+
+/* Botão no final do card (página classificar) */
+.card-actions-bottom {
+    position: static !important;
+    top: auto !important;
+    right: auto !important;
+}
+
+/* Cabeçalho do card: nome à esquerda, contagem à direita com espaço entre eles */
+.page-classificar .card .card-header-classificar .badge-proc {
+    position: static !important;
+    flex-shrink: 0;
+}

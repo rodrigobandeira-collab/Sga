@@ -1,0 +1,248 @@
+<div class="modal-content" id="comentarioModalContent">
+    <div class="modal-header">
+        <h3>💬 Comentários</h3>
+        <button id="closeComentarioModal">&times;</button>
+    </div>
+
+    <div id="comentariosHistorico" class="comentarios-list">
+        {% set comentarios_validos = comentarios | selectattr('ComentarioTexto') | list %}
+
+        {% if comentarios_validos %}
+        {% for c in comentarios_validos %}
+        <div class="comentario-item">
+            <div class="comentario-topo">
+                <span class="comentario-usuario">{{ c.UsuarioNome or "Usuário" }}</span>
+                <span class="comentario-data">
+                    {{ c.DataRegistro.strftime('%d/%m/%Y %H:%M') if c.DataRegistro else '' }}
+                </span>
+            </div>
+            <div class="comentario-texto">{{ c.ComentarioTexto | trim }}</div>
+        </div>
+        {% endfor %}
+        {% else %}
+        <p class="sem-comentarios"><i>Nenhum comentário registrado.</i></p>
+        {% endif %}
+    </div>
+
+    <form id="formComentario">
+        <input type="hidden" name="status_historico_id" value="{{ status_historico_id }}">
+        <textarea name="comentario_texto" placeholder="Digite seu comentário..." required></textarea>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-salvar">💾 Salvar</button>
+            <button type="button" id="btnHistoricoCompleto" data-solicitacao="{{ solicitacao_id }}"
+                class="btn btn-historico">
+                📜 Histórico
+            </button>
+        </div>
+    </form>
+</div>
+
+<style>
+/* =============================
+   💬 Modal de Comentários - Refinado (Final)
+============================= */
+
+/* Se o modal for um wrapper externo, você deve estilizar o ".modal" lá. */
+.modal {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.55);
+    justify-content: center;
+    align-items: center;
+    z-index: 9999;
+}
+
+/* Conteúdo principal */
+.modal-content {
+    background: #fff;
+    width: 520px;
+    max-width: 90%;
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+    animation: aparecer 0.25s ease-out;
+}
+
+/* Cabeçalho */
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #1f2937; /* Fundo escuro para o cabeçalho */
+    color: #fff;
+    padding: 14px 18px;
+}
+
+.modal-header h3 {
+    margin: 0;
+    font-size: 1.2rem;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+}
+
+.modal-header button {
+    background: none;
+    border: none;
+    color: white;
+    font-size: 24px;
+    cursor: pointer;
+    line-height: 1;
+    transition: 0.2s;
+}
+
+.modal-header button:hover {
+    color: #ffcccc;
+}
+
+/* Lista de comentários */
+.comentarios-list {
+    padding: 14px 18px;
+    max-height: 320px;
+    overflow-y: auto;
+    background: #fafafa;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+/* Estado sem comentários */
+.sem-comentarios {
+    text-align: center;
+    color: #777;
+    padding: 20px 0;
+}
+
+/* Cada comentário */
+.comentario-item {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.comentario-item:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 3px 6px rgba(0, 0, 0, 0.08);
+}
+
+/* Cabeçalho do comentário */
+.comentario-topo {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+}
+
+/* Nome e data */
+.comentario-usuario {
+    font-weight: 600;
+    color: #2563eb;
+    font-size: 0.95rem;
+}
+
+.comentario-data {
+    font-size: 0.82rem;
+    color: #666;
+    font-style: italic;
+}
+
+/* ✅ AJUSTE DE FORMATAÇÃO: Texto do Comentário sem recuos */
+.comentario-texto {
+    font-size: 0.94rem;
+    color: #1f2937;
+    line-height: 1.5;
+    margin: 0;             /* Removendo margens que causam recuo/espaço */
+    padding: 0;            
+    text-align: left;      
+    white-space: pre-wrap; 
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+}
+
+/* Formulário */
+#formComentario {
+    padding: 15px 18px;
+    background: #f9fafb;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+#formComentario textarea {
+    width: 100%;
+    min-height: 80px;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid #ccc;
+    resize: vertical;
+    font-family: "Segoe UI", Arial, sans-serif;
+}
+
+/* Botões */
+.form-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.btn {
+    flex: 1;
+    padding: 10px;
+    border: none;
+    border-radius: 6px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.3s;
+    font-family: inherit;
+}
+
+.btn-salvar {
+    background: #16a34a;
+    color: #fff;
+}
+
+.btn-salvar:hover {
+    background: #22c55e;
+}
+
+.btn-historico {
+    background: #1d4ed8;
+    color: #fff;
+}
+
+.btn-historico:hover {
+    background: #2563eb;
+}
+
+/* Animação */
+@keyframes aparecer {
+    from { opacity: 0; transform: scale(0.97); }
+    to { opacity: 1; transform: scale(1); }
+}
+</style>
+
+<script>
+// Função para fechar o modal, acionada pelo 'X' e, se quiser, por outros botões.
+document.addEventListener("click", function (e) {
+    // 🔑 O botão 'X' (closeComentarioModal) agora funciona.
+    // Se você quiser um botão "Fechar" no footer, adicione id="cancelComentario" a ele.
+    if (e.target.id === "closeComentarioModal" || e.target.id === "cancelComentario") {
+        // Assume que o elemento modal pai tem o ID 'comentarioModal'
+        const modal = document.getElementById("comentarioModal"); 
+        
+        if (modal) {
+            modal.style.display = "none";
+            // Limpa o conteúdo do modal (opcional, mas recomendado)
+            // modal.innerHTML = ""; 
+        }
+    }
+});
+</script>

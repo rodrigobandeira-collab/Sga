@@ -1,0 +1,240 @@
+/* =============================================================================
+   SGA — Painel e Painel por etapa
+   -----------------------------------------------------------------------------
+   De handoff_painel/static/css/sga-painel.css. Carregue depois de sga.css.
+
+   Única mudança: cada declaração com oklch() é precedida por uma equivalente em
+   hex. Chrome abaixo do 111 descarta a declaração oklch inteira, e uma barra de
+   progresso sem cor de fundo simplesmente some da tela.
+============================================================================= */
+
+.dash{display:flex;flex-direction:column;gap:14px}
+.dash__row{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;align-items:start}
+
+/* ---------- KPIs ---------- */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:10px;
+  padding:13px 14px 12px;display:flex;flex-direction:column;gap:5px}
+.kpi:hover{border-color:#c4cad2;box-shadow:var(--shadow-card)}
+.kpi__label{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--label);font-weight:600}
+.kpi__value-row{display:flex;align-items:baseline;gap:8px}
+.kpi__value{font-size:27px;font-weight:600;letter-spacing:-.02em;line-height:1}
+.kpi__delta{font-size:12px;font-weight:600}
+.kpi__delta.is-up{color:#1e7a4c}
+.kpi__delta.is-up{color:oklch(0.45 0.12 155)}
+.kpi__delta.is-down{color:var(--alert-ink)}
+.kpi__hint{font-size:11.5px;color:var(--label);text-wrap:pretty}
+
+/* ---------- painéis ---------- */
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.panel__head{padding:13px 15px 11px;border-bottom:1px solid var(--divider);
+  display:flex;align-items:baseline;gap:10px}
+.panel__title{margin:0;font-size:14px;font-weight:600}
+.panel__note{margin-left:auto;font-size:11.5px;color:var(--label)}
+.panel__pad{padding:14px 15px 16px}
+.panel__rows{display:flex;flex-direction:column}
+.panel__rows--scroll{max-height:296px;overflow-y:auto}
+
+.dot{width:8px;height:8px;border-radius:999px;flex:0 0 auto;background:#a9b0b8}
+.dot--alert{background:#c0392b}
+.dot--alert{background:oklch(0.55 0.17 30)}
+.dot--warn{background:#b8860b}
+.dot--warn{background:oklch(0.62 0.11 70)}
+.dot--info{background:var(--primary)}
+
+.alert-row{display:flex;align-items:center;gap:11px;padding:11px 15px;
+  border-bottom:1px solid var(--divider);color:inherit}
+.alert-row:hover{background:var(--row-hover);color:inherit}
+.alert-row__body{min-width:0;flex:1}
+.alert-row__title{display:block;font-size:13px;font-weight:600}
+.alert-row__hint{display:block;font-size:11.5px;color:var(--label);margin-top:2px;text-wrap:pretty}
+
+.bars{display:flex;flex-direction:column;gap:11px}
+.bar__head{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+.bar__label{font-size:12.5px;font-weight:500}
+.bar__value{margin-left:auto;font-size:12.5px;font-weight:600}
+.bar__pct{font-size:11px;color:var(--placeholder);width:42px;text-align:right}
+.bar__track{display:block;height:8px;border-radius:999px;background:#eef0f3;overflow:hidden}
+.bar__fill{display:block;height:100%;border-radius:999px;background:#5b87d6}
+.bar__fill{display:block;height:100%;border-radius:999px;background:oklch(0.66 0.12 250)}
+.bar__fill.is-slow{background:#e07a5f}
+.bar__fill.is-slow{background:oklch(0.7 0.14 30)}
+
+.conv-bars{display:flex;flex-direction:column;gap:9px}
+.conv-bar{display:grid;grid-template-columns:minmax(84px,128px) minmax(0,1fr) 58px;align-items:center;gap:10px}
+.conv-bar__name{font-size:12px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conv-bar__time{font-size:11.5px;font-weight:600;text-align:right;color:var(--ink-3)}
+.conv-bar__time.is-slow{color:var(--alert-ink)}
+
+.today-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:11px;
+  padding:9px 15px;border-bottom:1px solid var(--divider)}
+.today-row__time{font-size:12px;font-weight:500;color:var(--ink-2)}
+.today-row__body{min-width:0}
+.today-row__name{display:block;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.today-row__sub{display:block;font-size:11px;color:var(--label);margin-top:2px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.spark{display:flex;align-items:flex-end;gap:5px;height:116px}
+.spark__bar{flex:1;min-width:6px;border-radius:3px 3px 0 0;background:#7ba0e0}
+.spark__bar{flex:1;min-width:6px;border-radius:3px 3px 0 0;background:oklch(0.7 0.11 250)}
+.spark__bar.is-last{background:var(--primary)}
+.spark__axis{display:flex;justify-content:space-between;margin-top:8px;font-size:10.5px;color:var(--placeholder)}
+.spark__foot{display:flex;align-items:baseline;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--divider)}
+.spark__total{font-size:21px;font-weight:600;letter-spacing:-.015em}
+.spark__unit{font-size:12px;color:var(--ink-3)}
+.spark__delta{margin-left:auto;font-size:12px;font-weight:600;color:#1e7a4c}
+.spark__delta{margin-left:auto;font-size:12px;font-weight:600;color:oklch(0.45 0.12 155)}
+
+.sync-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;
+  padding:11px 15px;border-bottom:1px solid var(--divider)}
+.sync-row__label{font-size:12.5px;font-weight:500}
+.sync-row__detail{font-size:12px;color:var(--ink-3)}
+.sync-foot{padding:12px 15px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sync-foot form{margin-left:auto}
+
+/* ---------- filtros em card ---------- */
+.filtros-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;
+  padding:14px 15px 15px;margin-bottom:14px}
+.filtros-card[hidden]{display:none}
+.filtros-card__grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(184px,1fr));gap:10px 12px}
+.fld{display:flex;flex-direction:column;gap:5px}
+.fld__label{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--label);font-weight:600}
+.fld__pair{display:flex;gap:6px}
+.fld__pair .field{flex:1;min-width:0;padding:7px 9px;font-size:12.5px}
+.filtros-card__bar{display:flex;align-items:center;gap:8px;margin-top:13px;padding-top:12px;
+  border-top:1px solid var(--divider);flex-wrap:wrap}
+.filtros-card__bar .link-btn{margin-left:auto}
+
+/* ---------- cards por etapa ---------- */
+.etapas{display:grid;grid-template-columns:repeat(auto-fit,minmax(304px,1fr));gap:12px;align-content:start}
+.etapas__fsbar{display:none}
+.etapa{background:var(--surface);border:1px solid var(--border);border-radius:10px;
+  padding:14px 15px 13px;display:flex;flex-direction:column;gap:11px}
+.etapa:hover{border-color:#c4cad2;box-shadow:var(--shadow-card)}
+.etapa__head{display:flex;align-items:flex-start;gap:10px}
+.etapa__id{min-width:0;flex:1}
+.etapa__nome{font-size:12.5px;font-weight:600;letter-spacing:.01em;text-wrap:pretty}
+.etapa__pct{font-size:11.5px;color:var(--label);margin-top:2px}
+.etapa__total{font-size:27px;font-weight:600;letter-spacing:-.02em;line-height:1}
+
+.etapa__seg{display:flex;height:6px;border-radius:999px;overflow:hidden;background:#eef0f3}
+.etapa__segpart{display:block;height:100%}
+.etapa__segpart--d5{background:#3fa06a}
+.etapa__segpart--d5{background:oklch(0.65 0.13 155)}
+.etapa__segpart--d10{background:#5b87d6}
+.etapa__segpart--d10{background:oklch(0.66 0.12 250)}
+.etapa__segpart--d20{background:#d7a94a}
+.etapa__segpart--d20{background:oklch(0.75 0.12 80)}
+.etapa__segpart--d20p{background:#dd6a55}
+.etapa__segpart--d20p{background:oklch(0.65 0.16 30)}
+
+.etapa__buckets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.bucket{border:1px solid transparent;border-radius:8px;padding:7px 4px;text-align:center;
+  display:block;color:inherit}
+.bucket--d5{background:#e4f6ec;color:#1a6440}
+.bucket--d5{background:oklch(0.95 0.05 155);color:oklch(0.4 0.11 155)}
+.bucket--d10{background:#e9f0fd;color:#2a5aa8}
+.bucket--d10{background:oklch(0.95 0.04 250);color:oklch(0.42 0.12 250)}
+.bucket--d20{background:#fdf5e6;color:#7a5a00}
+.bucket--d20{background:oklch(0.95 0.04 85);color:oklch(0.44 0.11 70)}
+.bucket--d20p{background:#fdeceb;color:#a52f21}
+.bucket--d20p{background:oklch(0.95 0.05 30);color:oklch(0.48 0.16 30)}
+.bucket.is-empty{background:#fbfbfc;border-color:var(--divider);color:#b3bac2}
+.bucket__n{display:block;font-size:15px;font-weight:600;line-height:1.1}
+.bucket__label{display:block;font-size:10px;margin-top:3px;letter-spacing:.02em}
+
+.etapa__foot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+  border-top:1px solid var(--divider);padding-top:10px}
+.etapa__foot-label{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--label);font-weight:600}
+.etapa__foot-row{display:flex;align-items:baseline;gap:6px;margin-top:3px}
+.etapa__tempo{font-size:13px;font-weight:600}
+.etapa__historica{font-size:13px;color:var(--ink-3);margin-top:3px}
+.etapa__delta{font-size:11px;font-weight:600}
+.etapa__delta.is-up{color:#1e7a4c}
+.etapa__delta.is-up{color:oklch(0.45 0.12 155)}
+.etapa__delta.is-down{color:var(--alert-ink)}
+
+/* ---------- tela cheia só dos cards ---------- */
+body.is-fullpanel .sidebar,
+body.is-fullpanel .page-header,
+body.is-fullpanel .filtros-card{display:none}
+body.is-fullpanel .content{padding:0}
+body.is-fullpanel .etapas{position:fixed;inset:0;z-index:80;background:var(--bg);
+  padding:18px 20px;overflow-y:auto}
+body.is-fullpanel .etapas__fsbar{display:flex;grid-column:1/-1;align-items:center;gap:12px;flex-wrap:wrap}
+body.is-fullpanel .etapas__fsbar .btn{margin-left:auto}
+.etapas__fstitle{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.etapas__fssub{font-size:12px;color:var(--ink-3);margin-top:2px}
+
+.page-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.page-title-row .page-title{margin:0}
+.viewtoggle--sm .viewtoggle__btn{padding:5px 11px}
+
+/* Acrescentado: estados vazios e a nota do rodapé de sincronização.
+   O handoff usa .modal__note ali, que só existe no CSS de modais. */
+.painel__vazio {
+    padding: 26px 16px;
+    text-align: center;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--ink-3);
+}
+.painel__nota { font-size: 11.5px; color: var(--label); }
+
+/* Lista de solicitações órfãs — 7 colunas, no padrão da tabela densa. */
+.dense--orfas .dense__head,
+.dense--orfas .dense__row {
+    grid-template-columns: 92px 104px minmax(160px, 1.4fr) minmax(130px, 1.2fr)
+                           minmax(120px, 1.1fr) 104px 96px;
+}
+
+/* ---------- atalhos de período ----------
+   Eram <button class="chip-btn">, e .chip-btn não existia em CSS nenhum: saíam
+   com a aparência padrão do navegador, cinza e sem relação com o resto da tela.
+   Agora são um controle segmentado, igual ao alternador de visualização: um
+   trilho com um botão aceso, que é o que a lista está mostrando. */
+.periodo-atalhos {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+}
+.periodo-atalhos__label {
+    padding: 0 9px 0 7px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+.periodo-atalhos__btn {
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: var(--ink-2);
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background .12s, color .12s;
+}
+.periodo-atalhos__btn:hover { background: #fff; color: var(--ink); }
+.periodo-atalhos__btn.is-active {
+    background: var(--primary);
+    color: #fff;
+    font-weight: 600;
+}
+.periodo-atalhos__btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+.filtros-card__bar { flex-wrap: wrap; gap: 10px; }
+
+@media (max-width: 700px) {
+    .periodo-atalhos { flex-wrap: wrap; }
+    .periodo-atalhos__label { width: 100%; padding: 4px 6px 2px; }
+}

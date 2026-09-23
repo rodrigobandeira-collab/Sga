@@ -1,0 +1,62 @@
+
+/* Só nas telas antigas. Nas do handoff o mesmo botão recebe .btn/.btn--danger
+   do sga.css, e este `border: none` apagava a borda vermelha — Desfazer ficava
+   sem contorno, diferente dos outros cinco botões do card. */
+.btn-desfazer:not(.btn) {
+    border: none;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.3s;
+}
+
+.btn-desfazer.ativo {
+    background: #c0392b;
+    color: white;
+}
+.btn-desfazer.ativo:hover {
+    background: #a93226;
+}
+.btn-desfazer.desativado {
+    background: #ccc;
+    color: #666;
+    cursor: not-allowed;
+}
+.modal-desfazer {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.5);
+    justify-content: center;
+    align-items: center;
+    z-index: 9999;
+}
+.modal-desfazer .modal-content {
+    background: #fff;
+    padding: 25px;
+    border-radius: 10px;
+    width: 320px;
+    text-align: center;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+.modal-desfazer input[type="password"] {
+    width: 90%;
+    padding: 8px;
+    margin: 8px 0;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+}
+.modal-desfazer .modal-actions button {
+    margin: 8px;
+    padding: 8px 14px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.modal-desfazer .confirmar { background: #27ae60; color: white; }
+.modal-desfazer .cancelar { background: #aaa; color: white; }
+

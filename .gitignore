@@ -1,0 +1,37 @@
+# Ambiente
+.env
+venv/
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Logs e estado dos sincronizadores
+*.log
+*.lock
+sincronizador_status_state.json
+
+# Instant Client do Oracle (baixado por ambiente, não versionado)
+instantclient-*/
+anexos_sgc/
+instance/
+
+# Credenciais: qualquer variante do .env (o exemplo, sem segredos, fica)
+.env.*
+!.env.example
+# Scripts antigos com senha de banco escrita no código
+Sicronizar_sol_cir/
+Sincronizar_cirurgias.py/sincronizacao.py
+
+# Dados: anexos de paciente, compactados e planilhas de preço
+\\\\*
+*.rar
+Tabela de Pre*.xlsx
+
+# Protótipos de design (handoffs), fora do sistema
+handoff_*/
+design_handoff_*/
+
+# Sessões e worktrees do Claude Code
+.claude/

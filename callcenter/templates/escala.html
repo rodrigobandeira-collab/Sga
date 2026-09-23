@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block titulo %}Escala #{{ escala.CD_ESCALA_CENTRAL }} — {{ escala.NM_PRESTADOR or escala.NM_SETOR }}{% endblock %}
+{% block conteudo %}
+<div class="trilha">
+  <a href="{{ url_for('tela_escalas') }}">Escalas</a>
+  <span class="sep">›</span>
+  <span>#{{ escala.CD_ESCALA_CENTRAL }} · {{ escala.NM_PRESTADOR or escala.DS_RECURSO_CENTRAL or '—' }}</span>
+</div>
+
+<h1>{{ escala.NM_PRESTADOR or escala.DS_RECURSO_CENTRAL or 'Escala sem médico' }}
+  {% if escala.SN_ATIVO != 'S' %}<span class="etiqueta inativo">inativa</span>{% endif %}</h1>
+<p class="sub">
+  {{ escala.DS_DIA_SEMANA }} · {{ escala.HR_INICIO }}–{{ escala.HR_FIM }} ·
+  {{ escala.NM_SETOR }} · {{ escala.DS_TIPO }}
+  {% if escala.DS_CONSULTORIO %} · consultório {{ escala.DS_CONSULTORIO }}{% endif %}
+</p>
+
+<div class="cartao">
+  <div class="grade-filtros">
+    <div class="campo"><label for="f-ini">De</label><input id="f-ini" type="date"></div>
+    <div class="campo"><label for="f-fim">Até</label><input id="f-fim" type="date"></div>
+    <button class="btn primario" id="btn-periodo">Ver dias</button>
+    {% if usuario.perfil == 'admin' %}
+    <button class="btn" id="btn-gerar">Gerar agenda do período</button>
+    <button class="btn" id="btn-status">{{ 'Inativar escala' if escala.SN_ATIVO == 'S' else 'Reativar escala' }}</button>
+    {% endif %}
+    <button class="btn" id="btn-detalhes">Detalhes da escala</button>
+  </div>
+</div>
+
+<div class="kpis" id="kpis"></div>
+
+<h2 style="margin-top:16px">Dias gerados</h2>
+<div class="legenda" style="margin-bottom:10px">
+  <span><i style="background:var(--acento)"></i>marcados</span>
+  <span><i style="background:var(--txt-apagado)"></i>bloqueados</span>
+  <span><i style="background:var(--ok)"></i>livres</span>
+</div>
+<div class="dias" id="dias"><div class="carregando">Carregando…</div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CD_ESCALA = {{ escala.CD_ESCALA_CENTRAL }};
+const hoje = new Date();
+const iso = (d) => d.toISOString().slice(0, 10);
+document.getElementById("f-ini").value = window.HOJE;
+document.getElementById("f-fim").value = iso(new Date(hoje.getTime() + 120 * 864e5));
+
+async function carregarDias() {
+  const ini = document.getElementById("f-ini").value;
+  const fim = document.getElementById("f-fim").value;
+  const caixa = document.getElementById("dias");
+  caixa.innerHTML = `<div class="carregando">Carregando…</div>`;
+  let dias;
+  try { dias = await api(`/api/escalas/${CD_ESCALA}/dias?ini=${ini}&fim=${fim}`); }
+  catch (e) { caixa.innerHTML = `<div class="vazio">${esc(e.message)}</div>`; return; }
+
+  const soma = (c) => dias.reduce((a, d) => a + (d[c] || 0), 0);
+  document.getElementById("kpis").innerHTML = `
+    <div class="kpi"><div class="rotulo">Dias no período</div><div class="valor">${dias.length}</div></div>
+    <div class="kpi acento"><div class="rotulo">Marcados</div><div class="valor">${soma("QT_OCUP")}</div></div>
+    <div class="kpi ok"><div class="rotulo">Livres</div><div class="valor">${soma("QT_LIVRE")}</div></div>
+    <div class="kpi"><div class="rotulo">Bloqueados</div><div class="valor">${soma("QT_BLOQ")}</div></div>
+    <div class="kpi"><div class="rotulo">Horários</div><div class="valor">${soma("QT_SLOT")}</div></div>`;
+
+  if (!dias.length) {
+    caixa.innerHTML = `<div class="vazio">Nenhum dia gerado neste período.
+      ${ehAdmin() ? "Use <b>Gerar agenda do período</b> acima." : ""}</div>`;
+    return;
+  }
+  caixa.innerHTML = dias.map((d) => `
+    <button class="dia ${d.SN_ATIVO === 'S' ? '' : 'inativa'}" data-cd="${d.CD_AGENDA_CENTRAL}">
+      <span class="semana">${esc(d.DS_DIA_CURTO)} ${d.SN_ATIVO !== 'S' ? '· cancelado' : ''}</span>
+      <span class="data">${esc(d.DT_AGENDA)}</span>
+      <span class="cod">${esc(d.HR_INICIO)}–${esc(d.HR_FIM)} · ${esc(d.NM_PRESTADOR || '—')}</span>
+      ${barraOcupacao(d.QT_OCUP || 0, d.QT_BLOQ || 0, d.QT_LIVRE || 0)}
+      <span class="numeros"><span><b>${d.QT_OCUP || 0}</b> marc</span>
+        <span><b>${d.QT_LIVRE || 0}</b> livres</span>
+        <span><b>${d.QT_BLOQ || 0}</b> bloq</span></span>
+    </button>`).join("");
+  caixa.querySelectorAll(".dia").forEach((b) =>
+    b.onclick = () => location.href = `/agenda/${b.dataset.cd}`);
+}
+
+async function detalhes() {
+  const d = await api(`/api/escalas/${CD_ESCALA}`);
+  const lista = (arr, campo) => arr.length
+    ? `<ul style="margin:4px 0 0;padding-left:18px">${arr.map((x) => `<li>${esc(x[campo])}</li>`).join("")}</ul>`
+    : `<span class="cod">nenhum (sem restrição)</span>`;
+  modal({
+    titulo: `Escala #${CD_ESCALA}`, largura: "620px",
+    corpo: `
+      <dl class="ficha">
+        <dt>Tipo</dt><dd>${esc(d.escala.DS_TIPO)}</dd>
+        <dt>Dia</dt><dd>${esc(d.escala.DS_DIA_SEMANA)}</dd>
+        <dt>Horário</dt><dd>${esc(d.escala.HR_INICIO)}–${esc(d.escala.HR_FIM)}</dd>
+        <dt>Médico</dt><dd>${esc(d.escala.NM_PRESTADOR || "—")}</dd>
+        <dt>Recurso</dt><dd>${esc(d.escala.DS_RECURSO_CENTRAL || "—")}</dd>
+        <dt>Setor</dt><dd>${esc(d.escala.NM_SETOR || "—")}</dd>
+        <dt>Atendimentos</dt><dd>${d.escala.QT_ATENDIMENTO ?? 0} (+${d.escala.QT_ENCAIXE ?? 0} encaixes)</dd>
+        <dt>Consultório</dt><dd>${esc(d.escala.DS_CONSULTORIO || "—")}</dd>
+        <dt>Atende feriado</dt><dd>${d.escala.SN_ATENDE_FERIADO === "S" ? "sim" : "não"}</dd>
+        <dt>Agenda pública</dt><dd>${d.escala.SN_AGENDA_PUBLICA === "S" ? "sim" : "não"}</dd>
+      </dl>
+      <div><b>Horários do molde (${d.horarios.length})</b>
+        <div class="cod" style="margin-top:4px">${d.horarios.map((h) => esc(h.HR_HORARIO)).join(" · ") || "nenhum"}</div></div>
+      <div><b>Convênios aceitos</b>${lista(d.convenios, "NM_CONVENIO")}</div>
+      <div><b>Itens/procedimentos</b>${lista(d.itens, "DS_ITEM_AGENDAMENTO")}</div>`,
+    acoes: [{ rotulo: "Fechar" }],
+  });
+}
+
+const DIA_ESCALA = {{ (escala.DS_DIA_SEMANA or '')|tojson }};
+
+async function gerarAgenda() {
+  const ini = document.getElementById("f-ini").value;
+  const fim = document.getElementById("f-fim").value;
+
+  /* A periodicidade é a mesma da tela do MV (GERACAO_AGENDA.TP_PERIODO):
+     S = semanal (todo dia da escala no período), Q = quinzenal (de 15 em 15
+     dias, contando a partir da data inicial). */
+  const previa = (periodo) => post(`/api/escalas/${CD_ESCALA}/previa-geracao`,
+    { dt_ini: ini, dt_fim: fim, tp_periodo: periodo });
+
+  let p;
+  try { p = await previa("S"); }
+  catch (e) { notificar(e.message, "erro"); return; }
+
+  const resumo = (d) => `
+    <div class="aviso info">Período <b>${esc(ini)}</b> a <b>${esc(fim)}</b> ·
+      faixa ${esc(d.faixa)} · ${d.slots_por_dia} horário(s) por dia.</div>
+    <dl class="ficha">
+      <dt>Dias a criar</dt><dd><b>${d.datas_novas.length}</b></dd>
+      <dt>Já existem</dt><dd>${d.datas_existentes.length} (serão pulados)</dd>
+      <dt>Horários a criar</dt><dd>${d.datas_novas.length * d.slots_por_dia}</dd>
+    </dl>
+    <div class="cod" style="max-height:120px;overflow:auto">${d.datas_novas.map(esc).join(" · ") || "—"}</div>`;
+
+  const m = modal({
+    titulo: "Gerar agenda", largura: "560px",
+    corpo: `
+      ${campo("Periodicidade", `<select id="g-periodo">
+          <option value="S" selected>Semanal — toda ${esc(DIA_ESCALA.toLowerCase())} do período</option>
+          <option value="Q">Quinzenal — de 15 em 15 dias, a partir da data inicial</option>
+        </select>`)}
+      <div id="g-resumo">${resumo(p)}</div>`,
+    acoes: [{ rotulo: "Cancelar" }, { rotulo: "Gerar", classe: "primario",
+      aoClicar: async (c) => {
+        const r = await post(`/api/escalas/${CD_ESCALA}/gerar-agenda`,
+          { dt_ini: ini, dt_fim: fim, tp_periodo: c.querySelector("#g-periodo").value });
+        if (tratarResultado(r)) carregarDias();
+      } }],
+  });
+
+  /* Trocar a periodicidade refaz a prévia — o usuário vê as datas antes de gerar. */
+  const seletor = m.corpo.querySelector("#g-periodo");
+  const area = m.corpo.querySelector("#g-resumo");
+  seletor.addEventListener("change", async () => {
+    area.innerHTML = `<div class="carregando">Recalculando…</div>`;
+    try { area.innerHTML = resumo(await previa(seletor.value)); }
+    catch (e) { area.innerHTML = `<div class="aviso erro">${esc(e.message)}</div>`; }
+  });
+}
+
+document.getElementById("btn-periodo").onclick = carregarDias;
+document.getElementById("btn-detalhes").onclick = detalhes;
+const btnGerar = document.getElementById("btn-gerar");
+if (btnGerar) btnGerar.onclick = gerarAgenda;
+const btnStatus = document.getElementById("btn-status");
+if (btnStatus) btnStatus.onclick = () => {
+  const ativar = {{ 'false' if escala.SN_ATIVO == 'S' else 'true' }};
+  confirmar(ativar ? "Reativar escala" : "Inativar escala",
+    ativar ? "A escala volta a aparecer como aberta."
+           : "A escala deixa de aparecer como aberta. Os dias já gerados continuam existindo.",
+    async () => {
+      const r = await post(`/api/escalas/${CD_ESCALA}/status`, { ativa: ativar });
+      if (tratarResultado(r) && !r.simulado) setTimeout(() => location.reload(), 900);
+    });
+};
+
+carregarDias();
+</script>
+{% endblock %}

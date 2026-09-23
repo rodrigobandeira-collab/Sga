@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <title>{% block title %}Painel - SGC{% endblock %}</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/componentes.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cursor-pointer.css') }}">
+
+    {% block head %}{% endblock %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/menu-modo.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dialogo.css') }}">
+{# Antes de qualquer script de tela: o dialogo.js troca o window.alert, e um
+   alert disparado durante o carregamento já precisa cair na caixa do sistema. #}
+<script src="{{ url_for('static', filename='js/dialogo.js') }}"></script>
+</head>
+
+<body>
+
+    <!-- SIDEBAR — a lista de telas vive em partials/sidebar.html, usada
+         também pelas telas já migradas. Antes este arquivo tinha a sua própria
+         cópia, e um item escondido aqui reaparecia lá. -->
+    {% include 'partials/sidebar.html' %}
+
+    <!-- MAIN -->
+    <div class="main">
+        <!-- TOPBAR -->
+        <header class="topbar">
+            <button class="menu-toggle"><i class="fa-solid fa-bars"></i></button>
+            <h1>Sistema de Gerenciamento Cirúrgico</h1>
+
+            {% include 'partials/topbar_modo.html' %}
+
+            <div class="topbar-user">
+                <i class="fa-solid fa-user-md"></i>
+                <span>{{ current_user.Nome if current_user else 'Usuário' }}</span>
+
+                {% if tipo_usuario == 'medico' %}
+                <span class="badge-top-medico" title="Modo Médico ativo">
+                    <i class="fa-solid fa-stethoscope"></i> Modo Médico
+                </span>
+                {% endif %}
+
+                <a href="{{ url_for('auth.logout') }}" class="btn-logout">
+                    <i class="fa-solid fa-right-from-bracket"></i> Sair
+                </a>
+            </div>
+        </header>
+
+        <!-- CONTEÚDO -->
+        <main class="content">
+            {% block content %}{% endblock %}
+        </main>
+
+        <!-- FOOTER -->
+        <footer class="footer">
+            &copy; {{ ano_atual }} Sistema Cirúrgico – Plataforma desenvolvida internamente – Todos os direitos
+            reservados
+        </footer>
+    </div>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            const menuToggle = document.querySelector(".menu-toggle");
+            const sidebar = document.querySelector(".sidebar");
+            if (menuToggle && sidebar) {
+                menuToggle.addEventListener("click", () => {
+                    sidebar.classList.toggle("active");
+                });
+            }
+        });
+    </script>
+
+    {% block scripts %}{% endblock %}
+
+</body>
+
+</html>

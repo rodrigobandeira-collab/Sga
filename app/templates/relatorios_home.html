@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}Relatórios{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+
+    <h2 class="mb-4">📊 Relatórios do Sistema</h2>
+
+    {% if categorias|length == 0 %}
+        <div class="alert alert-warning">
+            Nenhuma categoria encontrada. Verifique a pasta <strong>queries/</strong>.
+        </div>
+    {% endif %}
+
+    <div class="row">
+        {% for cat in categorias %}
+        <div class="col-md-4 mb-4">
+
+            <div class="card shadow-sm h-100">
+
+                <div class="card-header bg-primary text-white">
+                    <h5 class="card-title mb-0">{{ cat.nome|capitalize }}</h5>
+                </div>
+
+                <div class="card-body">
+
+                    {% if cat.arquivos|length > 0 %}
+                        <ul class="list-group">
+                            {% for rel in cat.arquivos %}
+                                <li class="list-group-item d-flex justify-content-between align-items-center">
+                                    
+                                    <span>{{ rel|replace("_", " ")|capitalize }}</span>
+
+                                    <a href="{{ url_for('relatorios.relatorio_visualizar',
+                                                      categoria=cat.nome,
+                                                      nome=rel) }}"
+                                       class="btn btn-sm btn-outline-primary">
+                                        Abrir
+                                    </a>
+
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="text-muted">Nenhum relatório nesta categoria.</p>
+                    {% endif %}
+
+                </div>
+            </div>
+
+        </div>
+        {% endfor %}
+    </div>
+
+</div>
+{% endblock %}

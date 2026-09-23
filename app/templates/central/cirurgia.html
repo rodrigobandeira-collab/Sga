@@ -1,0 +1,301 @@
+{% extends "base_sga.html" %}
+{% set active = 'mapa_cirurgico' %}
+{% block title %}Mapa cirúrgico · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+{% endblock %}
+
+{% block header %}
+{# Filtros que a navegação por dia precisa preservar; o período fica de fora
+   porque avançar um dia significa justamente trocá-lo. #}
+{% set _q = 'centro=' ~ filtros.centro ~ '&sala=' ~ filtros.sala ~ '&prestador=' ~ filtros.prestador ~ '&' %}
+{% set _sit = namespace(q='') %}
+{% for s in filtros.situacao %}{% set _sit.q = _sit.q ~ 'situacao=' ~ s ~ '&' %}{% endfor %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Mapa cirúrgico</h1>
+      <p class="page-sub">
+        {{ total }} cirurgia{{ '' if total == 1 else 's' }} ·
+        {{ duracao(minutos) if minutos else '0 min' }} em sala
+        {% if ocupacao is not none %}· {{ ocupacao }}% de ocupação{% endif %}
+      </p>
+    </div>
+    <nav class="mc-nav" aria-label="Navegar entre dias">
+      <a class="mc-nav__btn" href="/central/cirurgia?{{ _q }}{{ _sit.q }}de={{ dia_ant }}" aria-label="Dia anterior">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a>
+      <a class="mc-nav__btn mc-nav__btn--texto" href="/central/cirurgia?{{ _q }}{{ _sit.q }}de={{ hoje.isoformat() }}">Hoje</a>
+      <a class="mc-nav__btn" href="/central/cirurgia?{{ _q }}{{ _sit.q }}de={{ dia_pos }}" aria-label="Próximo dia">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+      <span class="mc-nav__data">{{ periodo }}
+        {% if filtros.de == filtros.ate and filtros.de == hoje.isoformat() %}<span class="mc-hoje">Hoje</span>{% endif %}</span>
+    </nav>
+  </div>
+
+  {# Um formulário só: situação é chip (caixa estilizada) e envia na hora; os
+     selects e as datas esperam o Filtrar, para escolher vários de uma vez. #}
+  <form class="filters mc-filtros" method="get" action="/central/cirurgia">
+    <span class="mc-rotulo">Mostrar</span>
+    {% for cod, nome in situacoes_todas.items() %}
+      <label class="mc-chip mc-chip--{{ cod }}">
+        <input type="checkbox" name="situacao" value="{{ cod }}"
+               {% if cod in filtros.situacao %}checked{% endif %}
+               onchange="this.form.submit()">
+        <span class="mc-chip__ponto"></span>{{ nome }}
+        {% if por_situacao.get(cod) %}<strong>{{ por_situacao[cod] }}</strong>{% endif %}
+      </label>
+    {% endfor %}
+    <span class="mc-espaco"></span>
+    <select class="field" name="centro" aria-label="Centro cirúrgico">
+      <option value="">Todos os centros</option>
+      {% for c in centros %}
+        <option value="{{ c.COD }}" {% if filtros.centro == c.COD|string %}selected{% endif %}>
+          {{ c.NOME }}</option>
+      {% endfor %}
+    </select>
+    <select class="field" name="sala" aria-label="Sala">
+      <option value="">Todas as salas</option>
+      {% for s in salas %}
+        <option value="{{ s.COD }}" {% if filtros.sala == s.COD|string %}selected{% endif %}>
+          {{ s.NOME }}</option>
+      {% endfor %}
+    </select>
+    <select class="field" name="prestador" aria-label="Cirurgião">
+      <option value="">Todos os cirurgiões</option>
+      {% for m in medicos|default([], true) %}
+        <option value="{{ m.COD }}" {% if filtros.prestador == m.COD|string %}selected{% endif %}>
+          {{ m.NOME }}</option>
+      {% endfor %}
+    </select>
+    <input class="field" type="date" name="de" value="{{ filtros.de }}" aria-label="De">
+    <span class="filters__sep">até</span>
+    <input class="field" type="date" name="ate" value="{{ filtros.ate }}" aria-label="Até">
+    <a class="link-btn" href="/central/cirurgia">Limpar</a>
+    <button type="submit" class="btn btn--primary">Filtrar</button>
+  </form>
+</header>
+{% endblock %}
+
+{# Tudo que o painel de detalhes mostra vai no próprio bloco, em JSON: o clique
+   não precisa ir ao servidor. #}
+{% macro info(b) -%}
+{{ {'paciente': b.PACIENTE, 'sala': b.SALA_NOME,
+    'faixa': (b.HORA ~ '–' ~ b.FIM) if not b.SEM_HORA else 'Sem horário marcado',
+    'duracao': b.DURACAO, 'proc': b.PROCEDIMENTOS or '', 'medico': b.CIRURGIAO or '',
+    'anestesista': b.ANESTESISTA or '', 'convenio': b.CONVENIO or '',
+    'sit': b.SITUACAO, 'sit_nome': b.SITUACAO_NOME,
+    'nat': b.NATUREZA or '', 'nat_nome': b.NATUREZA_NOME, 'aviso': b.COD,
+    'atendimento': b.ATENDIMENTO or '', 'obs': b.OBS or '',
+    'origem': ('Agenda cirúrgica, encaixe (horário incerto)' if b.ENCAIXE
+               else 'Agenda cirúrgica (aviso sem hora)' if b.HORA_AGENDA
+               else 'Aviso' if not b.SEM_HORA else ''),
+    'encaixe': b.ENCAIXE}|tojson|forceescape }}
+{%- endmacro %}
+
+{% block content %}
+<div class="mc">
+<div class="mc__mapas">
+{% if not dias %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhuma cirurgia em {{ periodo }}</div>
+  <p class="empty__text">Troque a data ou ligue mais situações em "Mostrar".</p>
+</div>
+{% endif %}
+
+{% for d in dias %}
+<section class="mapa-dia">
+  {% if dias|length > 1 %}
+  <header class="mapa-dia__topo">
+    <h2 class="mapa-dia__titulo">
+      {{ d.dia.strftime('%d/%m/%Y') }}
+      {% if d.dia == hoje %}<span class="mc-hoje">Hoje</span>{% endif %}
+    </h2>
+    <span class="mapa-dia__resumo">
+      {{ d.qt }} cirurgia{{ '' if d.qt == 1 else 's' }} ·
+      {{ duracao(d.minutos) if d.minutos else '0 min' }} em sala
+      {% if d.colunas %}· {{ d.ocupacao }}% de ocupação{% endif %}
+    </span>
+  </header>
+  {% endif %}
+
+  {# Aviso com DT_AGENDAMENTO à meia-noite é aviso SEM hora marcada, não
+     cirurgia às 00:00. Fica nesta faixa, fora da grade: dentro dela, os 18
+     avisos sem hora da SALA OP 01 viravam "18 cirurgias simultâneas". #}
+  {% if d.sem_hora %}
+  <div class="sem-hora">
+    <span class="sem-hora__rotulo">Sem horário marcado ({{ d.sem_hora|length }})</span>
+    <div class="sem-hora__lista">
+      {% for b in d.sem_hora %}
+      <button type="button" class="cir-bloco cir-bloco--{{ b.SITUACAO }} cir-bloco--solto"
+              data-info="{{ info(b) }}">
+        <strong>{{ b.PACIENTE }}</strong> · {{ b.SALA_NOME }} · {{ b.DURACAO }}
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if d.colunas %}
+  {# Grade: coluna 1 são as horas; cada sala ocupa tantas colunas quantas forem
+     as cirurgias que se sobrepõem nela. As linhas são faixas de 15 min, e o
+     bloco ocupa quantas faixas durar (grid-row: span). #}
+  <div class="cir" style="--cols: {{ d.total_colunas }}; --linhas: {{ d.horas|length }}"
+       {% if d.dia == hoje %}data-hoje data-ini="{{ d.ini_min }}"{% endif %}>
+    <div class="cir__canto"></div>
+    {% for s in d.colunas %}
+      <div class="cir__sala" style="grid-column: span {{ s.subcolunas }}">
+        <div class="cir__sala-topo">
+          <span class="cir__sala-nome">{{ s.NOME }}</span>
+          <span class="cir__sala-ocup">{{ s.ocupacao }}% ocupada</span>
+        </div>
+        <div class="cir__barra"><i class="{% if s.ocupacao >= 80 %}is-cheia{% endif %}"
+                                   style="width: {{ s.ocupacao }}%"></i></div>
+        {% if s.subcolunas > 1 %}<span class="cir__sobrep">{{ s.subcolunas }} ao mesmo tempo</span>{% endif %}
+      </div>
+    {% endfor %}
+
+    {% for h in d.horas %}
+      <div class="cir__hora" style="grid-row: {{ loop.index + 1 }}">
+        {% if h.endswith(':00') %}{{ h }}{% endif %}
+      </div>
+      {# Faixa de fundo, para a linha da hora atravessar a grade toda. #}
+      <div class="cir__faixa {% if h.endswith(':00') %}is-hora{% endif %}"
+           style="grid-row: {{ loop.index + 1 }}; grid-column: 2 / span {{ d.total_colunas }}"></div>
+    {% endfor %}
+
+    {% for b in d.blocos %}
+      <button type="button" class="cir-bloco cir-bloco--{{ b.SITUACAO }}{% if b.HORA_AGENDA %} cir-bloco--agenda{% endif %}"
+              style="grid-row: {{ b.linha }} / span {{ b.span }}; grid-column: {{ b.coluna }}"
+              aria-label="{{ b.PACIENTE }}, {{ b.HORA }}, {{ b.SITUACAO_NOME }}{% if b.HORA_AGENDA %}, horário da agenda{% endif %}"
+              data-info="{{ info(b) }}">
+        <span class="cir-bloco__hora">{{ b.HORA }}–{{ b.FIM }}
+          {% if b.NATUREZA in ('U', 'E') %}<span class="cir-nat">{{ b.NATUREZA_NOME }}</span>{% endif %}
+          {% if b.ENCAIXE %}<span class="cir-encaixe">Encaixe</span>{% endif %}</span>
+        <span class="cir-bloco__paciente">{{ b.PACIENTE }}</span>
+        {% if b.span > 2 %}
+          <span class="cir-bloco__proc">{{ b.PROCEDIMENTOS or 'Sem procedimento no aviso' }}</span>
+        {% endif %}
+        {% if b.span > 3 %}
+          <span class="cir-bloco__medico">{{ b.CIRURGIAO or 'Sem cirurgião no aviso' }}</span>
+        {% endif %}
+      </button>
+    {% endfor %}
+    <div class="cir__agora" hidden><span></span></div>
+  </div>
+  {% if d.blocos|selectattr('HORA_AGENDA')|list %}
+  <p class="mc-legenda">
+    <span class="mc-legenda__amostra"></span>
+    Borda tracejada: o aviso está sem hora no MV e o horário veio da agenda cirúrgica.
+    <span class="cir-encaixe">Encaixe</span> marca horário de agenda a partir das 20h, que costuma não bater com o início real.
+  </p>
+  {% endif %}
+  {% endif %}
+</section>
+{% endfor %}
+</div>
+
+{% if dias %}
+{# Gaveta: entra pela direita ao selecionar uma cirurgia e o mapa encolhe para
+   dar lugar a ela; ao fechar, o mapa volta à largura toda. Fixa ao lado do
+   mapa o tempo todo, ela tomava 320px e com 11 salas a grade saía cortada. #}
+<aside class="mc-det" aria-label="Detalhes da cirurgia" aria-live="polite" aria-hidden="true">
+  <button type="button" class="mc-det__fechar" aria-label="Fechar detalhes">&times;</button>
+  <div class="mc-det__corpo">
+    <span class="mc-det__sit"></span>
+    <h2 class="mc-det__paciente"></h2>
+    <span class="mc-det__quando"></span>
+    <dl class="mc-det__lista">
+      <dt>Procedimento</dt><dd data-k="proc"></dd>
+      <dt>Cirurgião</dt><dd data-k="medico"></dd>
+      <dt>Anestesista</dt><dd data-k="anestesista"></dd>
+      <dt>Convênio</dt><dd data-k="convenio"></dd>
+      <dt>Natureza</dt><dd data-k="nat_nome"></dd>
+      <dt>Atendimento</dt><dd data-k="atendimento" class="mc-mono"></dd>
+      <dt>Aviso</dt><dd data-k="aviso" class="mc-mono"></dd>
+      <dt>Horário de</dt><dd data-k="origem"></dd>
+      <dt>Observação</dt><dd data-k="obs"></dd>
+    </dl>
+  </div>
+</aside>
+{% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  // Painel de detalhes: lê o JSON do bloco clicado.
+  var det = document.querySelector('.mc-det');
+  var mc = document.querySelector('.mc');
+  var aberto = function () { return det && det.classList.contains('is-aberto'); };
+  function abrir() {
+    det.classList.add('is-aberto');
+    det.setAttribute('aria-hidden', 'false');
+    mc.classList.add('mc--det-aberto');
+  }
+  // Depois que o mapa terminou de encolher, traz o bloco escolhido para a
+  // vista: com menos largura ele pode ter ficado atrás da gaveta.
+  if (mc) mc.addEventListener('transitionend', function (ev) {
+    if (ev.target === mc && atual) atual.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  });
+  var VAZIO = {proc: 'Sem procedimento no aviso', medico: 'Sem cirurgião no aviso'};
+  var atual = null;
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest('.cir-bloco[data-info]');
+    if (!b || !det) return;
+    // Segundo clique na mesma cirurgia fecha a gaveta; em outra, só troca.
+    if (b === atual && aberto()) { fechar(); return; }
+    var x = JSON.parse(b.dataset.info);
+    if (atual) atual.classList.remove('is-sel');
+    atual = b; b.classList.add('is-sel');
+    abrir();
+    var sit = det.querySelector('.mc-det__sit');
+    sit.textContent = x.sit_nome;
+    sit.className = 'mc-det__sit cir-bloco--' + x.sit;
+    det.querySelector('.mc-det__paciente').textContent = x.paciente;
+    det.querySelector('.mc-det__quando').textContent =
+      x.sala + ' · ' + x.faixa + ' (' + x.duracao + ')';
+    det.querySelectorAll('dd[data-k]').forEach(function (dd) {
+      var k = dd.dataset.k, v = x[k];
+      if (k === 'aviso' && v) v = 'nº ' + v;
+      dd.textContent = v || VAZIO[k] || '—';
+      dd.classList.toggle('is-alerta', (k === 'nat_nome' && (x.nat === 'U' || x.nat === 'E'))
+                                    || (k === 'origem' && x.encaixe));
+    });
+  });
+
+  function fechar() {
+    if (!aberto()) return;
+    det.classList.remove('is-aberto');
+    det.setAttribute('aria-hidden', 'true');
+    mc.classList.remove('mc--det-aberto');
+    if (atual) { atual.classList.remove('is-sel'); atual.focus(); atual = null; }
+  }
+  if (det) det.querySelector('.mc-det__fechar').addEventListener('click', fechar);
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') fechar(); });
+
+  // Linha do "agora": só na grade de hoje, reposicionada a cada minuto.
+  var PASSO = 15;
+  function agora() {
+    document.querySelectorAll('.cir[data-hoje]').forEach(function (g) {
+      var linha = g.querySelector('.cir__agora');
+      var faixas = g.querySelectorAll('.cir__faixa');
+      var d = new Date();
+      var min = d.getHours() * 60 + d.getMinutes() - Number(g.dataset.ini);
+      var i = Math.floor(min / PASSO);
+      if (min < 0 || i >= faixas.length) { linha.hidden = true; return; }
+      var f = faixas[i];
+      linha.style.top = (f.offsetTop + (min % PASSO) / PASSO * f.offsetHeight) + 'px';
+      linha.querySelector('span').textContent =
+        String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      linha.hidden = false;
+    });
+  }
+  agora();
+  setInterval(agora, 60000);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,103 @@
+/* ===================================================================
+   MODAL GRANDE + CENTRALIZADO + RESPONSIVO
+=================================================================== */
+#modalBuscarSolicitacao .modal-dialog {
+    max-width: 90vw !important;   /* largura quase total */
+    width: 90% !important;
+    height: auto !important;
+    margin: 0 auto !important;
+}
+
+#modalBuscarSolicitacao .modal-content {
+    height: 88vh !important;       /* altura grande */
+    display: flex !important;
+    flex-direction: column !important;
+    border-radius: 12px !important;
+}
+
+/* Cabeçalho fixo */
+#modalBuscarSolicitacao .modal-header {
+    background: #0d6efd;
+    color: #fff;
+    padding: 14px 20px;
+    border-bottom: none;
+}
+
+#modalBuscarSolicitacao .modal-title {
+    font-size: 1.3rem;
+    font-weight: 600;
+}
+
+/* ================================
+   🔍 ÁREA DE BUSCA + RESULTADOS
+================================ */
+#modalBuscarSolicitacao .modal-body {
+    padding: 18px 22px !important;
+    overflow: hidden;
+    flex: 1;
+}
+
+/* Área onde os cards aparecem */
+#resultadoBusca {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    justify-content: flex-start;
+    padding: 10px;
+    height: calc(100% - 60px);   /* ajusta ao header/input */
+    overflow-y: auto;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    background: #fafafa;
+}
+
+/* ================================
+   🟦 CARDS NO MODAL DE BUSCA
+================================ */
+#resultadoBusca .card {
+    width: calc(50% - 24px) !important;  /* 2 cards por linha */
+    min-width: 350px;                   /* largura mínima */
+    border: 1px solid #ccc !important;
+    border-radius: 10px !important;
+    padding: 14px !important;
+    background: #fff !important;
+    max-height: 450px;
+    overflow-y: auto;
+    transition: 0.2s ease;
+}
+
+#resultadoBusca .card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.18);
+}
+
+/* ================================
+   ❌ Remover botões desnecessários
+================================ */
+#resultadoBusca .btn-auditoria,
+#resultadoBusca .btn-editar-icon,
+#resultadoBusca .btn-comentar,
+#resultadoBusca .btn-desfazer,
+#resultadoBusca .btn-pendencia,
+#resultadoBusca .btn-lembrete,
+#resultadoBusca .btn.btn-sm.btn-primary,  /* Vincular Cirurgia */
+#resultadoBusca .badge-proc {
+    display: none !important;
+}
+
+/* ================================
+   ✔ Mostrar SOMENTE estes botões
+================================ */
+#resultadoBusca .btn-status,
+#resultadoBusca .btn-anexos {
+    display: inline-flex !important;
+    margin-right: 6px;
+}
+
+/* Ajusta organização dos botões */
+#resultadoBusca .card-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+

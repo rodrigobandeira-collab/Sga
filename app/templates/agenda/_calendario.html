@@ -1,0 +1,30 @@
+<section class="panel calendario">
+  <header class="calendario__head">
+    <a class="icon-btn" href="{{ url_for('agenda.agenda', data=mes_anterior) }}" title="Mês anterior">&lsaquo;</a>
+    <div class="calendario__titulo">{{ mes_nome }} <span>{{ ano }}</span></div>
+    <a class="icon-btn" href="{{ url_for('agenda.agenda', data=mes_seguinte) }}" title="Mês seguinte">&rsaquo;</a>
+  </header>
+
+  <div class="calendario__semana">
+    {% for w in ['dom','seg','ter','qua','qui','sex','sáb'] %}<span>{{ w }}</span>{% endfor %}
+  </div>
+
+  <div class="calendario__grade">
+    {% for d in dias %}
+      {% if d.fora %}
+        <span class="dia dia--fora">{{ d.numero }}</span>
+      {% else %}
+        <a class="dia {% if d.iso == data_iso %}is-active{% endif %} {% if d.volume %}has-vol{% endif %}"
+           style="--vol: {{ d.volume if d.volume < 4 else 4 }}"
+           href="{{ url_for('agenda.agenda', data=d.iso, status=filtros.status, orientador=filtros.orientador, convenio=filtros.convenio) }}"
+           title="{{ d.volume }} atendimento(s)">{{ d.numero }}</a>
+      {% endif %}
+    {% endfor %}
+  </div>
+
+  <div class="calendario__atalhos">
+    <a class="btn btn--sm" href="{{ url_for('agenda.agenda', data=ontem) }}">Ontem</a>
+    <a class="btn btn--sm btn--hoje" href="{{ url_for('agenda.agenda', data=hoje) }}">Hoje</a>
+    <a class="btn btn--sm" href="{{ url_for('agenda.agenda', data=amanha) }}">Amanhã</a>
+  </div>
+</section>

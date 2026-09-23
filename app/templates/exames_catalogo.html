@@ -1,0 +1,317 @@
+{% extends "base.html" %}
+
+{% block title %}Catálogo de Exames - SGC{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/exames.css') }}">
+
+<div class="exames-topo">
+    <div>
+        <h1><i class="fa-solid fa-list-check"></i> Catálogo de Exames</h1>
+        <p class="exames-sub">
+            Marque os exames que exigem autorização e em quais convênios. Só os pedidos
+            desses exames, nesses convênios, são trazidos do MV para a fila.
+        </p>
+    </div>
+    <div class="exames-contadores">
+        <span class="contador"><strong>{{ totais.Total or 0 }}</strong> no catálogo</span>
+        <span class="contador contador-destaque"><strong>{{ totais.Marcados or 0 }}</strong> exigem autorização</span>
+        <a class="btn-exames" href="{{ url_for('exames.exames') }}">
+            <i class="fa-solid fa-arrow-right"></i> Ver a fila
+        </a>
+    </div>
+</div>
+
+{# Marcado sem convênio não importa nada. Sem este aviso a configuração parece
+   pronta e a fila fica vazia sem explicação. #}
+{% if totais.SemConvenio %}
+<div class="aviso-pendencia">
+    <i class="fa-solid fa-triangle-exclamation"></i>
+    <span>
+        <strong>{{ totais.SemConvenio }}</strong> exame(s) estão marcados como exigindo
+        autorização mas sem nenhum convênio definido — nesse estado eles não trazem
+        pedido nenhum para a fila. Clique em <em>Convênios</em> na linha do exame para definir.
+    </span>
+</div>
+{% endif %}
+
+<form class="exames-filtros" method="get">
+    <input type="text" name="busca" value="{{ filtros.busca }}" placeholder="Buscar por nome, código ou TUSS">
+    <select name="tipo">
+        <option value="">Todos os tipos</option>
+        <option value="IMAGEM" {% if filtros.tipo == 'IMAGEM' %}selected{% endif %}>Imagem</option>
+        <option value="LABORATORIO" {% if filtros.tipo == 'LABORATORIO' %}selected{% endif %}>Laboratório</option>
+    </select>
+    <label class="check-inline">
+        <input type="checkbox" name="marcados" value="1" {% if filtros.marcados %}checked{% endif %}>
+        Só os que exigem autorização
+    </label>
+    <button type="submit" class="btn-exames"><i class="fa-solid fa-magnifying-glass"></i> Filtrar</button>
+    {% if filtros.busca or filtros.tipo or filtros.marcados %}
+    <a class="btn-limpar" href="{{ url_for('exames.catalogo') }}">Limpar</a>
+    {% endif %}
+</form>
+
+<div class="tabela-wrap">
+    <table class="tabela-exames">
+        <thead>
+            <tr>
+                <th class="col-check">Autoriza</th>
+                <th>Tipo</th>
+                <th class="col-cod">Código</th>
+                <th class="col-cod">TUSS</th>
+                <th>Exame</th>
+                <th>Convênios</th>
+                <th class="col-num">Pedidos</th>
+                <th>Último pedido</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for e in exames %}
+            <tr data-id="{{ e.ExameCatalogoID }}"
+                data-nome="{{ e.NomeExame }}"
+                data-convenios="{{ e.Convenios | map(attribute='ConvenioCod') | join(',') }}"
+                class="{% if e.RequerAutorizacao %}linha-marcada{% endif %}
+                       {% if e.RequerAutorizacao and not e.Convenios %}linha-pendente{% endif %}">
+                <td class="col-check">
+                    <input type="checkbox" class="chk-autoriza"
+                           data-id="{{ e.ExameCatalogoID }}"
+                           {% if e.RequerAutorizacao %}checked{% endif %}>
+                </td>
+                <td><span class="tag tag-{{ e.TipoExame|lower }}">{{ 'Imagem' if e.TipoExame == 'IMAGEM' else 'Laboratório' }}</span></td>
+                <td class="col-cod">{{ e.CodigoExame }}</td>
+                <td class="col-cod">{{ e.CodigoFaturamento or '—' }}</td>
+                <td>{{ e.NomeExame }}</td>
+                <td class="col-convenios">
+                    <button type="button" class="btn-convenios" data-id="{{ e.ExameCatalogoID }}"
+                            {% if not e.RequerAutorizacao %}disabled title="Marque o exame primeiro"{% endif %}>
+                        {% if e.Convenios %}
+                            <span class="pill-conv">{{ e.Convenios|length }}</span>
+                            {{ e.Convenios[0].ConvenioNome }}{% if e.Convenios|length > 1 %} +{{ e.Convenios|length - 1 }}{% endif %}
+                        {% elif e.RequerAutorizacao %}
+                            <span class="conv-pendente"><i class="fa-solid fa-triangle-exclamation"></i> definir convênios</span>
+                        {% else %}
+                            —
+                        {% endif %}
+                    </button>
+                </td>
+                <td class="col-num">{{ e.QtdSolicitacoes }}</td>
+                <td>{{ e.UltimaSolicitacao.strftime('%d/%m/%Y') if e.UltimaSolicitacao else '—' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8" class="vazio">
+                Catálogo vazio. Rode <code>python sincronizar_exames_mv.py --catalogo</code> para trazer os exames do MV.
+            </td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div id="aviso-salvo" class="aviso-salvo" hidden>Marcação salva</div>
+
+<!-- Seleção de convênios -->
+<div id="modal-convenios" class="modal-conv" hidden>
+    <div class="modal-conv-caixa" role="dialog" aria-modal="true" aria-labelledby="conv-titulo">
+        <header class="modal-conv-topo">
+            <div>
+                <h2 id="conv-titulo">Convênios que exigem autorização</h2>
+                <p id="conv-exame" class="modal-conv-sub"></p>
+            </div>
+            <button type="button" class="btn-fechar-conv" id="conv-fechar" aria-label="Fechar">&times;</button>
+        </header>
+
+        <div class="modal-conv-acoes">
+            <input type="text" id="conv-busca" placeholder="Filtrar convênio">
+            <button type="button" class="btn-link" id="conv-todos">Marcar todos</button>
+            <button type="button" class="btn-link" id="conv-nenhum">Limpar</button>
+        </div>
+
+        <div class="modal-conv-lista" id="conv-lista">
+            {% for c in convenios %}
+            <label class="conv-item" data-nome="{{ c.ConvenioNome|lower }}">
+                <input type="checkbox" value="{{ c.ConvenioCod }}">
+                <span>{{ c.ConvenioNome }}</span>
+                {% if not c.Ativo %}<span class="tag-inativo">inativo</span>{% endif %}
+            </label>
+            {% else %}
+            <p class="vazio">
+                Nenhum convênio no SGC. Rode <code>python sincronizar_exames_mv.py --catalogo</code>.
+            </p>
+            {% endfor %}
+        </div>
+
+        <footer class="modal-conv-rodape">
+            <span id="conv-contagem" class="modal-conv-contagem"></span>
+            <div>
+                <button type="button" class="btn-limpar" id="conv-cancelar">Cancelar</button>
+                <button type="button" class="btn-exames" id="conv-salvar">Salvar</button>
+            </div>
+        </footer>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const urlMarcar = "{{ url_for('exames.marcar_exame') }}";
+    const modal = document.getElementById("modal-convenios");
+    const lista = document.getElementById("conv-lista");
+    const avisoEl = document.getElementById("aviso-salvo");
+    let linhaAtual = null;
+
+    function aviso(texto) {
+        avisoEl.textContent = texto;
+        avisoEl.hidden = false;
+        clearTimeout(window._avisoTimer);
+        window._avisoTimer = setTimeout(function () { avisoEl.hidden = true; }, 1800);
+    }
+
+    function convsDaLinha(tr) {
+        const bruto = (tr.dataset.convenios || "").trim();
+        return bruto ? bruto.split(",").filter(Boolean) : [];
+    }
+
+    // Salvar manda sempre o estado completo (flag + lista); o servidor regrava o
+    // conjunto. Evita que tela e banco divirjam sobre o que está marcado.
+    function salvar(tr, requer, convenios) {
+        return fetch(urlMarcar, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: tr.dataset.id, requer: requer, convenios: convenios })
+        })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+            if (!res.ok) { throw new Error(res.body.error || "Falha ao salvar"); }
+            return res.body;
+        });
+    }
+
+    function pintarLinha(tr, requer, convenios) {
+        tr.dataset.convenios = convenios.join(",");
+        tr.classList.toggle("linha-marcada", requer);
+        tr.classList.toggle("linha-pendente", requer && convenios.length === 0);
+
+        const btn = tr.querySelector(".btn-convenios");
+        btn.disabled = !requer;
+        btn.title = requer ? "" : "Marque o exame primeiro";
+        if (!requer) {
+            btn.textContent = "—";
+        } else if (convenios.length === 0) {
+            btn.innerHTML = '<span class="conv-pendente">' +
+                '<i class="fa-solid fa-triangle-exclamation"></i> definir convênios</span>';
+        } else {
+            const nomes = convenios.map(function (cod) {
+                const el = lista.querySelector('input[value="' + cod + '"]');
+                return el ? el.parentElement.querySelector("span").textContent : cod;
+            });
+            btn.innerHTML = '<span class="pill-conv">' + convenios.length + "</span> " +
+                nomes[0] + (convenios.length > 1 ? " +" + (convenios.length - 1) : "");
+        }
+    }
+
+    function atualizarContagem() {
+        const n = lista.querySelectorAll("input:checked").length;
+        const el = document.getElementById("conv-contagem");
+        el.textContent = n === 0 ? "Nenhum convênio — o exame não exigirá autorização"
+                                 : n + (n === 1 ? " convênio selecionado" : " convênios selecionados");
+        el.classList.toggle("is-alerta", n === 0);
+    }
+
+    function abrirModal(tr) {
+        linhaAtual = tr;
+        document.getElementById("conv-exame").textContent = tr.dataset.nome || "";
+        const marcados = convsDaLinha(tr);
+        lista.querySelectorAll("input[type=checkbox]").forEach(function (chk) {
+            chk.checked = marcados.indexOf(chk.value) !== -1;
+        });
+        document.getElementById("conv-busca").value = "";
+        lista.querySelectorAll(".conv-item").forEach(function (i) { i.hidden = false; });
+        atualizarContagem();
+        modal.hidden = false;
+        document.getElementById("conv-busca").focus();
+    }
+
+    function fecharModal() {
+        modal.hidden = true;
+        linhaAtual = null;
+    }
+
+    // --- checkbox da linha ---------------------------------------------------
+    document.querySelectorAll(".chk-autoriza").forEach(function (chk) {
+        chk.addEventListener("change", function () {
+            const tr = chk.closest("tr");
+            const marcado = chk.checked;
+
+            if (marcado) {
+                // Marcar sem convênio não exige autorização de ninguém: já abre a
+                // escolha, em vez de deixar a linha num estado que não faz nada.
+                salvar(tr, true, convsDaLinha(tr))
+                    .then(function (body) {
+                        pintarLinha(tr, true, body.convenios.map(String));
+                        if (body.convenios.length === 0) { abrirModal(tr); }
+                        else { aviso("Marcação salva"); }
+                    })
+                    .catch(function (err) { chk.checked = false; alert(err.message); });
+            } else {
+                salvar(tr, false, [])
+                    .then(function () { pintarLinha(tr, false, []); aviso("Marcação removida"); })
+                    .catch(function (err) { chk.checked = true; alert(err.message); });
+            }
+        });
+    });
+
+    // --- botão de convênios --------------------------------------------------
+    document.querySelectorAll(".btn-convenios").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            if (!btn.disabled) { abrirModal(btn.closest("tr")); }
+        });
+    });
+
+    // --- modal ---------------------------------------------------------------
+    lista.addEventListener("change", atualizarContagem);
+
+    document.getElementById("conv-busca").addEventListener("input", function (ev) {
+        const termo = ev.target.value.toLowerCase();
+        lista.querySelectorAll(".conv-item").forEach(function (item) {
+            item.hidden = termo && item.dataset.nome.indexOf(termo) === -1;
+        });
+    });
+
+    document.getElementById("conv-todos").addEventListener("click", function () {
+        lista.querySelectorAll(".conv-item").forEach(function (item) {
+            if (!item.hidden) { item.querySelector("input").checked = true; }
+        });
+        atualizarContagem();
+    });
+
+    document.getElementById("conv-nenhum").addEventListener("click", function () {
+        lista.querySelectorAll("input").forEach(function (c) { c.checked = false; });
+        atualizarContagem();
+    });
+
+    document.getElementById("conv-salvar").addEventListener("click", function () {
+        if (!linhaAtual) { return; }
+        const tr = linhaAtual;
+        const escolhidos = Array.from(lista.querySelectorAll("input:checked")).map(function (c) { return c.value; });
+
+        salvar(tr, true, escolhidos)
+            .then(function (body) {
+                const convs = body.convenios.map(String);
+                pintarLinha(tr, body.requer, convs);
+                fecharModal();
+                aviso(convs.length ? "Convênios salvos"
+                                   : "Salvo sem convênio — o exame não exigirá autorização");
+            })
+            .catch(function (err) { alert(err.message); });
+    });
+
+    document.getElementById("conv-cancelar").addEventListener("click", fecharModal);
+    document.getElementById("conv-fechar").addEventListener("click", fecharModal);
+    modal.addEventListener("click", function (ev) { if (ev.target === modal) { fecharModal(); } });
+    document.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape" && !modal.hidden) { fecharModal(); }
+    });
+})();
+</script>
+{% endblock %}

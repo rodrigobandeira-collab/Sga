@@ -1,0 +1,265 @@
+/* Fallback de cor: cada --var em oklch vem precedida do hex equivalente,
+   calculado pelo motor do Chromium a partir do valor original. Navegador que
+   entende oklch usa a segunda linha; navegador anterior ao Chrome 111 ignora
+   essa linha e fica com o hex, em vez de renderizar a variável vazia (o que
+   deixaria o elemento preto). */
+
+/* SGA — folha de estilo base (tokens + componentes das listagens).
+   Use esta mesma folha em todas as telas. Nada de estilo inline nos templates. */
+
+:root{
+  --bg:#f4f5f7;
+  --surface:#fff;
+  --surface-2:#f7f8fa;
+  --row-hover:#f9fafb;
+  --border:#e2e5ea;
+  --border-field:#d7dbe1;
+  --divider:#eef0f3;
+  --ink:#1c2126;
+  --ink-2:#4a535e;
+  --ink-3:#6b7480;
+  --label:#8e969f;
+  --placeholder:#99a1ab;
+  --nav-bg:#1b2026;
+  --nav-ink:#cfd6de;
+  --nav-hover:#262d35;
+  --nav-divider:#2a3138;
+  --primary:#2a75ba;
+  --primary:oklch(0.55 0.13 250);
+  --primary-hover:#0c60a3;
+  --primary-hover:oklch(0.48 0.13 250);
+  --primary-light:#418ad1;
+  --primary-light:oklch(0.62 0.13 250);
+  --primary-ink:#12609f;
+  --primary-ink:oklch(0.45 0.13 250);
+  --success:#14874e;
+  --success:oklch(0.55 0.13 155);
+  --success-hover:#00723b;
+  --success-hover:oklch(0.48 0.13 155);
+  --info-bg:#e0f1ff;
+  --info-bg:oklch(0.95 0.03 250);
+  --info-ink:#004f8b;
+  --info-ink:oklch(0.42 0.12 250);
+  --warn-bg:#fbedd1;
+  --warn-bg:oklch(0.95 0.04 85);
+  --warn-ink:#7b4800;
+  --warn-ink:oklch(0.45 0.11 70);
+  --alert-bg:#ffe3db;
+  --alert-bg:oklch(0.95 0.05 30);
+  --alert-ink:#af2c1f;
+  --alert-ink:oklch(0.5 0.17 30);
+  --shadow-card:0 2px 10px rgba(20,28,38,.07);
+  --focus:0 0 0 3px oklch(0.62 0.13 250 / .14);
+  --font:'IBM Plex Sans',Helvetica,Arial,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,monospace;
+}
+
+*{box-sizing:border-box}
+/* Vale para todo elemento com display próprio, não só o spinner. */
+[hidden]{display:none!important}
+body{margin:0;font-family:var(--font);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+a{color:oklch(0.52 0.13 250);text-decoration:none}
+a:hover{color:oklch(0.42 0.13 250)}
+input,select,button,textarea{font-family:inherit;font-size:inherit;color:inherit}
+::placeholder{color:var(--placeholder)}
+.mono{font-family:var(--mono)}
+.truncate,.cell__main,.cell__sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grow{flex:1}
+
+/* ---------- casca ---------- */
+.app{display:flex;min-height:100vh;align-items:stretch}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.content{padding:18px 24px 40px}
+
+.sidebar{width:214px;flex:0 0 214px;background:var(--nav-bg);color:var(--nav-ink);
+  display:flex;flex-direction:column;position:sticky;top:0;align-self:flex-start;height:100vh}
+.sidebar__brand{display:flex;align-items:center;gap:10px;padding:20px 18px;border-bottom:1px solid var(--nav-divider)}
+.sidebar__brand img{width:28px;height:28px;display:block}
+.sidebar__brand span{font-weight:600;letter-spacing:.06em;font-size:15px;color:#fff}
+.sidebar__nav{display:flex;flex-direction:column;gap:2px;padding:10px 8px;overflow-y:auto}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:7px;
+  font-size:13.5px;color:var(--nav-ink);transition:background .12s,color .12s}
+.nav-item:hover{background:var(--nav-hover);color:#fff}
+.nav-item.is-active{background:oklch(0.62 0.13 250 / .16);color:#fff;font-weight:600;
+  box-shadow:inset 2px 0 0 oklch(0.68 0.14 250)}
+.nav-divider{height:1px;background:var(--nav-divider);margin:8px 11px}
+.sidebar__user{margin-top:auto;padding:12px 14px;border-top:1px solid var(--nav-divider);
+  display:flex;align-items:center;gap:9px}
+.avatar{width:26px;height:26px;border-radius:999px;background:var(--primary);color:#fff;
+  font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+
+/* ---------- cabeçalho da página ---------- */
+.page-header{background:var(--surface);border-bottom:1px solid var(--border);
+  padding:16px 24px 0;position:sticky;top:0;z-index:20}
+.page-header__top{display:flex;align-items:flex-start;gap:20px;flex-wrap:wrap;justify-content:space-between}
+.page-title{margin:0 0 4px;font-size:21px;font-weight:600;letter-spacing:-.01em}
+.page-counters{display:flex;align-items:center;gap:14px;font-size:12.5px;color:var(--ink-3);flex-wrap:wrap}
+.page-counters strong{color:var(--ink);font-weight:600}
+.page-counters .sep{width:1px;height:11px;background:var(--border-field)}
+.page-counters .is-alert{color:var(--alert-ink);font-weight:600}
+.page-actions{display:flex;align-items:center;gap:8px;padding-top:2px}
+
+.viewtoggle{display:flex;background:#eef0f3;border-radius:8px;padding:3px;gap:2px}
+.viewtoggle__btn{border:0;border-radius:6px;padding:6px 12px;font-size:12.5px;font-weight:500;
+  cursor:pointer;background:transparent;color:var(--ink-3)}
+.viewtoggle__btn.is-active{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(20,28,38,.12)}
+
+.filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:14px 0}
+.field{border:1px solid var(--border-field);border-radius:8px;padding:8px 12px;font-size:13px;background:#fff}
+.field--grow{flex:1 1 300px;min-width:220px}
+.field:focus{outline:none;border-color:var(--primary-light);box-shadow:var(--focus)}
+
+/* ---------- abas roláveis ----------
+   A barra de rolagem nativa some, mas a rolagem continua: em vez dela, as
+   pontas ganham um esmaecimento que indica que há mais abas, e setas discretas
+   aparecem só quando existe conteúdo cortado daquele lado. */
+.tabs-wrap{position:relative}
+
+/* O esmaecimento é um pseudo-elemento do wrapper e liga/desliga por classe,
+   posta pelo JS conforme a posição da rolagem. */
+.tabs-wrap::before,.tabs-wrap::after{
+  content:"";position:absolute;top:0;bottom:2px;width:44px;pointer-events:none;
+  opacity:0;transition:opacity .15s;z-index:1}
+.tabs-wrap::before{left:0;background:linear-gradient(to right,var(--surface),transparent)}
+.tabs-wrap::after{right:0;background:linear-gradient(to left,var(--surface),transparent)}
+.tabs-wrap.has-left::before{opacity:1}
+.tabs-wrap.has-right::after{opacity:1}
+
+.tabs-nav{
+  position:absolute;top:50%;transform:translateY(-50%);z-index:2;
+  width:26px;height:26px;display:none;place-items:center;
+  border:1px solid var(--border);border-radius:999px;background:var(--surface);
+  color:var(--ink-3);font-size:13px;line-height:1;cursor:pointer;
+  box-shadow:0 1px 4px rgba(20,28,38,.12)}
+.tabs-nav:hover{color:var(--ink);background:var(--surface-2)}
+.tabs-nav--prev{left:-2px}
+.tabs-nav--next{right:-2px}
+.tabs-wrap.has-left .tabs-nav--prev{display:grid}
+.tabs-wrap.has-right .tabs-nav--next{display:grid}
+
+.tabs{display:flex;gap:2px;overflow-x:auto;margin:0 -4px;scroll-behavior:smooth;
+  scrollbar-width:none;-ms-overflow-style:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{padding:9px 12px;font-size:13px;color:var(--ink-3);border-bottom:2px solid transparent;white-space:nowrap}
+.tab:hover{color:var(--ink)}
+.tab.is-active{font-weight:600;color:var(--primary-ink);border-bottom-color:var(--primary)}
+.tab__n{color:#b3bac2}
+.tab.is-active .tab__n{color:var(--placeholder);font-weight:500}
+
+/* ---------- botões ---------- */
+/* inline-flex centrado, e não o padrão de cada elemento: metade destes botões
+   são <a> (Comentar, Pendência), e <a> não centraliza texto como <button> —
+   "Pendência" ficava encostada à esquerda dentro da própria caixa. */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  border:1px solid var(--border-field);background:#fff;border-radius:8px;padding:8px 13px;
+  font-family:inherit;font-size:13px;font-weight:500;line-height:1.25;text-align:center;
+  text-decoration:none;color:var(--ink);cursor:pointer;transition:background .12s}
+.btn:hover{background:var(--surface-2)}
+.btn:focus-visible{outline:none;box-shadow:var(--focus)}
+.btn--primary{border:0;background:var(--primary);color:#fff;font-weight:600;padding:9px 14px}
+.btn--primary:hover{background:var(--primary-hover)}
+.btn--success{border:0;background:var(--success);color:#fff;font-weight:600;border-radius:7px;padding:8px 12px;font-size:12.5px}
+.btn--success:hover{background:var(--success-hover)}
+.btn--sm{padding:6px 10px;font-size:11.5px;border-radius:6px}
+.btn--block{width:100%}
+/* botão dentro da grade de ações do card: todos do mesmo tamanho */
+/* Todos do mesmo tamanho na grade: display:flex para o texto ficar centrado
+   nos dois eixos mesmo quando quebra em duas linhas ("Comentar (0)"). */
+.btn--grid{display:flex;width:100%;min-height:32px;border-radius:7px;padding:6px 4px;
+  font-size:11.5px;font-weight:500;text-align:center}
+.btn--grid.btn--primary{font-weight:600;padding:6px 4px}
+.btn--warn{border-color:#dfd8c4;color:var(--warn-ink)}
+.btn--warn:hover{background:oklch(0.97 0.02 85)}
+.btn--danger{border-color:#e6d3d3;color:var(--alert-ink)}
+.btn--danger:hover{background:oklch(0.97 0.02 30)}
+.link-btn{border:0;background:none;color:oklch(0.52 0.13 250);font-size:12.5px;font-weight:600;cursor:pointer;padding:8px 4px}
+.icon-btn{width:24px;height:24px;border:1px solid var(--border);background:#fff;border-radius:6px;
+  color:#7b838d;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.icon-btn:hover{background:#f2f4f6;color:var(--ink)}
+
+/* ---------- chips ---------- */
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;
+  padding:3px 8px;border-radius:999px;line-height:1.4;white-space:nowrap}
+.chip--info{background:var(--info-bg);color:var(--info-ink)}
+.chip--warn{background:var(--warn-bg);color:var(--warn-ink)}
+.chip--alert{background:var(--alert-bg);color:var(--alert-ink)}
+.chip--muted{background:#f2f4f6;color:var(--ink-3)}
+.chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+
+/* ---------- cards ---------- */
+.cards-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(276px,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;
+  padding:12px 13px 11px;display:flex;flex-direction:column;gap:9px}
+.card:hover{border-color:#c4cad2;box-shadow:var(--shadow-card)}
+.card__head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.card__id{min-width:0}
+.card__name{font-size:14px;font-weight:600;line-height:1.25;text-wrap:pretty}
+.card__meta{font-family:var(--mono);font-size:11px;color:#7b838d;margin-top:3px}
+.card__icons{display:flex;gap:3px;flex:0 0 auto}
+.card__proc{font-size:12px;color:#384049;line-height:1.45;
+  border-top:1px solid var(--divider);border-bottom:1px solid var(--divider);padding:8px 0;text-wrap:pretty}
+.card__proc-label{text-transform:uppercase;font-size:10px;letter-spacing:.07em;color:var(--label);margin-bottom:3px}
+.card__fields{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;
+  font-size:12px;line-height:1.35;margin:0}
+.card__fields dt{color:var(--label)}
+.card__fields dd{margin:0;font-weight:500;text-wrap:pretty}
+/* grid-auto-rows:1fr iguala as duas linhas: sem isso, um rótulo que quebra em
+   duas linhas na primeira fila deixava as filas com alturas diferentes. */
+.card__actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-auto-rows:1fr;gap:6px;margin-top:1px;align-items:stretch}
+/* Card com uma ação só ocupa a linha inteira. A grade é de três colunas por
+   causa das seis ações do card de cirurgia; na fila de exames há só o "Enviar
+   para", e ele ficava com um terço da largura e dois buracos ao lado. */
+.card__actions > :only-child{grid-column:1 / -1}
+.card__actions form{display:contents}
+
+/* ---------- tabela densa ---------- */
+.dense{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow-x:auto}
+.dense__head,.dense__row{display:grid;min-width:900px;gap:10px;align-items:center;
+  grid-template-columns:minmax(160px,1.5fr) minmax(180px,1.7fr) 78px minmax(130px,1.2fr) minmax(130px,1.2fr) 80px 168px}
+.dense__head{padding:9px 14px;background:var(--surface-2);border-bottom:1px solid var(--border);
+  font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:#7b838d;font-weight:600}
+.dense__row{padding:8px 14px;border-bottom:1px solid var(--divider);font-size:12px}
+.dense__row:hover{background:var(--row-hover)}
+.cell{min-width:0}
+.cell__main{font-weight:600;font-size:12.5px}
+.cell__main--regular{font-weight:400;color:#384049}
+.cell__sub{font-size:10.5px;color:var(--label)}
+.dense__actions{display:flex;gap:5px;justify-content:flex-end;align-items:center}
+
+/* ---------- scroll infinito / vazio ---------- */
+.scroll-status{display:flex;align-items:center;justify-content:center;gap:9px;
+  padding:18px 0 4px;font-size:12.5px;color:var(--label)}
+/* O `display:inline-block` abaixo vence o `display:none` que o navegador aplica
+   ao atributo [hidden] — regra de autor tem prioridade sobre o estilo padrão do
+   agente. Sem a regra seguinte, o spinner continuava girando (animação infinita,
+   repaint a cada quadro) mesmo com o JS marcando spinner.hidden = true. */
+.spinner{width:13px;height:13px;border-radius:999px;border:2px solid var(--border-field);
+  border-top-color:var(--primary);display:inline-block;animation:sga-spin .7s linear infinite}
+.spinner[hidden]{display:none}
+@keyframes sga-spin{to{transform:rotate(360deg)}}
+
+.empty{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:46px 24px;
+  display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px}
+.empty__mark{width:36px;height:36px;border-radius:10px;border:1px dashed #ccd2d9}
+.empty__title{font-size:14px;font-weight:600;color:var(--ink-2);margin-top:4px}
+.empty__text{margin:0;font-size:12.5px;color:var(--label);max-width:340px;text-wrap:pretty}
+
+/* Link que faz papel de botão não aceita o atributo disabled; a classe faz o
+   mesmo trabalho — sem isso "Pendência" parecia clicável nas etapas em que o
+   modal não tem ação. */
+.btn.disabled,
+.btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; pointer-events: none; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* =============================================================================
+   Sub-abas de Configurações — unificam Usuários, Orientadores, Convênios e
+   Tipos de anexo numa barra só (padrão do mock de Configurações).
+============================================================================= */
+.cfg-tabs { display:flex; gap:2px; margin-top:12px; overflow-x:auto; scrollbar-width:thin;
+            border-bottom:1px solid #e3e6ea; }
+.cfg-tab { flex:none; padding:9px 14px; border-radius:7px 7px 0 0; border:0; border-bottom:2px solid transparent;
+           background:none; color:#5b6472; font:500 12.5px/1 'IBM Plex Sans',system-ui;
+           text-decoration:none; white-space:nowrap; cursor:pointer; }
+.cfg-tab:hover { background:#f7f8fa; color:#1c2128; }
+.cfg-tab.is-active { color:#2f6fe4; border-bottom-color:#2f6fe4; background:#eef3fd; font-weight:600; }

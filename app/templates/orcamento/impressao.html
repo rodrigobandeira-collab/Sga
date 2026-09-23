@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Orçamento {{ o.numero }} — {{ o.paciente }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento-print.css') }}">
+</head>
+<body>
+<div class="no-print barra-print">
+  <a class="btn" href="{{ url_for('agenda.agenda') }}">Voltar</a>
+  <button class="btn btn--primary" onclick="window.print()">Imprimir / salvar PDF</button>
+</div>
+
+<section class="folha">
+  <header class="folha__topo">
+    <div class="timbre">
+      <img src="{{ url_for('static', filename='img/sga-symbol.png') }}" alt="Max Day" width="40" height="40">
+      <div>
+        <div class="timbre__nome">Max Day Hospital</div>
+        <div class="timbre__linha">Central de Orientação Cirúrgica · CNPJ {{ empresa.cnpj }}</div>
+        <div class="timbre__linha">{{ empresa.endereco }} · {{ empresa.telefone }}</div>
+      </div>
+    </div>
+    <div class="folha__id">
+      <div class="folha__tipo">Orçamento</div>
+      <div class="folha__numero mono">{{ o.numero }}</div>
+      <div class="folha__data">Emissão {{ o.dt_referencia }}</div>
+      <div class="folha__data">Válido até {{ o.dt_validade }}</div>
+    </div>
+  </header>
+
+  <div class="folha__partes">
+    <div>
+      <h2 class="folha__label">Paciente</h2>
+      <div class="folha__nome">{{ o.paciente }}</div>
+      <dl class="folha__dl">
+        <dt>CPF</dt><dd class="mono">{{ o.cpf or '—' }}</dd>
+        <dt>Registro MV</dt><dd class="mono">{{ o.cd_paciente or 'sem cadastro' }}</dd>
+        <dt>Telefone</dt><dd class="mono">{{ o.telefone or '—' }}</dd>
+        <dt>E-mail</dt><dd>{{ o.email or '—' }}</dd>
+      </dl>
+    </div>
+    <div>
+      <h2 class="folha__label">Atendimento</h2>
+      <dl class="folha__dl">
+        <dt>Convênio</dt><dd>{{ o.convenio }}</dd>
+        <dt>Tipo</dt><dd>{{ 'Cirúrgico / Internação' if o.tp_atendimento == 'I' else 'Ambulatorial' }}</dd>
+        <dt>Médico</dt><dd>{{ o.medico or '—' }}</dd>
+        <dt>Orientador</dt><dd>{{ o.orientador }}</dd>
+        <dt>Pagamento</dt><dd>{{ o.forma_pagamento or '—' }}</dd>
+      </dl>
+    </div>
+  </div>
+
+  <h2 class="folha__label folha__label--tabela">Itens do orçamento</h2>
+  <table class="tabela">
+    <thead>
+      <tr>
+        <th>Procedimento / OPME</th>
+        <th class="col-cod">Código</th>
+        <th class="num col-qtd">Qtde</th>
+        <th class="num col-val">Valor unit.</th>
+        <th class="num col-porte">Porte</th>
+        <th class="num col-sub">Subtotal</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in o.itens %}
+        <tr>
+          <td>{{ it.descricao }}</td>
+          <td class="mono nowrap">{{ it.cd_pro_fat }}</td>
+          <td class="num mono nowrap">{{ it.qtde }}</td>
+          <td class="num mono nowrap">{{ it.vl_pro_fat_fmt }}</td>
+          <td class="num mono nowrap">{{ it.vl_porte_fmt or '—' }}</td>
+          <td class="num mono nowrap strong">{{ it.subtotal_fmt }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="totais">
+    <div class="totais__linha"><span>Soma dos procedimentos</span><span class="mono nowrap">{{ o.soma_proc_fmt }}</span></div>
+    <div class="totais__linha"><span>Portes e honorários</span><span class="mono nowrap">{{ o.soma_porte_fmt }}</span></div>
+    {% if o.desconto %}
+      <div class="totais__linha totais__linha--desc">
+        <span>Desconto negociado ({{ o.desconto_pct }})</span><span class="mono nowrap">− {{ o.desconto_fmt }}</span>
+      </div>
+    {% endif %}
+    <div class="totais__total"><span>Total geral</span><span class="mono nowrap">{{ o.total_fmt }}</span></div>
+    {% if o.parcelas %}<div class="totais__parcelas">{{ o.parcelas }}</div>{% endif %}
+  </div>
+
+  <div class="folha__listas">
+    <div>
+      <h2 class="folha__label">O que está incluído</h2>
+      <ul>{% for t in o.inclusos %}<li>{{ t }}</li>{% endfor %}</ul>
+    </div>
+    <div>
+      <h2 class="folha__label">Não incluído</h2>
+      <ul>{% for t in o.nao_inclusos %}<li>{{ t }}</li>{% endfor %}</ul>
+    </div>
+  </div>
+
+  {% if o.observacao %}
+    <div class="obs">
+      <h2 class="folha__label">Observações</h2>
+      <p>{{ o.observacao }}</p>
+    </div>
+  {% endif %}
+
+  <footer class="folha__fim">
+    <div class="assinaturas">
+      <div class="assinatura">
+        <div class="assinatura__nome">{{ o.orientador }}</div>
+        <div class="assinatura__cargo">Orientador responsável</div>
+      </div>
+      <div class="assinatura">
+        <div class="assinatura__nome">{{ o.paciente }}</div>
+        <div class="assinatura__cargo">Ciente do orçamento · data ___/___/______</div>
+      </div>
+    </div>
+    <div class="folha__rodape">
+      <span>Orçamento {{ o.numero }} · válido até {{ o.dt_validade }} · valores sujeitos a revisão após a validade</span>
+      <span>Max Day Hospital · Empresa 1</span>
+    </div>
+  </footer>
+</section>
+
+{% if request.args.get('print') == '1' %}
+<script>window.addEventListener('load', function(){ window.print(); });</script>
+{% endif %}
+</body>
+</html>

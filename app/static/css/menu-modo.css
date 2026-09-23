@@ -1,0 +1,132 @@
+/* =============================================================================
+   SGC — Alternador de modo (Cirurgias / Exames)
+   -----------------------------------------------------------------------------
+   Arquivo próprio porque o MENU é um só (partials/sidebar.html) e as telas
+   ainda usam três cascas diferentes: base.html (tokens/base.css),
+   base_sgc.html (sgc.css) e base_sga.html (sga.css).
+
+   A regra morava só no sga.css. Resultado: nas telas do SGA o alternador
+   aparecia como um trilho com o modo aceso; em Solicitações e Histórico saía
+   sem fundo e com 51px de largura — dois textos soltos no menu escuro, que é
+   exatamente o "o botão some" relatado.
+
+   Enquanto houver três cascas, o que é do menu compartilhado fica aqui, e as
+   três carregam este arquivo.
+============================================================================= */
+.modo-switch {
+    display: flex;
+    gap: 2px;
+    margin: 0 12px 10px;
+    padding: 2px;
+    background: rgba(255, 255, 255, .07);
+    border-radius: 8px;
+}
+.modo-switch__btn {
+    flex: 1;
+    padding: 6px 8px;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #aeb6c0;
+    text-decoration: none;
+    border-radius: 6px;
+    transition: background .12s, color .12s;
+}
+.modo-switch__btn:hover { color: #fff; text-decoration: none; }
+.modo-switch__btn.is-active { background: #fff; color: #1c2126; }
+.modo-switch__btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+/* -----------------------------------------------------------------------------
+   Títulos dos grupos do menu (Cirurgias / Exames)
+   Com as duas listas visíveis ao mesmo tempo, o título é o que separa uma da
+   outra — sem ele o menu vira uma coluna de 11 itens sem hierarquia.
+----------------------------------------------------------------------------- */
+.nav-grupo {
+    margin: 12px 11px 4px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: #7d8794;
+}
+.nav-grupo:first-child { margin-top: 4px; }
+
+/* -----------------------------------------------------------------------------
+   Alternador de modo no cabeçalho
+   No menu escuro o trilho era claro sobre fundo escuro; no cabeçalho, claro
+   sobre fundo claro. Por isso as cores são redefinidas aqui em vez de herdadas.
+----------------------------------------------------------------------------- */
+.barra-modo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 22px 0;
+}
+.barra-modo__rotulo {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    color: #8e969f;
+}
+.modo-switch--topo {
+    margin: 0;
+    width: auto;
+    background: rgba(20, 28, 38, .07);
+}
+.modo-switch--topo .modo-switch__btn {
+    flex: 0 0 auto;
+    min-width: 84px;
+    color: #4a535e;
+}
+.modo-switch--topo .modo-switch__btn:hover { color: #1c2126; }
+.modo-switch--topo .modo-switch__btn.is-active {
+    background: #fff;
+    color: #1c2126;
+    box-shadow: 0 1px 3px rgba(20, 28, 38, .12);
+}
+.modo-switch--topo .modo-switch__btn:focus-visible { outline-color: #2a75ba; }
+
+/* No base.html o alternador entra na topbar, que é uma linha só: ali ele fica
+   colado à direita, antes do bloco do usuário. */
+.topbar .barra-modo { padding: 0; margin-left: auto; }
+
+/* -----------------------------------------------------------------------------
+   Categoria do menu (Cirurgias / Exames), no topo do menu lateral
+   Um trilho segmentado: a categoria acesa é a lista que aparece embaixo.
+   Cores literais, e não tokens, porque o menu é o mesmo nas três cascas.
+----------------------------------------------------------------------------- */
+.nav-categoria {
+    display: flex;
+    gap: 2px;
+    margin: 12px 12px 4px;
+    padding: 3px;
+    background: rgba(255, 255, 255, .06);
+    border: 1px solid rgba(255, 255, 255, .06);
+    border-radius: 9px;
+}
+.nav-categoria__btn {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #aeb6c0;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background .12s, color .12s;
+}
+.nav-categoria__btn i { font-size: 12px; }
+.nav-categoria__btn:hover { color: #fff; background: rgba(255, 255, 255, .06); text-decoration: none; }
+.nav-categoria__btn.is-active {
+    background: #fff;
+    color: #1c2126;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+}
+.nav-categoria__btn.is-active i { color: #2a75ba; }
+.nav-categoria__btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }

@@ -1,0 +1,13 @@
+{# Sub-abas de Configurações. Unificam Usuários, Orientadores, Convênios e
+   Tipos de anexo numa barra só. Passe `cfg_aba` com a aba ativa
+   (usuarios | orientadores | convenios | tipos_anexo). #}
+<nav class="cfg-tabs" aria-label="Seções de configuração">
+  <a class="cfg-tab {% if cfg_aba == 'usuarios' %}is-active{% endif %}"
+     href="{{ url_for('configuracoes.pagina_configuracoes') }}?aba=usuarios">Usuários</a>
+  <a class="cfg-tab {% if cfg_aba == 'orientadores' %}is-active{% endif %}"
+     href="{{ url_for('configuracoes.pagina_configuracoes') }}?aba=orientadores">Orientadores</a>
+  <a class="cfg-tab {% if cfg_aba == 'convenios' %}is-active{% endif %}"
+     href="{{ url_for('configuracoes.convenios') }}">Convênios</a>
+  <a class="cfg-tab {% if cfg_aba == 'tipos_anexo' %}is-active{% endif %}"
+     href="{{ url_for('configuracoes.tipos_anexo') }}">Tipos de anexo</a>
+</nav>

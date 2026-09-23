@@ -1,0 +1,495 @@
+<!-- ====================================================== -->
+<!-- 🔹 Modal de Lembrete (com reagendar / desativar / toast / clique fora / X fixo) -->
+<!-- ====================================================== -->
+<style>
+  /* ======================= 🔹 Modal de Lembrete ======================= */
+  .modal-lembrete {
+    display: none;
+    position: fixed;
+    z-index: 2000;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.55);
+    justify-content: center;
+    align-items: center;
+  }
+
+  .modal-lembrete .modal-content {
+    position: relative;
+    background: #fff;
+    border-radius: 12px;
+    padding: 24px;
+    width: 360px;
+    max-width: 90%;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+    animation: fadeIn 0.3s ease;
+  }
+
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .modal-lembrete h3 {
+    margin-bottom: 15px;
+    text-align: center;
+    color: #2c3e50;
+  }
+
+  .modal-lembrete label {
+    display: block;
+    font-weight: 600;
+    margin: 8px 0 4px;
+  }
+
+  .modal-lembrete input,
+  .modal-lembrete textarea {
+    width: 100%;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    padding: 8px;
+    font-size: 14px;
+    box-sizing: border-box;
+  }
+
+  .modal-lembrete textarea {
+    min-height: 60px;
+    resize: vertical;
+  }
+
+  .modal-actions {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 16px;
+  }
+
+  .modal-actions .btn {
+    flex: 1;
+    margin: 0 4px;
+    padding: 8px 0;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    font-weight: 600;
+    transition: all 0.2s;
+  }
+
+  .btn.confirmar {
+    background: #27ae60;
+    color: white;
+  }
+
+  .btn.confirmar:hover {
+    background: #1e8449;
+  }
+
+  .btn.cancelar {
+    background: #bdc3c7;
+    color: #2c3e50;
+  }
+
+  .btn.cancelar:hover {
+    background: #95a5a6;
+  }
+
+  /* 🔹 Botão "X" */
+  .btn-fechar-modal {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    background: transparent;
+    border: none;
+    font-size: 20px;
+    font-weight: bold;
+    color: #7f8c8d;
+    cursor: pointer;
+    transition: color 0.2s, transform 0.2s;
+  }
+
+  .btn-fechar-modal:hover {
+    color: #e74c3c;
+    transform: scale(1.1);
+  }
+
+  /* 🔹 Card piscando */
+  @keyframes piscar {
+
+    0%,
+    100% {
+      box-shadow: 0 0 10px 2px #f39c12;
+    }
+
+    50% {
+      box-shadow: 0 0 20px 4px #f1c40f;
+    }
+  }
+
+  .card.lembrete-ativo {
+    animation: piscar 1s infinite;
+    border-left: 6px solid #f39c12;
+    background-color: rgba(243, 156, 18, 0.1);
+  }
+
+  /* 🔔 Toast */
+  .toast-lembrete {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    background: #f39c12;
+    color: white;
+    padding: 12px 18px;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    z-index: 3000;
+    font-weight: 600;
+    opacity: 0;
+    animation: aparecer 0.4s forwards;
+  }
+
+  @keyframes aparecer {
+    from {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* 🔹 Botão de lembrete com indicador */
+  .btn-lembrete.definido {
+    background: #8e44ad !important;
+    color: #fff;
+    font-weight: bold;
+  }
+
+  .btn-lembrete.definido:hover {
+    background: #732d91 !important;
+  }
+</style>
+
+<!-- 🔹 Modal -->
+<div id="modalLembrete" class="modal-lembrete">
+  <div class="modal-content">
+    <button id="fecharModalLembrete" class="btn-fechar-modal" title="Fechar">✖</button>
+
+    <h3 id="tituloLembrete">Definir Lembrete</h3>
+    <input type="hidden" id="lembreteId">
+    <label for="dataHoraLembrete">Data e hora:</label>
+    <input type="datetime-local" id="dataHoraLembrete" required>
+    <label for="mensagemLembrete">Mensagem:</label>
+    <textarea id="mensagemLembrete"></textarea>
+
+    <div class="modal-actions" id="acoesRegistrar">
+      <button id="salvarLembrete" class="btn confirmar">Salvar</button>
+      <button id="cancelarLembrete" class="btn cancelar">Cancelar</button>
+    </div>
+
+    <div class="modal-actions" id="acoesGerenciar" style="display:none;">
+      <button id="reagendarLembrete" class="btn confirmar">Reagendar</button>
+      <button id="desativarLembrete" class="btn cancelar">Desativar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  console.log("🟡 Script de lembrete carregado (GMT corrigido).");
+
+  // ======================================================
+  // 🔹 Utilitários
+  // ======================================================
+  async function carregarLembretes() {
+    const resp = await fetch("/lembretes/ativos");
+    const data = await resp.json();
+    if (!data.success) return [];
+    return data.lembretes;
+  }
+
+  function criarToast(texto) {
+    const t = document.createElement("div");
+    t.className = "toast-lembrete";
+    t.textContent = texto;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 6000);
+  }
+
+  // ======================================================
+  // 🔹 Helpers de Data — aceitam GMT, ISO, MySQL e Local
+  // ======================================================
+  function parseAnyDate(s) {
+    if (!s) return null;
+    const str = String(s).trim();
+
+    // timestamp
+    if (/^\d{10}$/.test(str)) return new Date(parseInt(str, 10) * 1000);
+    if (/^\d{13}$/.test(str)) return new Date(parseInt(str, 10));
+
+    // ISO/MySQL local
+    const isoLocal = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/;
+    const m = str.match(isoLocal);
+    if (m) {
+      const [, Y, M, D, h, mi, s2] = m;
+      return new Date(
+        parseInt(Y, 10),
+        parseInt(M, 10) - 1,
+        parseInt(D, 10),
+        parseInt(h, 10),
+        parseInt(mi, 10),
+        s2 ? parseInt(s2, 10) : 0
+      );
+    }
+
+    // RFC1123/GMT
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) return d;
+
+    return null;
+  }
+
+  function formatHoraLocal(dt) {
+    return dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function toInputLocal(dt) {
+    const pad = n => String(n).padStart(2, "0");
+    const Y = dt.getFullYear();
+    const M = pad(dt.getMonth() + 1);
+    const D = pad(dt.getDate());
+    const h = pad(dt.getHours());
+    const mi = pad(dt.getMinutes());
+    return `${Y}-${M}-${D}T${h}:${mi}`;
+  }
+
+  // ======================================================
+  // 🔹 Atualização dos cards (corrigido fuso + marcador 🔔)
+  // ======================================================
+  async function atualizarCards() {
+    console.log("⏰ Atualizando lembretes...");
+    const lembretes = await carregarLembretes();
+    const agora = new Date();
+
+    document.querySelectorAll(".card").forEach(c => c.classList.remove("lembrete-ativo"));
+    document.querySelectorAll(".btn-lembrete").forEach(b => b.classList.remove("ativo", "definido"));
+
+    lembretes.forEach(l => {
+      let dt = l.ts ? new Date(l.ts * 1000) : parseAnyDate(l.DataHora);
+      if (!dt || isNaN(dt.getTime())) return;
+
+      const card = [...document.querySelectorAll(".card")].find(c =>
+        String(c.dataset.solicitacao).trim() === String(l.SolicitacaoID).trim()
+      );
+      if (!card) return;
+
+      const btn = card.querySelector(".btn-lembrete");
+      const chegouHora = dt <= agora;
+
+      // ✅ Se chegou a hora
+      if (chegouHora) {
+        if (!card.classList.contains("lembrete-ativo")) {
+          card.classList.add("lembrete-ativo");
+          const nomePaciente = card.dataset.paciente
+            ? card.dataset.paciente.replace(/\b\w/g, c => c.toUpperCase())
+            : "";
+          criarToast(`🔔 ${l.Mensagem || "Lembrete ativo!"} — ${nomePaciente}`);
+          moverCardParaTopo(card);
+        }
+
+        if (btn) {
+          btn.classList.add("ativo");
+          btn.textContent = "Reagendar / Desativar";
+          btn.dataset.lembrete = l.DataHora;
+          btn.dataset.lembreteid = l.LembreteID;
+          btn.dataset.mensagem = l.Mensagem || "";
+        }
+      }
+
+      // 🕒 Se ainda não chegou
+      else if (btn) {
+        const horaFormatada = formatHoraLocal(dt);
+        const dataFormatada = dt.toLocaleDateString("pt-BR", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric"
+        });
+        btn.classList.add("definido");
+        btn.textContent = "Lembrete agendado";
+        btn.title = `Agendado para ${dataFormatada} às ${horaFormatada}`;
+        btn.dataset.lembrete = l.DataHora;
+        btn.dataset.lembreteid = l.LembreteID;
+        btn.dataset.mensagem = l.Mensagem || "";
+
+        // marcador 🔔 discreto
+        if (!card.querySelector(".badge-lembrete")) {
+          const badge = document.createElement("span");
+          badge.className = "badge-lembrete";
+          badge.textContent = "🔔";
+          badge.title = `Agendado para ${dataFormatada} às ${horaFormatada}`;
+          badge.style.position = "absolute";
+          badge.style.top = "6px";
+          badge.style.right = "8px";
+          badge.style.fontSize = "18px";
+          badge.style.color = "#f39c12";
+          card.appendChild(badge);
+        }
+      }
+    });
+  }
+
+  // ======================================================
+  // 🔹 Mover card ao topo
+  // ======================================================
+  function moverCardParaTopo(card) {
+    const container = document.querySelector(".cards-container");
+    if (!container) return;
+    container.insertBefore(card, container.firstChild);
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // ======================================================
+  // 🔹 Modal de lembrete
+  // ======================================================
+  document.addEventListener("click", (e) => {
+    if (e.target.classList.contains("btn-lembrete")) {
+      const solicitacao = e.target.dataset.solicitacao;
+      const lembreteData = e.target.dataset.lembrete || "";
+      const lembreteId = e.target.dataset.lembreteid || "";
+      const mensagemAntiga = e.target.dataset.mensagem || "";
+
+      const modal = document.getElementById("modalLembrete");
+      modal.dataset.solicitacao = solicitacao;
+      const dtModal = parseAnyDate(lembreteData);
+      document.getElementById("lembreteId").value = lembreteId;
+      document.getElementById("dataHoraLembrete").value = dtModal ? toInputLocal(dtModal) : "";
+      document.getElementById("mensagemLembrete").value = mensagemAntiga;
+
+      const ehReagendar = lembreteId !== "";
+      document.getElementById("tituloLembrete").textContent = ehReagendar ? "Gerenciar Lembrete" : "Definir Lembrete";
+      document.getElementById("acoesRegistrar").style.display = ehReagendar ? "none" : "flex";
+      document.getElementById("acoesGerenciar").style.display = ehReagendar ? "flex" : "none";
+
+      modal.style.display = "flex";
+    }
+
+    if (e.target.id === "cancelarLembrete" || e.target.id === "fecharModalLembrete") {
+      document.getElementById("modalLembrete").style.display = "none";
+    }
+  });
+
+  // ======================================================
+  // 🔹 Fechar clicando fora
+  // ======================================================
+  document.addEventListener("click", (e) => {
+    const modal = document.getElementById("modalLembrete");
+    if (modal.style.display === "flex" && e.target === modal) {
+      modal.style.display = "none";
+    }
+  });
+
+  // ======================================================
+  // 🔹 Salvar, reagendar e desativar
+  // ======================================================
+  document.addEventListener("click", async (e) => {
+    if (e.target.id === "salvarLembrete") {
+      const modal = document.getElementById("modalLembrete");
+      const solicitacao = modal.dataset.solicitacao;
+      const dataHora = document.getElementById("dataHoraLembrete").value;
+      const mensagem = document.getElementById("mensagemLembrete").value;
+
+      if (!dataHora) return alert("Selecione uma data e hora para o lembrete.");
+
+      const resp = await fetch("/lembretes/registrar", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ SolicitacaoID: solicitacao, DataHora: dataHora, Mensagem: mensagem })
+      });
+
+      const data = await resp.json();
+      if (data.success) {
+        alert("Lembrete registrado!");
+        modal.style.display = "none";
+        atualizarCards();
+      } else {
+        alert("Erro ao registrar lembrete: " + (data.error || "Erro desconhecido."));
+      }
+    }
+  });
+
+  document.addEventListener("click", async (e) => {
+    if (e.target.id === "reagendarLembrete") {
+      const lembreteId = document.getElementById("lembreteId").value;
+      const novaData = document.getElementById("dataHoraLembrete").value;
+      if (!novaData) return alert("Selecione a nova data e hora.");
+
+      const resp = await fetch("/lembretes/finalizar", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ LembreteID: lembreteId, NovaDataHora: novaData })
+      });
+
+      const data = await resp.json();
+      if (data.success) {
+        alert(data.mensagem);
+        document.getElementById("modalLembrete").style.display = "none";
+        atualizarCards();
+      }
+    }
+  });
+
+  document.addEventListener("click", async (e) => {
+    if (e.target.id === "desativarLembrete") {
+      const lembreteId = document.getElementById("lembreteId").value;
+      const modal = document.getElementById("modalLembrete");
+      if (!await confirmar("Deseja realmente desativar este lembrete?")) return;
+
+      const resp = await fetch("/lembretes/finalizar", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ LembreteID: lembreteId })
+      });
+
+      const data = await resp.json();
+      if (data.success) {
+        alert(data.mensagem);
+        modal.style.display = "none";
+        const solicitacao = modal.dataset.solicitacao;
+        const card = document.querySelector(`.card[data-solicitacao='${solicitacao}']`);
+        if (card) {
+          card.classList.remove("lembrete-ativo");
+          const badge = card.querySelector(".badge-lembrete");
+          if (badge) badge.remove();
+          const btn = card.querySelector(".btn-lembrete");
+          if (btn) {
+            btn.classList.remove("ativo", "definido");
+            btn.textContent = " Lembrar-me";
+            btn.removeAttribute("data-lembreteid");
+            btn.removeAttribute("data-lembrete");
+            btn.removeAttribute("data-mensagem");
+          }
+        }
+        await atualizarCards();
+      } else {
+        alert("Erro ao desativar: " + (data.error || "Erro desconhecido."));
+      }
+    }
+  });
+
+  // ======================================================
+  // 🔹 Inicialização
+  // ======================================================
+  document.addEventListener("DOMContentLoaded", () => {
+    console.log("🟢 DOM carregado — iniciando lembretes.");
+    atualizarCards();
+    setInterval(atualizarCards, 30000);
+  });
+</script>

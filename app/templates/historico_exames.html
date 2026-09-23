@@ -1,0 +1,118 @@
+{% extends "base_sga.html" %}
+{% set active = 'historico' %}
+{% block title %}Histórico de Exames · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Histórico de Exames</h1>
+      <p class="page-lead">Pedidos vindos do MV e por onde cada um passou.</p>
+    </div>
+  </div>
+
+  <div class="page-counters">
+    <span><strong>{{ total }}</strong> pedidos</span>
+    {% if total_paginas > 1 %}
+      <span class="sep"></span>
+      <span>página {{ pagina }} de {{ total_paginas }}</span>
+    {% endif %}
+  </div>
+
+  <form class="filters" method="get" action="{{ url_for('historico.historico_exames') }}">
+    <input class="field field--grow" type="search" name="busca" value="{{ filtros.busca or '' }}"
+           placeholder="Paciente, exame, médico ou nº do pedido">
+    <select class="field" name="tipo">
+      <option value="">Todos os tipos</option>
+      {% for t in tipos %}
+        <option value="{{ t }}" {% if filtros.tipo == t %}selected{% endif %}>{{ t|capitalize }}</option>
+      {% endfor %}
+    </select>
+    <select class="field" name="etapa">
+      <option value="">Todas as etapas</option>
+      {% for e in etapas %}
+        <option value="{{ e.StatusID }}" {% if filtros.etapa == e.StatusID|string %}selected{% endif %}>{{ e.StatusNome }}</option>
+      {% endfor %}
+    </select>
+    <input class="field" type="date" name="data_ini" value="{{ filtros.data_ini or '' }}">
+    <span class="filters__sep">até</span>
+    <input class="field" type="date" name="data_fim" value="{{ filtros.data_fim or '' }}">
+    <a class="link-btn" href="{{ url_for('historico.historico_exames') }}">Limpar filtros</a>
+    <button type="submit" class="btn btn--primary">Filtrar</button>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not pedidos %}
+<div class="empty">
+  <div class="empty__title">Nenhum pedido encontrado</div>
+  <p class="empty__text">Ajuste a busca, o tipo, a etapa ou o período.</p>
+</div>
+{% else %}
+<div class="dense dense--hist-exames">
+  <div class="dense__head">
+    <span>Paciente</span><span>Exame</span><span>Data</span>
+    <span>Médico</span><span>Convênio</span><span>Etapa atual</span><span>Percurso</span>
+  </div>
+
+  {% for p in pedidos %}
+  <div class="dense__row">
+    <div class="cell">
+      <div class="cell__main">{{ p.PacienteNome }}</div>
+      <div class="cell__sub mono">pedido {{ p.PedidoID }} · pront. {{ p.PacienteID }}</div>
+    </div>
+    <div class="cell">
+      <div class="cell__main cell__main--regular" title="{{ p.Exames }}">{{ p.Exames }}</div>
+      <div class="cell__sub">
+        {{ p.TipoExame|capitalize }}{% if p.QtdExames > 1 %} · {{ p.QtdExames }} itens{% endif %}
+      </div>
+    </div>
+    <div>{{ p.DataFmt }}</div>
+    <div class="truncate">{{ p.MedicoNome or '—' }}</div>
+    <div class="truncate">{{ p.ConvenioNome or '—' }}</div>
+    <div><span class="tag tag--{{ p.TipoSlug }}">{{ p.StatusNome or '—' }}</span></div>
+    <div>
+      {# O percurso só existe a partir do momento em que as movimentações
+         passaram a ser gravadas; pedidos mais antigos mostram um traço. #}
+      {% if p.Movimentacoes %}
+      <details class="hist-percurso">
+        <summary>{{ p.Movimentacoes|length }} movimentaç{{ 'ões' if p.Movimentacoes|length > 1 else 'ão' }}</summary>
+        <ol class="hist-percurso__lista">
+          {% for m in p.Movimentacoes %}
+          <li>
+            <span class="hist-percurso__quando mono">{{ m.quando }}</span>
+            <span class="hist-percurso__passo">{{ m.de }} <span class="aud__arrow">&rarr;</span> {{ m.para }}</span>
+            <span class="hist-percurso__autor">{{ m.autor }}</span>
+          </li>
+          {% endfor %}
+        </ol>
+      </details>
+      {% else %}
+      <span class="hist-percurso__vazio">—</span>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+{% if total_paginas > 1 %}
+<nav class="hist-paginacao" aria-label="Páginas">
+  {% set q = {'busca': filtros.busca, 'tipo': filtros.tipo, 'etapa': filtros.etapa,
+              'data_ini': filtros.data_ini, 'data_fim': filtros.data_fim} %}
+  {% if pagina > 1 %}
+    <a class="btn btn--sm" href="{{ url_for('historico.historico_exames', **dict(q, page=pagina - 1)) }}">Anterior</a>
+  {% endif %}
+  <span class="hist-paginacao__label">Página {{ pagina }} de {{ total_paginas }}</span>
+  {% if pagina < total_paginas %}
+    <a class="btn btn--sm" href="{{ url_for('historico.historico_exames', **dict(q, page=pagina + 1)) }}">Próxima</a>
+  {% endif %}
+</nav>
+{% endif %}
+{% endif %}
+{% endblock %}

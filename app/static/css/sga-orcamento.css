@@ -1,0 +1,83 @@
+/* Novo orçamento — depende de sga.css */
+
+.orc{max-width:1020px;margin:0 auto;padding:0 0 24px;display:flex;flex-direction:column;gap:14px}
+.orc__head{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;justify-content:space-between;
+  background:var(--surface);border-bottom:1px solid var(--border);margin:-18px -24px 4px;padding:16px 24px}
+.orc__crumbs{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--label);margin-bottom:5px}
+.orc__head .page-actions .btn{white-space:nowrap}
+
+.alerta{background:oklch(0.97 0.03 30);border:1px solid oklch(0.55 0.17 30 / .3);border-radius:10px;
+  padding:12px 14px;font-size:12.5px;color:oklch(0.45 0.15 30)}
+
+.bloco{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.bloco__head{display:flex;align-items:center;gap:9px;padding:13px 16px;border-bottom:1px solid var(--divider);flex-wrap:wrap}
+.bloco__n{width:20px;height:20px;border-radius:5px;background:oklch(0.62 0.13 250 / .12);
+  color:var(--primary-ink);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.bloco__titulo{margin:0;font-size:14px;font-weight:600}
+.bloco__nota{font-size:11.5px;color:var(--label)}
+.bloco__head-fim{margin-left:auto;white-space:nowrap}
+.bloco__grid{padding:15px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:13px 14px}
+
+.campo{display:flex;flex-direction:column;gap:5px;min-width:0}
+.campo--full{grid-column:1 / -1}
+.campo__label{font-size:11.5px;font-weight:600;color:var(--ink-2)}
+.campo__linha{display:flex;gap:6px}
+.campo__linha .field{flex:1;min-width:0}
+.campo__linha .btn{white-space:nowrap}
+.campo__ajuda{font-size:11px;color:var(--label)}
+.campo__ajuda.is-ok{color:oklch(0.45 0.13 150)}
+.req{color:var(--alert-ink)}
+.field--ro{background:var(--surface-2);color:var(--ink-3);border-color:var(--border)}
+.field textarea,textarea.field{resize:vertical}
+
+.segmentado{display:flex;background:#eef0f3;border-radius:8px;padding:3px;gap:2px}
+.segmentado label{flex:1}
+.segmentado input{position:absolute;opacity:0;pointer-events:none}
+.segmentado span{display:block;text-align:center;border-radius:6px;padding:6px 10px;font-size:12px;
+  font-weight:500;color:var(--ink-3);cursor:pointer;white-space:nowrap}
+.segmentado input:checked + span{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(20,28,38,.12)}
+.segmentado input:focus-visible + span{box-shadow:var(--focus)}
+
+/* itens */
+.itens{overflow-x:auto}
+.itens__head,.item{display:grid;grid-template-columns:132px minmax(200px,1fr) 82px 124px 124px 124px 34px;
+  gap:10px;align-items:center;min-width:720px}
+.itens__head{padding:10px 16px;background:#fafbfc;border-bottom:1px solid var(--divider);
+  font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--label)}
+.itens__head .num,.item .num,.item__subtotal{text-align:right}
+.item{padding:11px 16px;border-bottom:1px solid #f2f3f5}
+.item__proc{display:flex;gap:6px;min-width:0;position:relative}
+.item__proc .field{flex:1;min-width:0}
+.item .field{padding:7px 10px;font-size:12.5px;border-radius:7px}
+.item__subtotal{font-size:13px;font-weight:600}
+.icon-btn--danger:hover{border-color:oklch(0.55 0.17 30 / .4);color:var(--alert-ink);background:oklch(0.98 0.02 30)}
+
+.itens__foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:13px 16px;background:#fafbfc}
+.btn--tracejado{border:1px dashed #c8cfd8;color:var(--primary-ink);font-weight:600;white-space:nowrap}
+.btn--tracejado:hover{border-color:var(--primary-light);background:oklch(0.62 0.13 250 / .06)}
+.itens__total{margin-left:auto;display:flex;align-items:baseline;gap:10px}
+.itens__total span{font-size:11.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--label)}
+.itens__total strong{font-size:20px;font-weight:600;letter-spacing:-.01em}
+
+.orc__rodape-nota{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0;
+  font-size:11.5px;color:var(--label)}
+.orc__barra{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--border);
+  margin:0 -24px;padding:12px 24px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  box-shadow:0 -1px 10px rgba(20,28,38,.05)}
+.orc__barra-status{font-size:12.5px;color:var(--ink-3)}
+.orc__barra-acoes{margin-left:auto;display:flex;gap:8px}
+.orc__barra-acoes .btn{white-space:nowrap}
+.btn--primary[disabled],.btn--primary.is-off{background:#aab2bc;cursor:not-allowed}
+
+/* Busca de médico no MV (typeahead) */
+.orc-ac{position:relative}
+.orc-ac__lista{position:absolute;z-index:60;left:0;right:0;top:calc(100% + 4px);margin:0;padding:4px;
+  list-style:none;max-height:260px;overflow:auto;background:var(--surface,#fff);
+  border:1px solid var(--border);border-radius:9px;box-shadow:0 10px 28px rgba(20,28,38,.16)}
+/* flutuante: ancorada ao input via JS, escapa dos overflow dos blocos */
+.orc-ac__lista--float{position:fixed;right:auto}
+.orc-ac__item{display:flex;flex-direction:column;gap:1px;padding:7px 9px;border-radius:6px;cursor:pointer}
+.orc-ac__item:hover,.orc-ac__item.is-active{background:oklch(0.62 0.13 250 / .10)}
+.orc-ac__nome{font-size:12.5px;color:var(--ink);font-weight:500}
+.orc-ac__cod{font-size:11px;color:var(--label)}
+.orc-ac__vazio{padding:9px;font-size:12px;color:var(--label)}

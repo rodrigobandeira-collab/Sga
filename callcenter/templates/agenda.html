@@ -1,0 +1,433 @@
+{% extends "base.html" %}
+{% block titulo %}{{ agenda.DT_AGENDA }} — {{ agenda.NM_PRESTADOR or agenda.NM_SETOR }}{% endblock %}
+{% block conteudo %}
+<div class="trilha">
+  <a href="{{ url_for('tela_escalas') }}">Escalas</a><span class="sep">›</span>
+  {% if agenda.CD_ESCALA_CENTRAL %}
+    <a href="{{ url_for('tela_escala', cd=agenda.CD_ESCALA_CENTRAL) }}">Escala #{{ agenda.CD_ESCALA_CENTRAL }}</a>
+    <span class="sep">›</span>
+  {% endif %}
+  <span>{{ agenda.DT_AGENDA }}</span>
+</div>
+
+<h1 id="titulo">{{ agenda.DS_DIA_SEMANA }}, {{ agenda.DT_AGENDA }}
+  {% if agenda.SN_ATIVO != 'S' %}<span class="etiqueta inativo">agenda cancelada</span>{% endif %}</h1>
+<p class="sub" id="subtitulo">
+  {{ agenda.NM_PRESTADOR or agenda.DS_RECURSO_CENTRAL or '— sem médico —' }} ·
+  {{ agenda.NM_SETOR }} · {{ agenda.HR_INICIO }}–{{ agenda.HR_FIM }} · {{ agenda.DS_TIPO }}
+  {% if agenda.DS_CONSULTORIO %} · consultório {{ agenda.DS_CONSULTORIO }}{% endif %}
+  <span class="cod">· agenda #{{ agenda.CD_AGENDA_CENTRAL }}</span>
+</p>
+
+<div class="cartao">
+  <div class="acoes-linha">
+    <button class="btn" id="btn-recarregar">↻ Atualizar</button>
+    <button class="btn" id="btn-historico">Histórico</button>
+    {% if usuario.perfil in ('operador','admin') %}
+    <button class="btn" id="btn-bloq-dia">Bloquear dia</button>
+    <button class="btn" id="btn-desbloq-dia">Desbloquear dia</button>
+    <button class="btn" id="btn-substituir">Substituir médico</button>
+    {% if agenda.SN_ATIVO == 'S' %}
+      <button class="btn perigo" id="btn-cancelar-dia">Cancelar agenda do dia</button>
+    {% else %}
+      <button class="btn" id="btn-reativar-dia">Reativar agenda</button>
+    {% endif %}
+    {% endif %}
+    {% if usuario.perfil == 'admin' %}
+    <button class="btn perigo" id="btn-excluir-dia">Excluir agenda</button>
+    {% endif %}
+  </div>
+</div>
+
+<div class="kpis" id="kpis"></div>
+
+<div class="legenda" style="margin:14px 0 10px">
+  <span><i style="background:var(--ok)"></i>livre</span>
+  <span><i style="background:var(--acento)"></i>marcado</span>
+  <span><i style="background:var(--info)"></i>atendido</span>
+  <span><i style="background:var(--alerta)"></i>falta</span>
+  <span><i style="background:var(--txt-apagado)"></i>bloqueado</span>
+</div>
+
+<div class="grade-horarios" id="grade"><div class="carregando">Carregando…</div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CD_AGENDA = {{ agenda.CD_AGENDA_CENTRAL }};
+let SLOTS = [], AGENDA = null;
+
+async function carregar() {
+  const caixa = document.getElementById("grade");
+  try {
+    const d = await api(`/api/agendas/${CD_AGENDA}`);
+    AGENDA = d.agenda; SLOTS = d.slots;
+  } catch (e) { caixa.innerHTML = `<div class="vazio">${esc(e.message)}</div>`; return; }
+
+  const conta = (s) => SLOTS.filter((x) => x.STATUS === s).length;
+  document.getElementById("kpis").innerHTML = `
+    <div class="kpi"><div class="rotulo">Horários</div><div class="valor">${SLOTS.length}</div></div>
+    <div class="kpi acento"><div class="rotulo">Marcados</div><div class="valor">${conta("marcado")}</div></div>
+    <div class="kpi ok"><div class="rotulo">Livres</div><div class="valor">${conta("livre")}</div></div>
+    <div class="kpi"><div class="rotulo">Bloqueados</div><div class="valor">${conta("bloqueado")}</div></div>
+    <div class="kpi"><div class="rotulo">Atendidos</div><div class="valor">${conta("atendido")}</div></div>
+    <div class="kpi alerta"><div class="rotulo">Faltas</div><div class="valor">${conta("falta")}</div></div>`;
+
+  if (!SLOTS.length) { caixa.innerHTML = `<div class="vazio">Esta agenda não tem horários.</div>`; return; }
+  caixa.innerHTML = SLOTS.map((s) => {
+    const meta = s.STATUS === "livre"
+      ? "clique para agendar"
+      : s.STATUS === "bloqueado"
+        ? (s.DS_TIPO_BLOQUEIO || "bloqueado")
+        : [s.NM_CONVENIO, s.DS_ITEM_AGENDAMENTO, s.FONE].filter(Boolean).join(" · ");
+    return `<button class="slot ${s.STATUS} ${s.SN_ENCAIXE === 'S' ? 'encaixe' : ''}" data-it="${s.CD_IT_AGENDA_CENTRAL}">
+      <span class="linha1"><span class="hora">${esc(s.HORA)}</span>
+        <span class="etiqueta ${s.STATUS}">${ROTULO_STATUS[s.STATUS]}</span>
+        ${s.SN_ENCAIXE === "S" ? '<span class="etiqueta">encaixe</span>' : ""}</span>
+      <span class="nome">${esc(s.NM_PACIENTE || "disponível")}</span>
+      <span class="meta">${esc(meta || "—")}</span>
+    </button>`;
+  }).join("");
+  caixa.querySelectorAll(".slot").forEach((b) =>
+    b.onclick = () => abrirSlot(SLOTS.find((s) => String(s.CD_IT_AGENDA_CENTRAL) === b.dataset.it)));
+}
+
+/* ── Modal do horário ───────────────────────────────────────────────── */
+function abrirSlot(s) {
+  const acoes = [{ rotulo: "Fechar" }];
+  if (podeEscrever()) {
+    if (s.STATUS === "livre") {
+      acoes.push({ rotulo: "Bloquear", aoClicar: () => bloquearHorario(s) });
+      acoes.push({ rotulo: "Agendar paciente", classe: "primario", aoClicar: () => agendar(s) });
+    } else if (s.STATUS === "bloqueado") {
+      acoes.push({ rotulo: "Desbloquear", classe: "primario", aoClicar: () => desbloquear(s) });
+    } else {
+      acoes.push({ rotulo: "Transferir", aoClicar: () => transferir(s) });
+      acoes.push({ rotulo: "Cancelar agendamento", classe: "perigo", aoClicar: () => cancelar(s) });
+    }
+  }
+  const campos = [
+    ["Horário", s.HORA + (s.HORA_FIM ? ` – ${s.HORA_FIM}` : "")],
+    ["Situação", ROTULO_STATUS[s.STATUS] + (s.DS_SITUACAO ? ` (${s.DS_SITUACAO})` : "")],
+    ["Paciente", s.NM_PACIENTE || "—"],
+    ["Código", s.CD_PACIENTE || "sem cadastro"],
+    ["Nascimento", s.DT_NASCIMENTO ? `${s.DT_NASCIMENTO} (${s.IDADE ?? "?"} anos)` : "—"],
+    ["Contato", s.FONE || "—"],
+    ["Convênio", s.NM_CONVENIO || "—"],
+    ["Carteira", s.NR_CARTEIRA || "—"],
+    ["Procedimento", s.DS_ITEM_AGENDAMENTO || "—"],
+    ["Tipo de marcação", s.DS_TIP_MAR || "—"],
+    ["Bloqueio", s.SN_BLOQUEADO === "S" ? (s.DS_TIPO_BLOQUEIO || "sim") : "—"],
+    ["Atendimento", s.CD_ATENDIMENTO || "—"],
+    ["Observação", s.DS_OBSERVACAO || "—"],
+    ["Marcado por", s.CD_USUARIO ? `${s.CD_USUARIO} em ${s.DT_GRAVACAO || "?"}` : "—"],
+  ];
+  modal({
+    titulo: `${s.HORA} · ${s.NM_PACIENTE || "horário livre"}`, largura: "560px",
+    corpo: `<dl class="ficha">${campos.map(([k, v]) =>
+      `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+      <div class="cod">horário #${s.CD_IT_AGENDA_CENTRAL}</div>`,
+    acoes,
+  });
+}
+
+/* ── Agendar ────────────────────────────────────────────────────────── */
+async function agendar(s) {
+  const l = await lookups();
+  const html = `
+    <div class="campo"><label>Buscar paciente no MV</label>
+      <input id="a-busca" placeholder="nome, código ou CPF — mínimo 3 letras"></div>
+    <div id="a-resultados"></div>
+    <hr style="border:none;border-top:1px solid var(--border);margin:2px 0">
+    ${campo("Nome do paciente *", `<input id="a-nome" maxlength="200">`)}
+    <input type="hidden" id="a-cd">
+    <div style="display:flex;gap:10px">
+      ${campo("Nascimento", `<input id="a-nasc" type="date">`)}
+      ${campo("Sexo", `<select id="a-sexo"><option value="">—</option><option value="M">M</option><option value="F">F</option></select>`)}
+    </div>
+    <div style="display:flex;gap:10px">
+      ${campo("DDD", `<input id="a-ddd" inputmode="numeric" maxlength="3" placeholder="81">`)}
+      ${campo("Celular", `<input id="a-cel" maxlength="40">`)}
+      ${campo("Carteira", `<input id="a-cart" maxlength="40">`)}
+    </div>
+    ${campo("Convênio", `<select id="a-conv">${opcoes(l.convenios, "CD_CONVENIO", "NM_CONVENIO", "")}</select>`)}
+    ${campo("Tipo de marcação", `<select id="a-tipmar">${opcoes(l.tipos_marcacao, "CD_TIP_MAR", "DS_TIP_MAR", "")}</select>`)}
+    <div class="campo"><label>Procedimento / item</label>
+      <input id="a-item-busca" placeholder="digite para buscar o item">
+      <select id="a-item" style="margin-top:4px"><option value="">—</option></select></div>
+    ${campo("Observação", `<textarea id="a-obs" maxlength="600"></textarea>`)}`;
+
+  const m = modal({
+    titulo: `Agendar — ${s.HORA}`, corpo: html, largura: "620px",
+    acoes: [{ rotulo: "Cancelar" }, { rotulo: "Confirmar agendamento", classe: "primario",
+      aoClicar: async (c) => {
+        const g = (id) => c.querySelector("#" + id).value.trim();
+        if (!g("a-nome")) { notificar("Informe o nome do paciente.", "erro"); return "manter"; }
+        const r = await post(`/api/slots/${s.CD_IT_AGENDA_CENTRAL}/agendar`, {
+          nm_paciente: g("a-nome"), cd_paciente: g("a-cd") ? Number(g("a-cd")) : null,
+          dt_nascimento: g("a-nasc") || null, tp_sexo: g("a-sexo") || null,
+          cd_convenio: g("a-conv") ? Number(g("a-conv")) : null,
+          cd_tip_mar: g("a-tipmar") ? Number(g("a-tipmar")) : null,
+          cd_item_agendamento: g("a-item") ? Number(g("a-item")) : null,
+          ddd: g("a-ddd") ? Number(g("a-ddd")) : null, celular: g("a-cel") || null,
+          nr_carteira: g("a-cart") || null, observacao: g("a-obs") || null,
+        });
+        if (!tratarResultado(r)) return "manter";
+        carregar();
+      } }],
+  });
+
+  let t;
+  m.corpo.querySelector("#a-busca").addEventListener("input", (e) => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      const termo = e.target.value.trim();
+      const alvo = m.corpo.querySelector("#a-resultados");
+      if (termo.length < 3) { alvo.innerHTML = ""; return; }
+      const pacs = await api("/api/pacientes?q=" + encodeURIComponent(termo));
+      alvo.innerHTML = pacs.length
+        ? `<div class="rolagem" style="max-height:180px;overflow:auto"><table>${pacs.map((p) =>
+            `<tr class="clicavel" data-p='${esc(JSON.stringify(p))}'>
+               <td><b>${esc(p.NM_PACIENTE)}</b><div class="cod">#${p.CD_PACIENTE}
+                 ${p.DT_NASCIMENTO ? " · " + esc(p.DT_NASCIMENTO) : ""}
+                 ${p.NM_MAE ? " · mãe: " + esc(p.NM_MAE) : ""}</div></td></tr>`).join("")}</table></div>`
+        : `<div class="cod">nenhum paciente encontrado — preencha o nome abaixo para cadastro avulso</div>`;
+      alvo.querySelectorAll("tr").forEach((tr) => tr.onclick = () => {
+        const p = JSON.parse(tr.dataset.p);
+        m.corpo.querySelector("#a-nome").value = p.NM_PACIENTE;
+        m.corpo.querySelector("#a-cd").value = p.CD_PACIENTE;
+        m.corpo.querySelector("#a-sexo").value = p.TP_SEXO || "";
+        if (p.DT_NASCIMENTO) {
+          const [d, mo, y] = p.DT_NASCIMENTO.split("/");
+          m.corpo.querySelector("#a-nasc").value = `${y}-${mo}-${d}`;
+        }
+        if (p.NR_DDD_CELULAR) m.corpo.querySelector("#a-ddd").value = p.NR_DDD_CELULAR;
+        if (p.NR_CELULAR || p.NR_FONE) m.corpo.querySelector("#a-cel").value = p.NR_CELULAR || p.NR_FONE;
+        alvo.innerHTML = `<div class="aviso ok">Paciente #${p.CD_PACIENTE} selecionado.</div>`;
+      });
+    }, 300);
+  });
+
+  let ti;
+  m.corpo.querySelector("#a-item-busca").addEventListener("input", (e) => {
+    clearTimeout(ti);
+    ti = setTimeout(async () => {
+      const itens = await api("/api/itens-agendamento?q=" + encodeURIComponent(e.target.value));
+      m.corpo.querySelector("#a-item").innerHTML =
+        opcoes(itens, "CD_ITEM_AGENDAMENTO", "DS_ITEM_AGENDAMENTO", "");
+    }, 300);
+  });
+}
+
+/* ── Cancelar / bloquear / transferir ───────────────────────────────── */
+async function cancelar(s) {
+  const l = await lookups();
+  modal({
+    titulo: `Cancelar agendamento — ${s.HORA}`, largura: "520px",
+    corpo: `<div class="aviso alerta">O horário de <b>${esc(s.NM_PACIENTE)}</b> volta a ficar livre.</div>
+      ${campo("Motivo (MV)", `<select id="c-mot">${opcoes(l.motivos_cancelamento, "CD_MOT_CANC", "DS_MOT_CANC", "")}</select>`)}
+      ${campo("Observação", `<textarea id="c-obs" placeholder="detalhe para o histórico"></textarea>`)}`,
+    acoes: [{ rotulo: "Voltar" }, { rotulo: "Cancelar agendamento", classe: "perigo",
+      aoClicar: async (c) => {
+        const r = await post(`/api/slots/${s.CD_IT_AGENDA_CENTRAL}/cancelar`, {
+          cd_mot_canc: c.querySelector("#c-mot").value ? Number(c.querySelector("#c-mot").value) : null,
+          motivo: c.querySelector("#c-obs").value.trim() || null });
+        if (!tratarResultado(r)) return "manter";
+        carregar();
+      } }],
+  });
+}
+
+async function bloquearHorario(s) {
+  const l = await lookups();
+  modal({
+    titulo: `Bloquear horário — ${s.HORA}`, largura: "520px",
+    corpo: `${campo("Tipo de bloqueio *", `<select id="b-tipo">${opcoes(l.tipos_bloqueio, "CD_TIPO_BLOQUEIO", "DS_TIPO_BLOQUEIO", (l.tipos_bloqueio.find((t) => t.SN_PADRAO === "S") || {}).CD_TIPO_BLOQUEIO)}</select>`)}
+      ${campo("Motivo", `<textarea id="b-obs"></textarea>`)}`,
+    acoes: [{ rotulo: "Voltar" }, { rotulo: "Bloquear", classe: "primario",
+      aoClicar: async (c) => {
+        const tipo = c.querySelector("#b-tipo").value;
+        if (!tipo) { notificar("Escolha o tipo de bloqueio.", "erro"); return "manter"; }
+        const r = await post(`/api/slots/${s.CD_IT_AGENDA_CENTRAL}/bloquear`,
+          { cd_tipo_bloqueio: Number(tipo), motivo: c.querySelector("#b-obs").value.trim() || null });
+        if (!tratarResultado(r)) return "manter";
+        carregar();
+      } }],
+  });
+}
+
+function desbloquear(s) {
+  confirmar("Desbloquear horário",
+    `O horário das ${esc(s.HORA)} volta a ficar disponível para marcação.`,
+    async () => {
+      const r = await post(`/api/slots/${s.CD_IT_AGENDA_CENTRAL}/desbloquear`, {});
+      if (tratarResultado(r)) carregar();
+    }, "Desbloquear");
+}
+
+function transferir(s) {
+  const destinos = SLOTS.filter((x) => x.STATUS === "livre");
+  modal({
+    titulo: `Transferir — ${s.HORA}`, largura: "520px",
+    corpo: `<div class="aviso info">Move <b>${esc(s.NM_PACIENTE)}</b> para outro horário,
+        mantendo convênio, contato e procedimento.</div>
+      ${campo("Destino (horários livres deste dia)",
+        `<select id="t-dest">${destinos.map((d) =>
+          `<option value="${d.CD_IT_AGENDA_CENTRAL}">${esc(d.HORA)}</option>`).join("")}</select>`)}
+      ${campo("Ou código do horário em outro dia",
+        `<input id="t-outro" inputmode="numeric" placeholder="CD_IT_AGENDA_CENTRAL">`)}
+      ${campo("Motivo", `<textarea id="t-obs"></textarea>`)}
+      ${destinos.length ? "" : '<div class="aviso alerta">Não há horário livre neste dia — use o campo de código.</div>'}`,
+    acoes: [{ rotulo: "Voltar" }, { rotulo: "Transferir", classe: "primario",
+      aoClicar: async (c) => {
+        const destino = c.querySelector("#t-outro").value.trim() || c.querySelector("#t-dest").value;
+        if (!destino) { notificar("Escolha o horário de destino.", "erro"); return "manter"; }
+        const r = await post(`/api/slots/${s.CD_IT_AGENDA_CENTRAL}/transferir`,
+          { cd_it_destino: Number(destino), motivo: c.querySelector("#t-obs").value.trim() || null });
+        if (!tratarResultado(r)) return "manter";
+        carregar();
+      } }],
+  });
+}
+
+/* ── Ações do dia ───────────────────────────────────────────────────── */
+async function bloquearDia() {
+  const l = await lookups();
+  const livres = SLOTS.filter((s) => s.STATUS === "livre").length;
+  const marcados = SLOTS.filter((s) => s.STATUS === "marcado").length;
+  modal({
+    titulo: "Bloquear o dia inteiro", largura: "520px",
+    corpo: `<div class="aviso info"><b>${livres}</b> horário(s) livre(s) serão bloqueados.
+        ${marcados ? `Os <b>${marcados}</b> já marcados continuam — cancele um a um se precisar.` : ""}</div>
+      ${campo("Tipo de bloqueio *", `<select id="bd-tipo">${opcoes(l.tipos_bloqueio, "CD_TIPO_BLOQUEIO", "DS_TIPO_BLOQUEIO", (l.tipos_bloqueio.find((t) => t.SN_PADRAO === "S") || {}).CD_TIPO_BLOQUEIO)}</select>`)}
+      ${campo("Motivo", `<textarea id="bd-obs" placeholder="ex.: médico em congresso"></textarea>`)}`,
+    acoes: [{ rotulo: "Voltar" }, { rotulo: "Bloquear dia", classe: "primario",
+      aoClicar: async (c) => {
+        const tipo = c.querySelector("#bd-tipo").value;
+        if (!tipo) { notificar("Escolha o tipo de bloqueio.", "erro"); return "manter"; }
+        const r = await post(`/api/agendas/${CD_AGENDA}/bloquear`,
+          { cd_tipo_bloqueio: Number(tipo), motivo: c.querySelector("#bd-obs").value.trim() || null });
+        if (!tratarResultado(r)) return "manter";
+        carregar();
+      } }],
+  });
+}
+
+async function substituirMedico() {
+  const l = await lookups();
+  const marcados = SLOTS.filter((s) => ["marcado", "atendido"].includes(s.STATUS)).length;
+  const m = modal({
+    titulo: "Substituir o médico do dia", largura: "560px",
+    corpo: `<div class="aviso info">Troca o médico só <b>deste dia</b>. A escala e os
+        demais dias continuam com o titular. ${marcados ? `Os <b>${marcados}</b> paciente(s) já marcados são mantidos.` : ""}</div>
+      <dl class="ficha"><dt>Hoje</dt><dd>${esc(AGENDA.NM_PRESTADOR || "— sem médico —")}</dd></dl>
+      <div class="campo"><label>Buscar médico</label>
+        <input id="s-busca" placeholder="nome ou código do médico (3+ letras)"></div>
+      ${campo("Médico substituto *", `<select id="s-prest">${opcoes(l.prestadores, "CD_PRESTADOR", "NM_PRESTADOR", "")}</select>`)}
+      ${campo("Motivo", `<textarea id="s-obs"></textarea>`)}`,
+    acoes: [{ rotulo: "Voltar" }, { rotulo: "Substituir", classe: "primario",
+      aoClicar: async (c) => {
+        const p = c.querySelector("#s-prest").value;
+        if (!p) { notificar("Escolha o médico substituto.", "erro"); return "manter"; }
+        const r = await post(`/api/agendas/${CD_AGENDA}/substituir-medico`,
+          { cd_prestador: Number(p), motivo: c.querySelector("#s-obs").value.trim() || null });
+        if (!tratarResultado(r)) return "manter";
+        if (!r.simulado) setTimeout(() => location.reload(), 900);
+      } }],
+  });
+
+  /* Busca digitada: troca a lista do select. O select já vem com os médicos que
+     têm escala; a busca procura em todo o cadastro (nome ou código). */
+  const corpo = m.corpo;
+  const campoBusca = corpo.querySelector("#s-busca");
+  const seletor = corpo.querySelector("#s-prest");
+  let ultimaBusca = 0;
+  campoBusca.addEventListener("input", async (e) => {
+    const termo = e.target.value.trim();
+    if (termo.length < 3) return;
+    const seq = ++ultimaBusca;
+    try {
+      const ps = await api("/api/prestadores?q=" + encodeURIComponent(termo));
+      if (seq !== ultimaBusca) return;  // resposta atrasada de uma busca anterior
+      seletor.innerHTML = ps.length
+        ? opcoes(ps, "CD_PRESTADOR", "NM_PRESTADOR", "")
+        : `<option value="">— nenhum médico encontrado —</option>`;
+    } catch (err) {
+      notificar("Busca de médico falhou: " + err.message, "erro");
+    }
+  });
+}
+
+function cancelarDia() {
+  const marcados = SLOTS.filter((s) => s.NM_PACIENTE).length;
+  modal({
+    titulo: "Cancelar a agenda do dia", largura: "520px",
+    corpo: `<div class="aviso ${marcados ? "erro" : "alerta"}">
+        A agenda fica inativa e some da marcação. Os horários e o histórico são preservados.
+        ${marcados ? `<br><b>Atenção:</b> há ${marcados} paciente(s) marcado(s) — avise-os antes.` : ""}</div>
+      ${campo("Motivo", `<textarea id="cd-obs"></textarea>`)}
+      ${marcados ? `<label style="display:flex;gap:8px;align-items:center">
+        <input type="checkbox" id="cd-forcar" style="width:auto">
+        Cancelar mesmo com pacientes marcados</label>` : ""}`,
+    acoes: [{ rotulo: "Voltar" }, { rotulo: "Cancelar agenda", classe: "perigo",
+      aoClicar: async (c) => {
+        const r = await post(`/api/agendas/${CD_AGENDA}/cancelar`, {
+          motivo: c.querySelector("#cd-obs").value.trim() || null,
+          forcar: !!c.querySelector("#cd-forcar")?.checked });
+        if (!tratarResultado(r)) return "manter";
+        if (!r.simulado) setTimeout(() => location.reload(), 900);
+      } }],
+  });
+}
+
+function excluirDia() {
+  confirmar("Excluir a agenda do dia",
+    "A agenda e todos os seus horários são apagados do MV. Isso não tem volta e só " +
+    "funciona se nenhum paciente estiver marcado. Prefira <b>Cancelar agenda</b> se houver dúvida.",
+    async () => {
+      const r = await post(`/api/agendas/${CD_AGENDA}/excluir`, {});
+      if (tratarResultado(r) && !r.simulado) {
+        setTimeout(() => location.href = AGENDA.CD_ESCALA_CENTRAL
+          ? `/escala/${AGENDA.CD_ESCALA_CENTRAL}` : "/", 900);
+      }
+    }, "Excluir definitivamente");
+}
+
+async function historico() {
+  const d = await api(`/api/agendas/${CD_AGENDA}/historico`);
+  modal({
+    titulo: "Histórico da agenda (log do MV)", largura: "720px",
+    corpo: d.itens.length
+      ? `<div class="rolagem" style="max-height:60vh;overflow:auto"><table>
+          <thead><tr><th>Quando</th><th>Operação</th><th>Paciente</th><th>Usuário</th><th>Motivo</th></tr></thead>
+          <tbody>${d.itens.map((i) => `<tr>
+            <td style="white-space:nowrap">${esc(i.DT_OPERACAO)}${i.HORA ? `<div class="cod">${esc(i.HORA)}</div>` : ""}</td>
+            <td>${esc(d.operacoes[i.TP_OPERACAO] || i.TP_OPERACAO)}</td>
+            <td>${esc(i.NM_PACIENTE || "—")}</td>
+            <td class="cod">${esc(i.CD_USUARIO || "—")}</td>
+            <td>${esc(i.DS_MOTIVO || i.DS_TIPO_BLOQUEIO || i.DS_MOT_CANC || "—")}</td>
+          </tr>`).join("")}</tbody></table></div>`
+      : `<div class="vazio">Sem registros no log para esta agenda.</div>`,
+    acoes: [{ rotulo: "Fechar" }],
+  });
+}
+
+const liga = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+liga("btn-recarregar", carregar);
+liga("btn-historico", historico);
+liga("btn-bloq-dia", bloquearDia);
+liga("btn-desbloq-dia", () => confirmar("Desbloquear o dia",
+  "Todos os horários bloqueados (exceto os irreversíveis) voltam a ficar livres.",
+  async () => { const r = await post(`/api/agendas/${CD_AGENDA}/desbloquear`, {}); if (tratarResultado(r)) carregar(); },
+  "Desbloquear"));
+liga("btn-substituir", substituirMedico);
+liga("btn-cancelar-dia", cancelarDia);
+liga("btn-reativar-dia", () => confirmar("Reativar agenda",
+  "A agenda deste dia volta a aceitar marcações.",
+  async () => { const r = await post(`/api/agendas/${CD_AGENDA}/reativar`, {});
+    if (tratarResultado(r) && !r.simulado) setTimeout(() => location.reload(), 900); }, "Reativar"));
+liga("btn-excluir-dia", excluirDia);
+
+carregar();
+</script>
+{% endblock %}

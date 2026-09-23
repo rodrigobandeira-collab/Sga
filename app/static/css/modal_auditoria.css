@@ -1,0 +1,369 @@
+.modal-auditoria {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0,0,0,0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+/* Escopadas em .modal-auditoria. Sem o prefixo, este `.modal-content` valia
+   para QUALQUER modal da página: o de comentários abria com 80% da largura da
+   tela em vez dos 560px dele, e o de anexos herdava a faixa azul de cabeçalho
+   daqui. O arquivo é carregado por seis telas, então o vazamento ia junto. */
+.modal-auditoria .modal-content {
+  background: #fff;
+  border-radius: 12px;
+  width: 80%;
+  max-height: 80%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-auditoria .modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #1976d2;
+  color: white;
+  padding: 10px 16px;
+}
+
+.modal-auditoria .modal-body {
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.auditoria-lista-scroll {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.auditoria-lista-scroll li {
+  padding: 8px 10px;
+  border-bottom: 1px solid #ddd;
+  cursor: pointer;
+}
+
+.auditoria-lista-scroll li:hover {
+  background: #f5f5f5;
+}
+
+.tabela-auditoria {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+}
+
+.tabela-auditoria th,
+.tabela-auditoria td {
+  border: 1px solid #ddd;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.tabela-auditoria th {
+  background: #f0f0f0;
+}
+/* Botão Auditoria — estilo pequeno, idêntico ao segundo card */
+.btn-auditoria {
+    width: 26px !important;
+    height: 26px !important;
+    padding: 0 !important;
+    margin: 0;
+    background: #f5f7fa; 
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    font-size: 12px !important; /* tamanho do ícone */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+
+    box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+    transition: 0.2s ease;
+}
+
+/* Hover igual ao padrão moderno */
+.btn-auditoria:hover {
+    background: #3498db !important;
+    color: white !important;
+    border-color: #3498db !important;
+    transform: scale(1.05);
+}
+
+
+/* =============================================================================
+   HISTÓRICO DE AUDITORIA — linha do tempo (handoff_autorizacao_alditoa)
+   -----------------------------------------------------------------------------
+   Adaptado de sga-modais.css do handoff. Duas mudanças em relação ao original:
+
+   1. O `.modal` genérico do handoff não foi trazido. Ele valeria para qualquer
+      elemento com class="modal" da página — e as caixas de configurações, que
+      já nascem com conteúdo dentro, apareceriam abertas ao carregar a tela.
+      A moldura aqui é a do #modal-auditoria, que as seis telas já usam.
+   2. Os tokens levam fallback em hex: este modal também abre em Agenda,
+      Histórico e Pesquisa, que carregam tokens.css e não sga.css.
+============================================================================= */
+#modal-auditoria .modal-content--audit {
+    width: min(760px, 96vw);
+    max-height: 88vh;
+    background: var(--surface, #fff);
+    border-radius: 12px;
+    box-shadow: 0 18px 48px rgba(15, 22, 31, .28);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    font-family: var(--font, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+}
+
+/* ---------- cabeçalho ---------- */
+.aud__head {
+    padding: 16px 18px 14px;
+    border-bottom: 1px solid var(--border, #e2e5ea);
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    background: var(--surface, #fff);
+}
+.aud__head-main { min-width: 0; flex: 1; }
+.aud__title-row { display: flex; align-items: center; gap: 8px; }
+#modal-auditoria .aud__title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -.005em;
+    color: var(--ink, #1c2126);
+}
+.aud__subtitle {
+    margin-top: 3px;
+    font-size: 12.5px;
+    color: var(--ink-3, #6b7480);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.aud__mono { font-family: var(--mono, 'IBM Plex Mono', ui-monospace, monospace); font-size: 11.5px; }
+
+.aud__pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 999px;
+    background: #eef0f3;
+    color: var(--ink-3, #6b7480);
+}
+
+.aud__fechar {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--border, #e2e5ea);
+    border-radius: 8px;
+    background: var(--surface, #fff);
+    color: var(--ink-3, #6b7480);
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+}
+.aud__fechar:hover { background: var(--surface-2, #f7f8fa); color: var(--ink, #1c2126); }
+
+/* ---------- filtros ---------- */
+.aud__filters {
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--divider, #eef0f3);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    background: var(--surface, #fff);
+}
+.aud__busca {
+    flex: 1 1 200px;
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--ink, #1c2126);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-field, #d7dbe1);
+    border-radius: 8px;
+}
+.aud__busca:focus {
+    outline: none;
+    border-color: var(--primary-light, #6b8fd4);
+    box-shadow: var(--focus, 0 0 0 3px rgba(107, 143, 212, .16));
+}
+.aud__chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.aud__chip {
+    padding: 5px 11px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--ink-2, #4a535e);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-field, #d7dbe1);
+    border-radius: 999px;
+    cursor: pointer;
+}
+.aud__chip:hover { background: var(--surface-2, #f7f8fa); }
+.aud__chip.is-active {
+    border-color: transparent;
+    background: var(--primary, #3d5fa8);
+    color: #fff;
+    font-weight: 600;
+}
+
+/* ---------- linha do tempo ---------- */
+.aud__list {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 200px;
+    padding: 4px 18px 18px;
+    background: #fbfbfc;
+}
+.aud__empty { padding: 40px 16px; text-align: center; }
+.aud__empty-titulo { font-size: 13px; font-weight: 600; color: var(--ink-2, #4a535e); }
+.aud__empty-texto { margin: 3px 0 0; font-size: 12px; color: var(--ink-3, #6b7480); }
+
+/* O dia gruda no topo enquanto se rola: em uma guia com dezenas de eventos,
+   sem isso perde-se a referência de quando aquilo aconteceu. */
+.aud__day {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 12px 0 8px;
+    background: #fbfbfc;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    color: var(--label, #8e969f);
+}
+
+.aud__item { display: grid; grid-template-columns: 26px minmax(0, 1fr); column-gap: 12px; }
+.aud__rail { display: flex; flex-direction: column; align-items: center; }
+.aud__dot {
+    width: 9px; height: 9px;
+    margin-top: 5px;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background: #a9b0b8;
+}
+.aud__dot--status    { background: var(--primary, #3d5fa8); }
+.aud__dot--anexo     { background: #2f8f5b; }
+.aud__dot--edicao    { background: #b8860b; }
+.aud__dot--criacao   { background: #8257b5; }
+.aud__line { flex: 1; width: 1px; margin-top: 4px; background: var(--border, #e2e5ea); }
+
+.aud__body { min-width: 0; padding-bottom: 12px; }
+.aud__evento { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.aud__evento-titulo { font-size: 13px; font-weight: 600; color: var(--ink, #1c2126); }
+.aud__hora {
+    margin-left: auto;
+    font-family: var(--mono, 'IBM Plex Mono', ui-monospace, monospace);
+    font-size: 11px;
+    color: var(--placeholder, #99a1ab);
+}
+
+.aud__texto {
+    margin-top: 4px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--ink-2, #4a535e);
+}
+/* Comentário ganha moldura: é texto escrito por uma pessoa, e não a descrição
+   automática do evento. */
+.aud__quote {
+    margin-top: 5px;
+    padding: 8px 11px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #384049;
+    background: #fff;
+    border: 1px solid var(--border, #e2e5ea);
+    border-radius: 8px;
+}
+
+.aud__diff { display: flex; align-items: center; gap: 7px; margin-top: 6px; flex-wrap: wrap; }
+.aud__from { font-size: 11.5px; color: var(--ink-3, #6b7480); text-decoration: line-through; }
+.aud__arrow { font-size: 11px; color: #b3bac2; }
+
+.aud__author {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 6px;
+    font-size: 11.5px;
+    color: var(--label, #8e969f);
+}
+.aud__avatar {
+    width: 18px; height: 18px;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    background: #e7eaee;
+    color: #5c646d;
+    font-size: 9px;
+    font-weight: 600;
+}
+
+/* ---------- etiquetas de tipo ---------- */
+.aud__tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    font-weight: 600;
+    border-radius: 6px;
+    background: #eef0f3;
+    color: var(--ink-3, #6b7480);
+}
+.aud__tag--status     { background: #eef2fb; color: #2f4a86; }
+.aud__tag--anexo      { background: #e7f5ee; color: #1e7a4c; }
+.aud__tag--edicao     { background: #fdf5e6; color: #7a5a00; }
+.aud__tag--criacao    { background: #f3edfb; color: #5b3d8a; }
+.aud__tag--comentario { background: #eef0f3; color: #4a535e; }
+
+/* ---------- rodapé ---------- */
+.aud__foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border, #e2e5ea);
+    background: var(--surface, #fff);
+}
+.aud__nota { font-size: 11.5px; color: var(--label, #8e969f); }
+.aud__foot .aud__btn:first-of-type { margin-left: auto; }
+.aud__btn {
+    padding: 8px 14px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    color: var(--ink, #1c2126);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-field, #d7dbe1);
+    border-radius: 8px;
+    cursor: pointer;
+}
+.aud__btn:hover { background: var(--surface-2, #f7f8fa); color: var(--ink, #1c2126); }
+
+@media (max-width: 560px) {
+    .aud__foot { flex-wrap: wrap; }
+    .aud__foot .aud__btn:first-of-type { margin-left: 0; }
+}

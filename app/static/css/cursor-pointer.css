@@ -1,0 +1,87 @@
+/**
+ * Correção global de cursor para elementos clicáveis
+ * Garante cursor: pointer em áreas interativas que não são <button> ou <a>
+ * Não altera layout, apenas comportamento visual do cursor
+ */
+
+/* Elementos com atributo onclick (divs, spans, etc.) */
+[onclick] {
+    cursor: pointer;
+}
+
+/* Roles semânticos de interação */
+[role="button"],
+[role="tab"] {
+    cursor: pointer;
+}
+
+/* Botões nativos - garantir pointer (alguns browsers usam default) */
+/* :disabled mantém cursor: not-allowed quando definido em outros estilos */
+button:not(:disabled),
+input[type="submit"]:not(:disabled),
+input[type="button"]:not(:disabled),
+input[type="reset"]:not(:disabled) {
+    cursor: pointer;
+}
+
+/* Classes de botão e ações */
+.btn,
+.btn-primary,
+.btn-secondary,
+.btn-icon,
+.btn-sm,
+.btn-close,
+.btn-excluir-destino,
+.btn-incluir-destino,
+.btn-editar-icon,
+.btn-auditoria,
+.btn-duplicar,
+.btn-editar,
+.btn-status,
+.btn-anexos,
+.btn-comentar,
+.btn-desfazer,
+.btn-lembrete,
+.btn-pendencia,
+.btn-classificar,
+.btn-classificar-page,
+.btn-inserir-externo,
+.btn-limpar-filtros,
+.btn-buscar-solicitacao,
+.btn-buscar-modal,
+.btn-req-vincular,
+.btn-add-proc,
+.btn-vincular,
+.cancel-btn,
+.confirm-btn,
+.close,
+.menu-toggle {
+    cursor: pointer;
+}
+
+/* Dropdowns clicáveis (div com onclick) */
+.selectBox {
+    cursor: pointer;
+}
+
+/* Cards e headers clicáveis */
+.fluxo-card-header,
+.fluxo-card .fluxo-btn-editar,
+.fluxo-destino-tag .btn-excluir-destino,
+.menu-etapa-card .btn-icon,
+.menu-etapa-card .menu-etapa-actions button,
+.classificar-card {
+    cursor: pointer;
+}
+
+/* Labels que funcionam como botão (checkbox/radio) */
+label.checkbox-item,
+label.radio-item,
+.checkbox-group label {
+    cursor: pointer;
+}
+
+/* Login */
+.login-checkbox {
+    cursor: pointer;
+}

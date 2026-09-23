@@ -1,0 +1,534 @@
+/* =============================================================================
+   SGA — Modo Exames (catálogo + fila)
+   -----------------------------------------------------------------------------
+   Do handoff_exames/static/css/sga-exames.css. Carregue depois de sga.css.
+
+   Única mudança em relação ao original: cada oklch() ganhou um hex antes.
+   Chrome abaixo do 111 não entende oklch e, sem o fallback, a declaração é
+   descartada — o que num fundo de alerta significa transparente, e num texto
+   significa preto.
+============================================================================= */
+
+.page-header__id { min-width: 0; }
+.page-lead {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--ink-3);
+    max-width: 620px;
+}
+
+.check {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    cursor: pointer;
+}
+.check input { width: 15px; height: 15px; accent-color: var(--primary); cursor: pointer; }
+
+.right { text-align: right; }
+
+.link-muted {
+    border: 0;
+    background: none;
+    padding: 5px 0;
+    font-family: inherit;
+    font-size: 12px;
+    color: #b3bac2;
+    cursor: pointer;
+}
+.link-muted:hover { color: #2f6fd0; color: oklch(0.52 0.13 250); }
+
+/* ---------- aviso de catálogo vazio ---------- */
+.alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 13px;
+    margin-bottom: 14px;
+    border-radius: 9px;
+}
+.alert--warn {
+    background: #fdf6e3;
+    background: oklch(0.97 0.03 85);
+    border: 1px solid #f0dfae;
+    border: 1px solid oklch(0.9 0.05 85);
+}
+.alert__mark { font-size: 13px; font-weight: 700; line-height: 1.4; color: var(--warn-ink); }
+.alert__text {
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #6b4f12;
+    color: oklch(0.38 0.09 70);
+}
+.alert .btn { margin-left: auto; flex: 0 0 auto; }
+
+/* =============================================================================
+   CATÁLOGO
+============================================================================= */
+.catalogo {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 14px;
+    align-items: start;
+}
+.dense--catalogo .dense__head,
+.dense--catalogo .dense__row {
+    grid-template-columns: 74px 96px 74px minmax(140px, 1fr) minmax(200px, 1.5fr) minmax(180px, 1.2fr) 84px;
+}
+.exame-row { cursor: pointer; }
+.exame-row.is-open { background: #f7f9fe; background: oklch(0.98 0.012 250); }
+
+.conv-panel {
+    position: sticky;
+    top: 210px;
+    width: 336px;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+.conv-panel[hidden] { display: none; }
+
+.conv-panel__head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 13px 14px 12px;
+    border-bottom: 1px solid var(--divider);
+}
+.conv-panel__name { margin-top: 4px; font-size: 13.5px; font-weight: 600; line-height: 1.3; }
+.conv-panel__meta { margin-top: 3px; font-size: 11px; color: var(--label); }
+
+.conv-panel__bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px 8px;
+    border-bottom: 1px solid var(--divider);
+}
+.conv-panel__count { margin-left: auto; font-size: 11.5px; color: var(--label); }
+
+.conv-panel__list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 330px;
+    overflow-y: auto;
+    padding: 8px 14px 12px;
+}
+.conv-panel__vazio { padding: 18px 4px; text-align: center; font-size: 12px; color: var(--ink-3); }
+
+.conv-panel__foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 14px;
+    border-top: 1px solid var(--divider);
+    background: #fbfbfc;
+}
+.conv-panel__foot .btn { margin-left: auto; }
+.conv-panel__nota { font-size: 11.5px; color: var(--label); }
+
+.conv-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 9px;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+}
+.conv-item.is-on {
+    border-color: var(--primary-light);
+    background: #f7f9fe;
+    background: oklch(0.98 0.012 250);
+}
+.conv-item input { width: 15px; height: 15px; accent-color: var(--primary); cursor: pointer; }
+.conv-item__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    font-weight: 500;
+}
+.conv-item__n { margin-left: auto; flex: 0 0 auto; font-size: 11px; color: var(--placeholder); }
+
+/* Some enquanto o POST não volta: sem sinal, dois cliques rápidos parecem
+   ter sido ignorados. */
+.conv-panel.is-salvando { opacity: .6; pointer-events: none; }
+
+/* =============================================================================
+   FILA
+============================================================================= */
+.dense--exames .dense__head,
+.dense--exames .dense__row {
+    grid-template-columns: minmax(150px, 1.4fr) minmax(170px, 1.6fr) 104px
+                           minmax(120px, 1.1fr) minmax(110px, 1fr) 92px 92px 152px;
+}
+.card__actions--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* O sga.css chama esta peça de .chip; os templates do handoff de exames usam
+   .tag. Sem a base, "Imagem" saía como texto azul solto, sem a pílula.
+   Fica neste arquivo, que só as telas de exames carregam. */
+.tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--ink-3);
+}
+
+.tag--imagem      { background: #e9f0fd; background: oklch(0.95 0.04 250); color: var(--info-ink); }
+.tag--laboratorio { background: #e4f6ec; background: oklch(0.95 0.05 155); color: #1e7a4c; color: oklch(0.42 0.11 155); }
+
+@media (max-width: 1100px) {
+    .catalogo { grid-template-columns: minmax(0, 1fr); }
+    .conv-panel { position: static; width: auto; }
+}
+
+/* ---------- histórico de exames ---------- */
+.dense--hist-exames .dense__head,
+.dense--hist-exames .dense__row {
+    grid-template-columns: minmax(150px, 1.3fr) minmax(180px, 1.7fr) 128px
+                           minmax(120px, 1.1fr) minmax(110px, 1fr) 130px 128px;
+}
+
+/* O percurso fica recolhido: em trinta linhas, trinta listas abertas seriam
+   uma parede de texto. */
+.hist-percurso summary {
+    font-size: 11.5px;
+    color: var(--primary-ink);
+    cursor: pointer;
+    list-style: none;
+}
+.hist-percurso summary::-webkit-details-marker { display: none; }
+.hist-percurso summary::before { content: "▸ "; }
+.hist-percurso[open] summary::before { content: "▾ "; }
+.hist-percurso__lista {
+    margin: 6px 0 0;
+    padding: 0 0 0 12px;
+    list-style: none;
+    display: grid;
+    gap: 5px;
+}
+.hist-percurso__lista li { display: grid; gap: 1px; }
+.hist-percurso__quando { font-size: 10.5px; color: var(--label); }
+.hist-percurso__passo  { font-size: 11.5px; color: var(--ink-2); }
+.hist-percurso__autor  { font-size: 10.5px; color: var(--ink-3); }
+.hist-percurso__vazio  { color: var(--placeholder); }
+
+.hist-paginacao {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+}
+.hist-paginacao__label { font-size: 12px; color: var(--ink-3); }
+.filters__sep { font-size: 12px; color: var(--ink-3); }
+
+/* ---------- catálogo por convênio ---------- */
+.conv-massa {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    margin-bottom: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+.conv-massa__txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.conv-massa__txt strong { font-size: 13px; }
+.conv-massa__txt span { font-size: 11.5px; color: var(--ink-3); }
+
+.dense--conv .dense__head,
+.dense--conv .dense__row {
+    grid-template-columns: 64px 96px 74px minmax(140px, 1fr) minmax(220px, 1.7fr) minmax(120px, 1fr) 84px;
+}
+.conv-lista--vazio { color: var(--placeholder); }
+
+/* ---------- todas as solicitações ---------- */
+.dense--demanda .dense__head,
+.dense--demanda .dense__row {
+    grid-template-columns: 96px 74px minmax(120px, 1fr) minmax(200px, 1.8fr) 76px 82px 70px 84px 100px;
+}
+/* Trazido/fora ganham cor só quando dizem algo: um zero em "fora" é a situação
+   boa, e pintá-lo de vermelho faria a tela inteira gritar sem motivo. */
+.dem-ok   { color: #1a7f4b; color: oklch(0.55 0.13 155); font-weight: 600; }
+.dem-fora { color: #b42318; color: oklch(0.53 0.18 27);  font-weight: 600; }
+.dem-zero { color: var(--placeholder); }
+.dem-linha--ok .dem-qtd { font-weight: 500; }
+
+.filters__check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--ink-2);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+.filters__check input { margin: 0; accent-color: var(--primary); cursor: pointer; }
+
+.dem-linha { cursor: pointer; }
+.dem-linha:hover { background: var(--row-hover); }
+.dem-linha:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.dem-linha.is-aberta { background: #f7f9fe; background: oklch(0.98 0.012 250); }
+.dem-qtd { font-weight: 600; }
+
+.dem-convenios {
+    padding: 10px 14px 14px 42px;
+    background: #fbfbfc;
+    border-bottom: 1px solid var(--divider);
+}
+.dem-convenios[hidden] { display: none; }
+.dem-convenios__titulo {
+    margin-bottom: 8px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+.dem-convenios__vazio { font-size: 12px; color: var(--ink-3); }
+
+.dem-conv {
+    display: grid;
+    grid-template-columns: minmax(140px, 260px) minmax(60px, 1fr) 48px 92px;
+    align-items: center;
+    gap: 10px;
+    padding: 3px 0;
+}
+.dem-conv__nome {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+}
+.dem-conv__barra {
+    height: 7px;
+    border-radius: 999px;
+    background: #eef0f3;
+    overflow: hidden;
+}
+.dem-conv__barra > span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: #5b87d6;
+    background: oklch(0.66 0.12 250);
+}
+.dem-conv__qtd { text-align: right; font-size: 12px; font-weight: 600; }
+.dem-conv__tag {
+    justify-self: start;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    font-weight: 600;
+    border-radius: 999px;
+    background: #fdf5e6;
+    color: #7a5a00;
+}
+.dem-conv__tag--ok { background: #e7f5ee; color: #1e7a4c; }
+
+.field--min { width: 120px; }
+.dem-nota { margin-top: 14px; font-size: 11.5px; color: var(--label); }
+.dem-nota code { font-family: var(--mono); font-size: 11px; }
+
+.sync-line { font-size: 11.5px; color: #8a929c; margin: 3px 0 0; }
+
+/* Vínculo de agenda de exames no painel do catálogo */
+.conv-panel__agenda { padding: 11px 14px; border-bottom: 1px solid var(--divider); }
+.conv-panel__agenda .section-label { display:block; margin-bottom:5px; }
+.conv-panel__agenda select { width: 100%; }
+.conv-panel__agenda .conv-panel__nota { margin-top: 5px; }
+
+/* ---------- todas as solicitações: lista por pedido ---------- */
+.dense--demanda-itens .dense__head,
+.dense--demanda-itens .dense__row {
+    grid-template-columns: minmax(150px, 1.4fr) minmax(190px, 1.8fr) 116px
+                           minmax(120px, 1.1fr) minmax(110px, 1fr) 90px 128px 92px 96px;
+}
+
+/* Uma etiqueta por pedido, logo abaixo do nome: é o estado do pedido inteiro,
+   não de um exame, por isso fica fora da lista de exames. */
+.card__sit { margin: -2px 0 8px; }
+.card__actions--1 { grid-template-columns: minmax(0, 1fr); }
+.exmais { font-size: 10.5px; color: var(--label); white-space: nowrap; }
+
+.sit {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 20px;
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.sit--ok    { background: #e7f5ee; background: oklch(0.95 0.04 155); color: #1a7f4b; color: oklch(0.45 0.12 155); }
+.sit--fora  { background: #fdeceb; background: oklch(0.95 0.035 27); color: #b42318; color: oklch(0.48 0.16 27); }
+/* Pedido com itens em situações diferentes: âmbar, porque não é erro nem "ok" —
+   é o caso que pede leitura no detalhe. */
+.sit--misto { background: #fdf3e2; background: oklch(0.96 0.045 85);  color: #94620a; color: oklch(0.52 0.12 75); }
+
+/* ---------- modal "Ver detalhes" ---------- */
+.dtl {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(16, 20, 26, .5);
+}
+.dtl[hidden] { display: none; }
+.dtl-caixa {
+    width: min(760px, 100%);
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border-radius: 12px;
+    box-shadow: 0 18px 48px rgba(16, 20, 26, .28);
+    overflow: hidden;
+}
+.dtl-topo {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--divider);
+}
+.dtl-titulo { margin: 0; font-size: 15px; font-weight: 600; }
+.dtl-sub { margin: 2px 0 0; font-size: 11.5px; color: var(--ink-3); }
+.dtl-fechar {
+    margin-left: auto;
+    border: 0;
+    background: none;
+    font-size: 22px;
+    line-height: 1;
+    color: var(--ink-3);
+    cursor: pointer;
+}
+.dtl-fechar:hover { color: var(--ink-1); }
+.dtl-corpo { padding: 14px 18px 18px; overflow-y: auto; }
+.dtl-sit { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.dtl-sit__nota { font-size: 11.5px; color: var(--ink-3); }
+.dtl-campos {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 14px;
+    margin: 0 0 16px;
+    font-size: 12.5px;
+}
+.dtl-campos dt { color: var(--label); }
+.dtl-campos dd { margin: 0; font-weight: 500; }
+.dtl-rotulo {
+    margin: 0 0 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+.dtl-tabela { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.dtl-tabela th {
+    text-align: left;
+    padding: 6px 8px;
+    font-size: 10px;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--label);
+    background: var(--row-hover);
+}
+.dtl-tabela td { padding: 7px 8px; border-top: 1px solid var(--divider); vertical-align: top; }
+.dtl-extras { margin-top: 2px; font-size: 10.5px; color: var(--ink-3); }
+body.modal-aberto { overflow: hidden; }
+
+/* Lista de exames dentro do card, um por linha com a própria situação. */
+.dem-itens { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.dem-item {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+}
+.dem-item__nome { min-width: 0; }
+.dem-item__cod { margin-left: 6px; font-size: 11px; color: var(--label); }
+.dem-item__grupo {
+    margin-left: 6px;
+    font-size: 10.5px;
+    color: var(--ink-3);
+    text-transform: lowercase;
+}
+
+/* Etiqueta de situação: verde quando o SGC já trouxe o pedido (e diz a etapa),
+   âmbar quando ficou de fora — é aviso de configuração faltando, não erro. */
+.sit {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.sit--ok   { background: #e7f5ee; background: oklch(0.95 0.04 155); color: #1e7a4c; }
+.sit--fora { background: #fdf1e3; background: oklch(0.96 0.045 75); color: #92500a; }
+
+/* Etiquetas do topo do card (tipo, situação e o relógio da etapa). Empilham à
+   direita do nome e quebram linha quando não cabem, para o card não alargar. */
+.card__tags {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    max-width: 55%;
+}
+
+/* Botão "ver N exames" na coluna Atendimento da tabela densa. Fica abaixo do
+   número, em corpo menor: é uma saída para o detalhe, não um dado da linha. */
+.link-btn--cell {
+    display: block;
+    margin-top: 3px;
+    padding: 0;
+    font-family: var(--sans, inherit);
+    font-size: 11px;
+    text-align: left;
+}
+
+/* Barra de filtros em uma linha só (Todas as solicitações).
+   São oito controles: com o wrap padrão, "Limpar filtros" e "Filtrar" caíam
+   para uma segunda linha e a barra ficava com o dobro da altura. Aqui nada
+   quebra — os campos encolhem, e os botões, que têm largura fixa, ficam
+   colados no fim. Abaixo de 1280px volta a quebrar, senão os selects ficariam
+   estreitos demais para ler o nome do médico. */
+.filters--uma-linha { flex-wrap: nowrap; }
+.filters--uma-linha .field { min-width: 0; }
+.filters--uma-linha .field--grow { flex: 1 1 180px; min-width: 150px; }
+.filters--uma-linha select.field { flex: 0 1 auto; max-width: 190px; text-overflow: ellipsis; }
+.filters--uma-linha input[type="date"].field { flex: 0 0 auto; padding-left: 8px; padding-right: 8px; }
+.filters--uma-linha .filters__sep { flex: 0 0 auto; }
+.filters--uma-linha .link-btn,
+.filters--uma-linha .btn { flex: 0 0 auto; white-space: nowrap; }
+
+@media (max-width: 1280px) {
+    .filters--uma-linha { flex-wrap: wrap; }
+    .filters--uma-linha select.field { max-width: none; }
+}
+
+/* "ver N exames" dentro da sub-linha da tabela densa da fila. */
+.link-btn--inline { padding: 0 0 0 2px; font-family: var(--sans, inherit); font-size: 11px; }

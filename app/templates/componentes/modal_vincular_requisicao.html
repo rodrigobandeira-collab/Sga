@@ -1,0 +1,99 @@
+<style>
+#modalVincularRequisicao.modal { position: fixed !important; inset: 0 !important; z-index: 99999 !important; background: rgba(15,23,42,0.5) !important; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: none; }
+#modalVincularRequisicao.modal.show { display: flex !important; align-items: center; justify-content: center; animation: modalFadeIn 0.3s ease; }
+@keyframes modalFadeIn { from { opacity: 0; } to { opacity: 1; } }
+#modalVincularRequisicao .modal-dialog { max-width: 520px; width: 100%; margin: 1.5rem; animation: modalSlideIn 0.35s cubic-bezier(0.34,1.56,0.64,1); }
+@keyframes modalSlideIn { from { opacity: 0; transform: translateY(-24px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+#modalVincularRequisicao .modal-content { border-radius: 20px; border: 1px solid rgba(255,255,255,0.2); background: #fff; box-shadow: 0 32px 80px rgba(0,0,0,0.2), 0 12px 24px rgba(0,0,0,0.12); overflow: hidden; }
+#modalVincularRequisicao .modal-header { background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 45%, #1e3a8a 100%); color: white; padding: 20px 24px; border: none; position: relative; display: flex; align-items: center; justify-content: space-between; }
+#modalVincularRequisicao .modal-title { font-size: 1.25rem; font-weight: 600; letter-spacing: 0.02em; display: flex; align-items: center; gap: 10px; }
+#modalVincularRequisicao .modal-title::before { content: "📋"; font-size: 1.35em; opacity: 0.95; }
+#modalVincularRequisicao .btn-close-custom { width: 40px; height: 40px; border-radius: 12px; border: 2px solid rgba(255,255,255,0.4); background: rgba(255,255,255,0.15); color: white; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s ease; font-size: 1.2rem; font-weight: 700; padding: 0; line-height: 1; }
+#modalVincularRequisicao .btn-close-custom i { font-size: 1.1rem; }
+#modalVincularRequisicao .btn-close-custom:hover { background: rgba(255,255,255,0.3); border-color: rgba(255,255,255,0.7); transform: scale(1.08); }
+#modalVincularRequisicao .btn-close-custom:active { transform: scale(0.95); background: rgba(255,255,255,0.2); }
+#modalVincularRequisicao .modal-body { padding: 24px; display: flex; flex-direction: column; gap: 18px; }
+#modalVincularRequisicao .req-vinculada-atual { padding: 0; margin: 0; background: transparent; border: none; }
+#modalVincularRequisicao .req-vinculada-atual .req-vinculada-titulo { font-size: 0.75rem; color: #6c757d; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+#modalVincularRequisicao .req-vinculada-atual .req-vinculada-cod { font-weight: 600; font-size: 0.95rem; color: #212529; margin-bottom: 2px; }
+#modalVincularRequisicao .req-vinculada-atual .req-vinculada-status { font-weight: 500; color: #198754; font-size: 0.9rem; margin-bottom: 2px; }
+#modalVincularRequisicao .req-vinculada-atual.aberto .req-vinculada-status { color: #b38600; }
+#modalVincularRequisicao .req-vinculada-atual .req-vinculada-datas { font-size: 0.85rem; color: #6c757d; line-height: 1.4; }
+#modalVincularRequisicao .req-vinculada-atual .req-vinculada-produtos { font-size: 0.85rem; color: #495057; margin-top: 12px; padding-top: 10px; border-top: 1px solid #e9ecef; }
+#modalVincularRequisicao .req-vinculada-atual .req-vinculada-produtos .req-produtos-titulo { font-weight: 600; color: #212529; margin-bottom: 6px; font-size: 0.8rem; }
+#modalVincularRequisicao .req-vinculada-atual .req-vinculada-produtos .req-produto-item { padding: 3px 0; padding-left: 12px; position: relative; line-height: 1.4; }
+#modalVincularRequisicao .req-vinculada-atual .req-vinculada-produtos .req-produto-item::before { content: "•"; position: absolute; left: 0; color: #0d6efd; font-weight: bold; }
+#modalVincularRequisicao .req-vinculada-atual .req-vinculada-obs { font-size: 0.8rem; color: #6c757d; font-style: italic; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #dee2e6; }
+#modalVincularRequisicao .req-separador { border-top: 1px solid #e9ecef; margin: 4px 0; padding-top: 14px; }
+#modalVincularRequisicao .req-busca-label { font-size: 0.9rem; color: #495057; margin-bottom: 8px; display: block; font-weight: 500; }
+#modalVincularRequisicao .req-busca-row { display: flex; gap: 10px; align-items: stretch; }
+#modalVincularRequisicao .req-busca-row input { flex: 1; min-width: 180px; padding: 12px 16px; border-radius: 10px; border: 1.5px solid #e2e8f0; font-size: 15px; transition: border-color 0.2s, box-shadow 0.2s; }
+#modalVincularRequisicao .req-busca-row input:focus { border-color: #2563eb; outline: none; box-shadow: 0 0 0 3px rgba(37,99,235,0.15); }
+#modalVincularRequisicao .req-busca-row .btn-buscar-req { padding: 12px 22px; border-radius: 10px; font-weight: 600; white-space: nowrap; font-size: 14px; }
+#modalVincularRequisicao .req-result { margin-top: 0; padding: 12px; background: #f8f9fa; border-radius: 8px; font-size: 0.9rem; border: 1px solid #e9ecef; }
+#modalVincularRequisicao .req-result.atendida { border-left: 4px solid #198754; background: #f0f9f4; }
+#modalVincularRequisicao .req-result.aberto { border-left: 4px solid #ffc107; background: #fffbeb; }
+#modalVincularRequisicao #reqResultStatus { font-weight: 600; margin-bottom: 4px; }
+#modalVincularRequisicao #reqResultTempo { font-size: 0.85rem; color: #6c757d; margin-bottom: 8px; }
+#modalVincularRequisicao .req-produtos { font-size: 0.85rem; color: #495057; line-height: 1.5; max-height: 100px; overflow-y: auto; }
+#modalVincularRequisicao .req-produtos div { padding: 2px 0; }
+#modalVincularRequisicao .req-obs { margin-top: 8px; font-size: 0.8rem; color: #6c757d; font-style: italic; }
+#modalVincularRequisicao #reqError { font-size: 0.9rem; margin-top: 8px; }
+#modalVincularRequisicao .req-busca-section { margin-bottom: 0; }
+#modalVincularRequisicao .modal-footer { padding: 20px 24px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; }
+#modalVincularRequisicao .modal-footer .btn { padding: 12px 28px; font-weight: 600; border-radius: 12px; font-size: 14px; transition: all 0.25s ease; }
+#modalVincularRequisicao .modal-footer .btn-secondary { background: #fff; color: #475569; border: 2px solid #e2e8f0; }
+#modalVincularRequisicao .modal-footer .btn-secondary:hover { background: #f1f5f9; border-color: #cbd5e1; color: #334155; }
+#modalVincularRequisicao .modal-footer .btn-success { min-width: 120px; background: linear-gradient(135deg, #10b981 0%, #059669 100%); border: none; color: #fff; box-shadow: 0 4px 14px rgba(16,185,129,0.4); }
+#modalVincularRequisicao .modal-footer .btn-success:hover:not(:disabled) { background: linear-gradient(135deg, #34d399 0%, #10b981 100%); box-shadow: 0 6px 20px rgba(16,185,129,0.5); transform: translateY(-2px); }
+#modalVincularRequisicao .modal-footer .btn-success:disabled { opacity: 0.5; cursor: not-allowed; background: #94a3b8 !important; box-shadow: none; }
+#modalVincularRequisicao .modal-footer .btn-group-right { display: flex; gap: 10px; margin-left: auto; }
+#modalVincularRequisicao .modal-footer .btn-outline-danger { border: 1.5px solid #f87171; color: #dc2626; background: #fff; }
+#modalVincularRequisicao .modal-footer .btn-outline-danger:hover { background: #fef2f2; border-color: #dc2626; color: #b91c1c; }
+#modalVincularRequisicao .req-busca-row .btn-buscar-req { background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); border: none; color: #fff; font-weight: 600; box-shadow: 0 4px 12px rgba(37,99,235,0.3); transition: all 0.2s ease; }
+#modalVincularRequisicao .req-busca-row .btn-buscar-req:hover { background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); box-shadow: 0 6px 16px rgba(37,99,235,0.4); transform: translateY(-1px); }
+</style>
+
+<div class="modal fade" id="modalVincularRequisicao" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Vincular Requisição</h5>
+        <button type="button" class="btn-close-custom" data-bs-dismiss="modal" aria-label="Fechar" title="Fechar"><i class="fa-solid fa-times" aria-hidden="true"></i></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="modalRequisicaoSolicitacaoID">
+        <div class="req-busca-section">
+          <label class="req-busca-label" id="reqBuscaLabel">Código da requisição</label>
+          <div class="req-busca-row">
+            <input type="text" class="form-control" id="modalRequisicaoReqNum" placeholder="Cód. Requisição (ex: 60156)" autocomplete="off" inputmode="numeric">
+            <button type="button" class="btn btn-primary btn-buscar-req" id="btnBuscarRequisicao">Buscar</button>
+          </div>
+        </div>
+        <div id="reqVinculadaAtual" class="req-vinculada-atual" style="display:none;">
+          <div class="req-vinculada-titulo">Requisição vinculada</div>
+          <div class="req-vinculada-cod" id="reqVinculadaCod"></div>
+          <div class="req-vinculada-status" id="reqVinculadaStatus"></div>
+          <div class="req-vinculada-datas" id="reqVinculadaDatas"></div>
+          <div class="req-vinculada-produtos" id="reqVinculadaProdutos"></div>
+          <div class="req-vinculada-obs" id="reqVinculadaObs"></div>
+        </div>
+        <div id="reqSeparador" class="req-separador" style="display:none;"></div>
+        <div id="reqResultContainer" class="req-result" style="display:none;">
+          <div id="reqResultStatus"></div>
+          <div id="reqResultTempo"></div>
+          <div id="reqResultProdutos" class="req-produtos"></div>
+          <div id="reqResultObs" class="req-obs"></div>
+        </div>
+        <div id="reqError" class="text-danger" style="display:none;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-danger" id="btnDesvincularRequisicao" style="display:none;">Desvincular</button>
+        <div class="btn-group-right">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+          <button type="button" class="btn btn-success" id="btnConfirmarVincularRequisicao" disabled>Vincular</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

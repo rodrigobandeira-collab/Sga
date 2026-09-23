@@ -1,0 +1,135 @@
+{% extends "base_sga.html" %}
+{% set active = 'central' %}
+{% block title %}Escalas · Central de Agendamento · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Escalas</h1>
+    </div>
+    <div class="page-actions">
+      <div class="viewtoggle">
+        <span class="viewtoggle__btn is-active">Escalas</span>
+        <a class="viewtoggle__btn" href="/central/mapa">Mapa de agendamento</a>
+        <a class="viewtoggle__btn" href="/central/mapa?visao=medico">Mapa por médico</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-counters">
+    <span><strong>{{ grupos|length }}</strong> recursos</span>
+    <span class="sep"></span>
+    <span><strong>{{ total_escalas }}</strong> escalas ativas</span>
+  </div>
+
+  <form class="filters filters--uma-linha" method="get" action="/central/escalas">
+    <select class="field field--grow" name="recurso">
+      <option value="">Todos os recursos</option>
+      {% for r in recursos %}
+        <option value="{{ r.COD }}" {% if filtros.recurso == r.COD|string %}selected{% endif %}>
+          {{ r.NOME }}</option>
+      {% endfor %}
+    </select>
+    <select class="field field--grow" name="prestador">
+      <option value="">Todos os médicos</option>
+      {% if not prestadores %}<option value="" disabled>Nenhum médico nas escalas deste recurso</option>{% endif %}
+      {% for m in prestadores|default([], true) %}
+        <option value="{{ m.COD }}" {% if filtros.prestador == m.COD|string %}selected{% endif %}>
+          {{ m.NOME }}</option>
+      {% endfor %}
+    </select>
+    <a class="link-btn" href="/central/escalas">Limpar filtros</a>
+    <button type="submit" class="btn btn--primary">Filtrar</button>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not grupos %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhuma escala ativa</div>
+  <p class="empty__text">Escolha outro recurso ou limpe o filtro.</p>
+</div>
+{% endif %}
+
+{% for g in grupos %}
+<section class="rec">
+  <header class="rec__topo">
+    <div>
+      <h2 class="rec__nome">{{ g.nome }}</h2>
+      <p class="rec__sub">
+        {{ g.tipo }} · código {{ g.cod }}{% if g.setor %} · {{ g.setor }}{% endif %}
+      </p>
+    </div>
+    <div class="rec__tags">
+      <span class="tag">{{ g.escalas|length }} escalas</span>
+      <span class="tag">{{ g.vagas }} vagas/semana</span>
+      {% if g.incompletas %}
+        <span class="tag tag--alerta">{{ g.incompletas }} sem grade de horários</span>
+      {% endif %}
+      {% if g.sem_agenda %}
+        <span class="tag tag--aviso">{{ g.sem_agenda }} sem agenda gerada</span>
+      {% endif %}
+      <a class="btn btn--sm" href="/central/mapa?recurso={{ g.cod }}">Ver mapa</a>
+    </div>
+  </header>
+
+  {# Quadro da semana: uma coluna por dia, as faixas empilhadas dentro. O buraco
+     entre a faixa da manhã e a da tarde É o intervalo de almoço — no MV ele não
+     é um campo, é a ausência de escala. #}
+  <div class="semana">
+    {% for dia, curto, faixas in g.dias %}
+    <div class="semana__dia">
+      <div class="semana__rotulo">{{ curto }}</div>
+      {% for f in faixas %}
+      <button type="button" class="faixa js-itens" data-escala="{{ f.COD }}"
+              data-titulo="{{ g.nome }} · {{ f.DIA_NOME }} {{ f.HR_INI }}–{{ f.HR_FIM }}">
+        <span class="faixa__hora">{{ f.HR_INI }}–{{ f.HR_FIM }}</span>
+        <span class="faixa__vagas">{{ f.QT_HORARIO }} vagas{% if f.MINUTOS %} · {{ f.MINUTOS }} min{% endif %}</span>
+        <span class="faixa__meta">
+          {{ f.MARCACAO }}{% if f.PRESTADOR_NOME %} · {{ f.PRESTADOR_NOME }}{% endif %}
+        </span>
+        <span class="faixa__meta">
+          {{ f.QT_ITENS }} exames ·
+          {% if f.QT_AGENDAS %}{{ f.QT_AGENDAS }} dias gerados{% else %}sem agenda{% endif %}
+        </span>
+        {% if not f.QT_GRADE %}<span class="faixa__erro">sem grade de horários</span>{% endif %}
+      </button>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+
+{# Exames aceitos pela faixa clicada, com o tempo de máquina de cada um. #}
+<div id="dtlModal" class="dtl" hidden>
+  <div class="dtl-caixa" role="dialog" aria-modal="true" aria-labelledby="dtl-titulo">
+    <header class="dtl-topo">
+      <div>
+        <h3 class="dtl-titulo" id="dtl-titulo">—</h3>
+        <p class="dtl-sub" id="dtl-sub"></p>
+      </div>
+      <button type="button" class="dtl-fechar" id="dtl-fechar" title="Fechar" aria-label="Fechar">&times;</button>
+    </header>
+    <div class="dtl-corpo">
+      <table class="dtl-tabela">
+        <thead><tr><th>Código</th><th>Exame</th><th>Tempo</th></tr></thead>
+        <tbody id="dtl-itens"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/central-escalas.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/central-filtros.js') }}" defer></script>
+{% endblock %}

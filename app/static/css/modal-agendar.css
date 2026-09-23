@@ -1,0 +1,62 @@
+/* Modal "Agendar orientação" — aberto a partir dos cards/tabela de Solicitações. */
+.mag-modal { position: fixed; inset: 0; z-index: 1000; display: none; }
+.mag-modal.is-open { display: block; }
+.mag-backdrop { position: absolute; inset: 0; background: rgba(20, 28, 38, .45); }
+
+.mag-card {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto;
+  background: #fff; border-radius: 12px; box-shadow: 0 18px 50px rgba(20, 28, 38, .28);
+  display: flex; flex-direction: column;
+  animation: mag-in .14s ease-out;
+}
+@keyframes mag-in { from { opacity: 0; transform: translate(-50%, -46%); } }
+
+.mag-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px; border-bottom: 1px solid #e7eaee;
+}
+.mag-head h2 { margin: 0; font-size: 17px; font-weight: 600; color: #1f2733; }
+.mag-close {
+  border: 0; background: transparent; font-size: 26px; line-height: 1; cursor: pointer;
+  color: #7a828d; padding: 0 4px;
+}
+.mag-close:hover { color: #1f2733; }
+
+.mag-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; }
+
+.mag-paciente {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  background: #f6f8fa; border: 1px solid #e7eaee; border-radius: 8px;
+  padding: 10px 12px; margin-bottom: 8px;
+}
+.mag-paciente__label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #8a929c; }
+.mag-paciente strong { font-size: 14px; color: #1f2733; }
+.mag-paciente__cod { font-size: 12px; color: #8a929c; }
+.mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+
+.mag-label { font-size: 12px; font-weight: 600; color: #4a525d; margin-top: 8px; }
+.mag-input {
+  width: 100%; padding: 9px 11px; font-size: 14px; box-sizing: border-box;
+  border: 1px solid #ccd2d9; border-radius: 7px; background: #fff; color: #1f2733;
+}
+.mag-input:focus { outline: none; border-color: #3498db; box-shadow: 0 0 0 3px rgba(52, 152, 219, .18); }
+.mag-input:disabled { background: #f1f3f5; color: #97a0aa; }
+
+.mag-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.mag-erro {
+  margin: 4px 0 2px; padding: 9px 11px; font-size: 13px;
+  color: #b23b2e; background: #fdecea; border: 1px solid #f2b8b1; border-radius: 7px;
+}
+
+.mag-foot {
+  display: flex; justify-content: flex-end; gap: 10px;
+  padding: 14px 20px; border-top: 1px solid #e7eaee;
+}
+.mag-foot .btn { min-width: 96px; }
+#mag-confirmar[disabled] { opacity: .6; cursor: default; }
+
+@media (max-width: 460px) {
+  .mag-grid2 { grid-template-columns: 1fr; }
+}

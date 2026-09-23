@@ -1,0 +1,29 @@
+# Painel de agenda do call-center (Flask + gunicorn), porta 5010.
+# Instalar:
+#   sudo cp deploy/callcenter-agenda.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now callcenter-agenda.service
+[Unit]
+Description=Painel de agenda do call-center (MV)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=administrador
+Group=administrador
+WorkingDirectory=/home/administrador/www/bi-maxday/callcenter
+# O oracledb roda em modo thick: precisa do Instant Client no LD_LIBRARY_PATH.
+Environment="LD_LIBRARY_PATH=/home/administrador/www/Repasse Médico/instantclient-basic-linux.x64-23.26.1.0.0/instantclient_23_26"
+ExecStart=/home/administrador/www/bi-maxday/callcenter/.venv/bin/gunicorn \
+    --workers 3 --threads 4 --timeout 180 \
+    --bind 127.0.0.1:5010 \
+    --access-logfile - --error-logfile - \
+    app:app
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

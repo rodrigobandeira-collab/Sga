@@ -1,0 +1,94 @@
+{# Modal de comentários de uma etapa.
+   Devolvido por /comentarios/<id> e injetado pelo comentarios.js.
+
+   Os ganchos abaixo são contrato com aquele script — renomear qualquer um
+   quebra abrir, salvar, editar ou excluir:
+     #comentarioModalContent  #closeComentarioModal  #comentariosHistorico
+     #formComentario  #btnHistoricoCompleto
+     .comentario-item[data-comentario-id]  .comentario-texto  .comentario-actions
+     .btn-editar-comentario  .btn-excluir-comentario  .comentario-edit
+     .comentario-edit-textarea  .btn-salvar-comentario  .btn-cancelar-comentario
+     campos: status_historico_id, comentario_texto #}
+
+{% set comentarios_validos = comentarios | selectattr('ComentarioTexto') | list %}
+
+<div class="modal-content cmt" id="comentarioModalContent">
+
+    <header class="cmt-head">
+        <div>
+            <h3 class="cmt-titulo">
+                Comentários
+                <span class="cmt-badge">{{ comentarios_validos|length }}</span>
+            </h3>
+            {% if paciente_nome or solicitacao_id %}
+            <p class="cmt-sub">
+                {{ paciente_nome or 'Solicitação' }}{% if solicitacao_id %} · {{ solicitacao_id }}{% endif %}
+            </p>
+            {% endif %}
+        </div>
+        <button type="button" id="closeComentarioModal" class="cmt-fechar" aria-label="Fechar">&times;</button>
+    </header>
+
+    <div id="comentariosHistorico" class="cmt-lista">
+        {% if comentarios_validos %}
+        {% for c in comentarios_validos %}
+        <article class="comentario-item cmt-item" data-comentario-id="{{ c.ComentarioID }}">
+            <div class="cmt-item-head">
+                <span class="cmt-avatar" style="background: {{ c.CorAvatar }}">{{ c.Iniciais }}</span>
+                <b class="cmt-autor">{{ c.UsuarioNome or 'Usuário' }}</b>
+                <small class="cmt-quando">{{ c.QuandoFmt }}</small>
+            </div>
+
+            <p class="comentario-texto cmt-texto">{{ c.ComentarioTexto }}</p>
+
+            {% if usuario_id and c.UsuarioID == usuario_id %}
+            <div class="comentario-actions cmt-acoes">
+                <button type="button" class="btn-comentario btn-editar-comentario">Editar</button>
+                <button type="button" class="btn-comentario btn-excluir-comentario">Excluir</button>
+            </div>
+            <div class="comentario-edit">
+                <textarea class="comentario-edit-textarea field" rows="3"></textarea>
+                <div class="comentario-edit-actions">
+                    <button type="button" class="btn btn-primary btn-sm btn-salvar-comentario">Salvar</button>
+                    <button type="button" class="btn btn-secondary btn-sm btn-cancelar-comentario">Cancelar</button>
+                </div>
+            </div>
+            {% endif %}
+        </article>
+        {% endfor %}
+        {% else %}
+        <div class="cmt-vazio">
+            <div class="cmt-vazio-titulo">Nenhum comentário nesta etapa</div>
+            <div class="cmt-vazio-dica">Escreva abaixo para registrar o primeiro.</div>
+        </div>
+        {% endif %}
+    </div>
+
+    <form id="formComentario" class="cmt-form">
+        <input type="hidden" name="status_historico_id" value="{{ status_historico_id }}">
+        <textarea name="comentario_texto" id="cmtTexto" class="field cmt-textarea" rows="3"
+                  maxlength="{{ limite_caracteres|default(500) }}" required
+                  placeholder="Escreva um comentário. Ele fica visível para toda a equipe."></textarea>
+
+        <div class="cmt-form-foot">
+            <span class="cmt-contador" id="cmtContador" aria-live="polite">
+                0 / {{ limite_caracteres|default(500) }}
+            </span>
+            <div class="cmt-form-acoes">
+                {# "Ver histórico" percorre as etapas em autorizacaostatushistorico.
+                   Pedidos de exame não têm linhas lá, então o botão não teria o
+                   que mostrar — melhor sumir do que abrir uma lista vazia. #}
+                {% if tem_historico|default(true) %}
+                <button type="button" id="btnHistoricoCompleto" class="btn btn-secondary"
+                        data-solicitacao="{{ solicitacao_id }}">Ver histórico</button>
+                {% endif %}
+                {# Nasce desabilitado: sem texto não há o que enviar. #}
+                <button type="submit" class="btn btn-primary btn-salvar" id="cmtEnviar" disabled>Comentar</button>
+            </div>
+        </div>
+    </form>
+</div>
+
+{# Sem <script> aqui: este HTML é injetado com innerHTML, e o navegador não
+   executa script inserido desse jeito. O contador e a trava do botão vivem em
+   comentarios.js, chamados logo após a injeção. #}

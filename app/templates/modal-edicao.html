@@ -1,0 +1,45 @@
+<!-- Modal Edição de Paciente -->
+<div id="modal-edicao" class="modal-edicao">
+    <div class="modal-content-edicao">
+        <h3>Editar Dados do Paciente</h3>
+
+        <form id="form-edicao">
+            <input type="hidden" id="solicitacao_id">
+
+            <label for="nome_paciente">Paciente</label>
+            <input type="text" id="nome_paciente" readonly>
+
+            <label for="convenio_busca">Convênio</label>
+            <div class="campo-busca-convenio">
+                <input type="text" id="convenio_busca" placeholder="Buscar convênio por código ou nome"
+                    autocomplete="off" />
+                <button type="button" id="btn-limpar-convenio" title="Limpar campo">×</button>
+                <ul id="lista_convenios" class="lista-opcoes"></ul>
+            </div>
+
+
+            <!-- Campos ocultos -->
+            <input type="hidden" id="convenio_cod">
+            <input type="hidden" id="convenio_nome">
+
+            <label for="lateralidade">Lateralidade</label>
+            <select id="lateralidade">
+                <option value="">Selecione...</option>
+                <option value="OD">OD - Olho Direito</option>
+                <option value="OE">OE - Olho Esquerdo</option>
+            </select>
+
+            <label for="telefone">Telefone</label>
+            <input type="text" id="telefone">
+
+            <div class="botoes-edicao">
+                <button type="button" class="btn-cancelar-edicao" onclick="fecharModalEdicao()">Cancelar</button>
+                <button type="submit" class="btn-salvar-edicao">Salvar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Importar CSS e JS específicos -->
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-edicao.css') }}">
+<script src="{{ url_for('static', filename='js/modal-edicao.js') }}"></script>

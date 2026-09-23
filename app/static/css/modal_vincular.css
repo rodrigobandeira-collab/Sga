@@ -1,0 +1,157 @@
+/* ====================================================== */
+/* 🎯 Modal de Vínculos                                   */
+/* ====================================================== */
+#modalVinculo {
+    display: none;
+    position: fixed;
+    z-index: 2500;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: rgba(0, 0, 0, 0.55);
+    justify-content: center;
+    align-items: center;
+    animation: fadeIn 0.25s ease;
+}
+
+#modalVinculo .modal-content {
+    position: relative;
+    background: #fff;
+    border-radius: 12px;
+    padding: 24px 28px;
+    width: 420px;
+    max-width: 90%;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+    animation: slideIn 0.3s ease;
+}
+
+/* 🔹 Animações */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slideIn { from { transform: translateY(-10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+#modalVinculo h3 {
+    text-align: center;
+    color: #2c3e50;
+    font-weight: 700;
+    margin-bottom: 20px;
+}
+
+/* ====================================================== */
+/* 🔹 Botão Fechar                                        */
+/* ====================================================== */
+#fecharModalVinculo {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    background: transparent;
+    border: none;
+    font-size: 22px;
+    font-weight: bold;
+    color: #7f8c8d;
+    cursor: pointer;
+    transition: color 0.2s, transform 0.2s;
+}
+
+#fecharModalVinculo:hover {
+    color: #e74c3c;
+    transform: scale(1.2);
+}
+
+/* ====================================================== */
+/* 🔹 Seções de vínculo                                   */
+/* ====================================================== */
+.vinculo-item {
+    background: #f7f9fa;
+    border: 1px solid #dce3e6;
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: relative;
+    transition: box-shadow 0.2s;
+}
+
+.vinculo-item:hover {
+    box-shadow: 0 0 10px rgba(52, 152, 219, 0.15);
+}
+
+.vinculo-item strong {
+    color: #2c3e50;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.nome-vinculo {
+    font-size: 14px;
+    color: #34495e;
+    margin-left: 4px;
+}
+
+/* ====================================================== */
+/* 🔹 Área de ações (botões)                              */
+/* ====================================================== */
+.vinculo-item .acoes {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+/* ====================================================== */
+/* 🔗 Botão Vincular                                      */
+/* ====================================================== */
+.btn-vincular {
+    background: #3498db;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 14px;
+    cursor: pointer;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
+
+.btn-vincular:hover {
+    background: #2c80b4;
+    transform: scale(1.05);
+}
+
+/* ====================================================== */
+/* 🗑️ Botão Remover                                       */
+/* ====================================================== */
+.btn-remover {
+    background: #c0392b;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 14px;
+    cursor: pointer;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
+
+.btn-remover:hover {
+    background: #922b21;
+    transform: scale(1.05);
+}
+
+/* ====================================================== */
+/* 📱 Responsividade                                      */
+/* ====================================================== */
+@media (max-width: 480px) {
+    #modalVinculo .modal-content {
+        width: 90%;
+        padding: 18px;
+    }
+    .vinculo-item {
+        padding: 10px;
+    }
+    .btn-vincular, .btn-remover {
+        font-size: 13px;
+        padding: 5px 8px;
+    }
+}

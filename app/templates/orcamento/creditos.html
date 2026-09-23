@@ -1,0 +1,131 @@
+{% extends "base_sga.html" %}
+{% set active = 'creditos' %}
+{% block title %}Créditos · Tesouraria · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Créditos</h1>
+      <p class="page-sub">Ordens de pagamento geradas a partir de orçamentos aceitos</p>
+    </div>
+  </div>
+
+  <div class="page-counters">
+    <span class="sit-conta--P"><strong>{{ totais.get('Aguardando', {}).get('n', 0) }}</strong>
+      aguardando · {{ soma.get('Aguardando', 'R$ 0,00') }}</span>
+    <span class="sep"></span>
+    <span class="sit-conta--R"><strong>{{ totais.get('Pago', {}).get('n', 0) }}</strong>
+      pagos · {{ soma.get('Pago', 'R$ 0,00') }}</span>
+    <span class="sep"></span>
+    <span class="sit-conta--C"><strong>{{ totais.get('Cancelado', {}).get('n', 0) }}</strong>
+      cancelados</span>
+  </div>
+
+  <form class="filters filters--uma-linha" method="get" action="/orcamento/creditos">
+    <input class="field field--grow" type="search" name="q" value="{{ filtros.q }}"
+           placeholder="Paciente, código do paciente, nº do orçamento, do crédito ou do contrato">
+    <select class="field" name="status">
+      <option value="Aguardando" {% if filtros.status == 'Aguardando' %}selected{% endif %}>Aguardando pagamento</option>
+      <option value="Pago" {% if filtros.status == 'Pago' %}selected{% endif %}>Pagos</option>
+      <option value="Cancelado" {% if filtros.status == 'Cancelado' %}selected{% endif %}>Cancelados</option>
+      <option value="todos" {% if filtros.status == 'todos' %}selected{% endif %}>Todos</option>
+    </select>
+    <input class="field" type="date" name="de" value="{{ filtros.de }}" title="Gerado de">
+    <span class="filters__sep">até</span>
+    <input class="field" type="date" name="ate" value="{{ filtros.ate }}" title="Gerado até">
+    <a class="link-btn" href="/orcamento/creditos">Limpar filtros</a>
+    <button type="submit" class="btn btn--primary">Filtrar</button>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not creditos %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhum crédito neste recorte</div>
+  <p class="empty__text">O crédito nasce no card da agenda, pelo botão "Gerar crédito"
+    de um orçamento já emitido. Ele vira contrato de adiantamento no MV, e a
+    tesouraria recebe por lá.</p>
+</div>
+{% else %}
+<table class="dtl-tabela tabela-agendas">
+  <thead>
+    <tr><th>Crédito</th><th>Paciente</th><th>Orçamento</th><th>Contrato MV</th><th>Valor</th>
+        <th>Situação</th><th>Gerado em</th><th>Pagamento</th><th>Ações</th></tr>
+  </thead>
+  <tbody>
+    {% for c in creditos %}
+    <tr>
+      <td class="mono">#{{ c.CreditoID }}</td>
+      {# O código do paciente é como a tesouraria acha o crédito no MV: ele é o
+         NR_CONTRATO_ADIANT do contrato e o NR_DOCUMENTO da conta a receber. #}
+      <td>
+        {{ c.PacienteNome or '—' }}
+        {% if c.PacienteID %}<br><span class="muted mini mono">cód. {{ c.PacienteID }}</span>{% endif %}
+      </td>
+      <td>
+        <a href="/orcamento/{{ c.NumeroMV }}/impressao" target="_blank">{{ c.NumeroMV }}</a>
+      </td>
+      {# O contrato de adiantamento é onde a tesouraria recebe, no MV. Sem
+         número aqui, o crédito só existe no SGC. #}
+      <td class="mono">
+        {% if c.ContratoMV %}
+          {{ c.ContratoMV }}
+          {% if c.ConRecMV %}<br><span class="muted mini">c/receber {{ c.ConRecMV }}</span>{% endif %}
+        {% else %}
+          <span class="chip chip--alert">só no SGC</span>
+        {% endif %}
+      </td>
+      <td class="mono">{{ c.ValorFmt }}</td>
+      <td><span class="chip chip--{{ c.Tom }}">{{ c.Status }}</span></td>
+      <td>{{ c.CriadoFmt }}<br><span class="muted">{{ c.CriadoPor or '' }}</span></td>
+      <td>
+        {% if c.Status == 'Pago' %}
+          {{ c.PagoFmt }}<br>
+          <span class="muted">{{ c.FormaPagamento or '' }} · {{ c.PagoPor or '' }}</span>
+        {% else %}—{% endif %}
+      </td>
+      <td>
+        {% if c.Status == 'Aguardando' %}
+          {% if c.ContratoMV %}
+            {# Quem recebe é a tesouraria, no MV. O SGC não dá baixa: duas
+               telas confirmando o mesmo pagamento levariam o caixa do hospital
+               a divergir do que está aqui. Esta tela sincroniza ao abrir. #}
+            <p class="muted mini">Receber no MV — contrato {{ c.ContratoMV }}{% if c.ConRecMV %},
+              conta a receber {{ c.ConRecMV }}{% endif %}. A baixa aparece aqui sozinha.</p>
+          {% else %}
+            {# Sem contrato no MV não há onde receber: este crédito nasceu com
+               o lançamento desligado, então a baixa manual ainda faz sentido. #}
+            <form method="post" action="/orcamento/credito/{{ c.CreditoID }}/pagar"
+                  class="linha-acoes">
+              <select class="field field--sm" name="forma">
+                {% for f in formas %}<option value="{{ f }}">{{ f }}</option>{% endfor %}
+              </select>
+              <button class="btn btn--sm btn--ok" type="submit">Confirmar pagamento</button>
+            </form>
+          {% endif %}
+          {# Cancelar apaga a cobrança no MV também (contrato + conta a
+             receber). Crédito já recebido é recusado pelo servidor: estorno é
+             no caixa, não aqui. #}
+          <form method="post" action="/orcamento/credito/{{ c.CreditoID }}/cancelar"
+                onsubmit="return confirm('Cancelar o crédito #{{ c.CreditoID }}{% if c.ContratoMV %} e o contrato {{ c.ContratoMV }} no MV{% endif %}?');">
+            <input type="hidden" name="motivo" value="Cancelado na tesouraria pelo SGC">
+            <button class="btn btn--sm btn--danger" type="submit">Cancelar crédito</button>
+          </form>
+        {% else %}
+          <span class="muted">{{ c.Observacao or '—' }}</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

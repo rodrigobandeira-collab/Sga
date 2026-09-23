@@ -1,0 +1,13 @@
+[Unit]
+Description=Atualiza a demanda de exames a cada 30 minutos
+
+[Timer]
+# A fila (sgc-sync-exames) roda de 5 em 5 minutos porque é trabalho a fazer.
+# "Todas as solicitações" é leitura: meia hora de atraso é aceitável e evita
+# reler o PEP inteiro o tempo todo.
+OnBootSec=5min
+OnUnitActiveSec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

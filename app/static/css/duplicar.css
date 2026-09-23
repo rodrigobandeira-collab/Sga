@@ -1,0 +1,28 @@
+/* =====================================================
+    DUPLICAR.CSS
+    Estilos específicos para o botão de Duplicar (🗐)
+===================================================== */
+
+/* Estilo Base para todos os botões de ação superior (incluído para contexto, mas otimizado) */
+.btn-duplicar {
+    /* Estilo base (repetido do bloco unificado para garantir que a aparência seja consistente) */
+    border: none;
+    background: #f0f4f8; /* Fundo claro para o botão */
+    cursor: pointer;
+    padding: 7px;
+    font-size: 16px;
+    transition: transform 0.2s ease, color 0.2s ease, background 0.2s ease;
+    border-radius: 8px; /* Cantos quadrados suaves */
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+/* Duplicar (Amarelo - 🗐) */
+.btn-duplicar {
+    color: #f39c12;
+}
+.btn-duplicar:hover {
+    color: #fff;
+    background: #f39c12;
+    transform: scale(1.1);
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+}

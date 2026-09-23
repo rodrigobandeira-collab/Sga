@@ -1,0 +1,120 @@
+{% set a = selecionado %}
+{% if a %}
+<div class="detalhe">
+  <header class="detalhe__head">
+    <div class="detalhe__head-top">
+      <span class="panel__label">Atendimento selecionado</span>
+      <span class="chip chip--{{ a.status_tom }}">{{ a.status }}</span>
+    </div>
+    <h2 class="detalhe__nome">{{ a.paciente }}</h2>
+    <div class="detalhe__meta mono">{{ a.codigo }} · {{ a.telefone }}</div>
+    <dl class="detalhe__campos">
+      <dt>Horário</dt><dd>{{ a.hora }} ({{ a.duracao }})</dd>
+      <dt>Procedimento</dt><dd>{{ a.procedimento }}</dd>
+      <dt>Médico</dt><dd>{{ a.medico }}</dd>
+      <dt>Convênio</dt><dd>{{ a.convenio }}</dd>
+      <dt>Orientador</dt><dd>{{ a.orientador }}</dd>
+    </dl>
+  </header>
+
+  {% if a.negociacao %}
+  <section class="detalhe__neg">
+    <h3 class="panel__label">Negociação</h3>
+    <div class="neg__grid">
+      <div class="neg__box">
+        <span>Valor de tabela</span>
+        <strong class="mono">{{ a.negociacao.tabela_fmt }}</strong>
+      </div>
+      <div class="neg__box neg__box--destaque">
+        <span>Proposta atual</span>
+        <strong class="mono">{{ a.negociacao.proposta_fmt or '—' }}</strong>
+      </div>
+    </div>
+    <p class="neg__nota">
+      Desconto <strong>{{ a.negociacao.desconto_pct or '—' }}</strong>
+      <span class="sep"></span> {{ a.negociacao.parcelas or 'a definir' }}
+    </p>
+
+    <form class="neg__form" method="post" action="{{ url_for('agenda.proposta', id=a.id) }}">
+      <input class="field field--mono" name="valor" inputmode="decimal" placeholder="Novo valor">
+      <button class="btn btn--primary btn--sm" type="submit" name="situacao" value="enviada">Enviar proposta</button>
+    </form>
+    <div class="neg__decisao">
+      <form method="post" action="{{ url_for('agenda.proposta', id=a.id) }}">
+        <button class="btn btn--sm btn--ok" name="situacao" value="aceita" type="submit">Aceita pelo paciente</button>
+      </form>
+      <form method="post" action="{{ url_for('agenda.proposta', id=a.id) }}">
+        <button class="btn btn--sm" name="situacao" value="recusada" type="submit">Recusada</button>
+      </form>
+    </div>
+    <div class="neg__orcamento">
+      <a class="btn btn--primary btn--sm btn--block" href="{{ url_for('orcamento.novo', agendamento=a.id) }}">Novo orçamento</a>
+      {% if a.orcamento %}
+        <p class="neg__vinculo">
+          Orçamento <strong>{{ a.orcamento.numero }}</strong> · {{ a.orcamento.valor_fmt }}
+          {% if a.orcamento.quantos > 1 %}<span class="muted">({{ a.orcamento.quantos }} no total)</span>{% endif %}
+        </p>
+        <a class="btn btn--sm btn--block" target="_blank"
+           href="/orcamento/{{ a.orcamento.numero }}/impressao">Consultar orçamento</a>
+        {% if a.orcamento.credito_status %}
+          <p class="neg__vinculo">
+            Crédito <strong>#{{ a.orcamento.credito_id }}</strong>
+            <span class="chip chip--{{ a.orcamento.credito_tom }}">{{ a.orcamento.credito_status }}</span>
+            {% if a.orcamento.credito_valor_fmt %}· {{ a.orcamento.credito_valor_fmt }}{% endif %}
+          </p>
+          <a class="btn btn--sm btn--block" href="/orcamento/creditos?q={{ a.orcamento.numero }}">Ver na tesouraria</a>
+        {% else %}
+          {# Gera a ordem de pagamento com o valor do orçamento. Não lança no
+             caixa do MV: quem confirma o recebimento é a tesouraria. #}
+          <form method="post" action="/orcamento/{{ a.orcamento.numero }}/credito">
+            <input type="hidden" name="agendamento" value="{{ a.id }}">
+            <button class="btn btn--sm btn--ok btn--block" type="submit">Gerar crédito</button>
+          </form>
+        {% endif %}
+      {% else %}
+        {# Caminho literal: url_for('orcamento.consulta') quebraria a tela toda
+           enquanto o serviço não subisse com a rota nova. #}
+        <a class="btn btn--sm" href="/orcamento/consulta?paciente={{ a.cd_paciente }}">Ver orçamentos</a>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="detalhe__hist">
+    <div class="detalhe__hist-head">
+      <h3 class="panel__label">Histórico de contato</h3>
+      <a href="{{ url_for('agenda.historico_agenda', id=a.id) }}">ver tudo</a>
+    </div>
+    <ol class="timeline-mini">
+      {% for h in a.historico %}
+        <li>
+          <span class="timeline-mini__dot"></span>
+          <div>
+            <p class="timeline-mini__texto">{{ h.texto }}</p>
+            <p class="timeline-mini__quando">{{ h.quando }} · {{ h.quem }}</p>
+          </div>
+        </li>
+      {% endfor %}
+    </ol>
+
+    <form method="post" action="{{ url_for('agenda.contato', id=a.id) }}" class="tratativa">
+      <textarea class="field" name="texto" rows="3" required
+                placeholder="Registrar nova tratativa com o paciente…"></textarea>
+      <div class="tratativa__fim">
+        <select class="field" name="canal">
+          <option value="ligacao">Ligação</option>
+          <option value="whatsapp">WhatsApp</option>
+          <option value="presencial">Presencial</option>
+          <option value="email">E-mail</option>
+        </select>
+        <button class="btn btn--sm" type="submit">Salvar tratativa</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% else %}
+<div class="detalhe detalhe--vazio">
+  <div class="empty__mark"></div>
+  <p class="empty__text">Selecione um atendimento na linha do tempo para negociar, registrar contato ou gerar orçamento.</p>
+</div>
+{% endif %}

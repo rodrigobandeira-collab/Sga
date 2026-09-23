@@ -1,0 +1,194 @@
+{% import '_macros/fmt.html' as fmt %}
+{% extends "base.html" %}
+
+{% block title %}Agendar Cirurgia SUS{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/agendar_cirurgia.css') }}">
+<style>
+  /* Pequeno ajuste para destacar a obrigatoriedade */
+  .required-star { color: #dc3545; font-weight: bold; }
+  .procedimento-row { border-bottom: 1px solid #eee; padding: 10px 0; margin-bottom: 10px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="form-container">
+    <h2>Agendamento de Cirurgia SUS</h2>
+
+    <form id="formCirurgia" data-solicitacao="{{ solicitacao.SolicitacaoID }}" method="post"
+      action="{{ url_for('cirurgia.inserir_cirurgia') }}">
+
+      <input type="hidden" name="solicitacaoId" value="{{ solicitacao.SolicitacaoID }}">
+      <input type="hidden" name="origem" id="origemInput" value="/autorizacao_sus_orientador">
+
+      <fieldset>
+        <legend>Dados do Paciente</legend>
+
+        <label>Código:</label>
+        <input type="text" name="pacienteCodigo" value="{{ solicitacao.PacienteCodigo }}" readonly>
+
+        <label>Nome:</label>
+        <input type="text" name="pacienteNome" value="{{ solicitacao.PacienteNome }}" readonly>
+
+        <label>Telefone:</label>
+        <input type="text" id="telefonePaciente" name="telefonePaciente" value="{{ fmt.telefone(solicitacao.PacienteTelefone) }}"
+          placeholder="00000000000" maxlength="11" inputmode="numeric" pattern="\d*">
+
+        <label>Convênio:</label>
+        <div class="campo-busca">
+          <input type="text" class="autocomplete" data-tipo="convenio" id="convenio" name="convenio"
+            value="{{ solicitacao.ConvenioCodigo }} - {{ solicitacao.ConvenioNome }}" placeholder="Buscar convênio...">
+          <button type="button" class="btn-clear" onclick="this.previousElementSibling.value=''">×</button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Data e Horário</legend>
+        <div class="linha-tempo">
+          <div>
+            <label>Data:</label>
+            <input type="date" id="dataCirurgia" name="dataCirurgia" required>
+          </div>
+          <div>
+            <label>Início:</label>
+            <input type="time" id="horaInicio" name="horaInicio" required>
+          </div>
+          <div>
+            <label>Fim:</label>
+            <input type="time" id="horaFim" name="horaFim" required>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Sala de Cirurgia</legend>
+        <select id="salaCodigo" name="salaCodigo" required>
+          <option value="">Selecione...</option>
+          {% for sala in solicitacao.SalasCirurgia %}
+          <option value="{{ sala.SalaCodigo }}">{{ sala.SalaCodigo }} - {{ sala.SalaDescricao }}</option>
+          {% endfor %}
+        </select>
+      </fieldset>
+
+      <fieldset>
+        <legend>Anestesia</legend>
+        <select id="anestesiaCodigo" name="anestesiaCodigo" required>
+          <option value="">Selecione o tipo de anestesia...</option>
+          <option value="1">Local</option>
+          <option value="2">Local + Sedação</option>
+          <option value="3">Tópica</option>
+          <option value="4">Tópica + Sedação</option>
+          <option value="5">Sedação</option>
+          <option value="6">Sedação e Bloqueio</option>
+          <option value="7">Geral</option>
+        </select>
+      </fieldset>
+
+      <fieldset>
+        <legend>Cirurgião</legend>
+        <div class="campo-busca">
+          <input type="text" class="autocomplete" data-tipo="medico" id="cirurgiao" name="cirurgiao"
+            placeholder="Buscar médico..." required>
+          <button type="button" class="btn-clear" onclick="this.previousElementSibling.value=''">×</button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Anestesista</legend>
+        <div class="campo-busca">
+          <input type="text" class="autocomplete" data-tipo="medico" id="anestesista" name="anestesista"
+            placeholder="Buscar anestesista...">
+          <button type="button" class="btn-clear" onclick="this.previousElementSibling.value=''">×</button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Procedimentos</legend>
+        <div id="procedimentosContainer">
+          {% for p in solicitacao.Procedimentos %}
+          <div class="procedimento-row">
+            <label>Solicitado:</label>
+            <input type="text" name="procedimentoSolicitado" value="{{ p.ProcedimentoID }} - {{ p.ProcedimentoNome }}" readonly>
+
+            <label>Vincular procedimento:</label>
+            <div class="campo-busca">
+              <input type="text" class="autocomplete" data-tipo="procedimento" name="procedimentoVinculado"
+                placeholder="Buscar procedimento para vincular...">
+              <button type="button" class="btn-clear" onclick="this.previousElementSibling.value=''">×</button>
+            </div>
+
+            <div class="nao-enviar" style="margin-top: 8px;">
+              <input type="hidden" name="naoEnviar" value="0">
+              <input type="checkbox" onchange="this.previousElementSibling.value = this.checked ? '1' : '0'">
+              <label>Não enviar este item</label>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Observações Adicionais</legend>
+        <textarea id="observacao" name="observacao" rows="3" placeholder="Estas observações vão para o campo de Obs da Cirurgia..."></textarea>
+      </fieldset>
+
+      <fieldset>
+        <legend>Histórico para Anotação <span style="font-weight:normal; color:#666;">— opcional</span></legend>
+        <button type="button" id="btnSelecionarComentarios" class="btn-add">
+          Selecionar comentários do histórico
+        </button>
+        <p id="contadorComentarios" style="margin-top:6px; font-size: 0.9em; color: #666;">
+          Nenhum comentário selecionado (pode enviar sem anotação)
+        </p>
+        <div id="comentariosHidden"></div>
+      </fieldset>
+
+      <div class="btn-container">
+        <button type="button" id="btnCancelarCirurgia" class="btn-voltar">← Voltar</button>
+        <button type="submit" class="btn-salvar">Finalizar Agendamento</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="modalComentariosAgendamento" class="modal-overlay" style="display:none;">
+  <div class="modal modal-comentarios">
+    <div class="modal-header">
+      <h3>Selecionar itens para a anotação</h3>
+      <p class="modal-subtitle">Escolha os comentários que irão para a anotação (opcional; pode não enviar nenhum).</p>
+    </div>
+    <div class="modal-body modal-body-comentarios">
+      {% if solicitacao.Comentarios %}
+        {% for comentario in solicitacao.Comentarios %}
+        {% set usuario = comentario.UsuarioNome or 'Usuário' %}
+        {% set data_str = comentario.DataRegistroStr or '' %}
+        <label class="comentario-item" data-usuario="{{ usuario }}" data-data="{{ data_str }}" data-texto="{{ (comentario.ComentarioTexto or '')|e }}">
+          <input type="checkbox" class="chkComentarioAgendamento" value="">
+          <div class="comentario-content">
+            <div class="comentario-meta">
+              <strong>{{ usuario }}</strong>
+              {% if data_str %}
+                <span class="comentario-data">{{ data_str }}</span>
+              {% endif %}
+            </div>
+            <div class="comentario-texto">{{ comentario.ComentarioTexto or '' }}</div>
+          </div>
+        </label>
+        {% endfor %}
+      {% else %}
+        <div class="comentarios-vazio">Nenhum comentário encontrado.</div>
+      {% endif %}
+    </div>
+    <div class="modal-actions">
+      <button type="button" id="btnCancelarComentariosAgendamento" class="btn-cancelar">Cancelar</button>
+      <button type="button" id="btnConfirmarComentariosAgendamento" class="btn-salvar">Confirmar</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/agendar_cirurgia_sus.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block titulo %}Auditoria — Call Center{% endblock %}
+{% block conteudo %}
+<h1>Auditoria do painel</h1>
+<p class="sub">Tudo que o painel executou ou simulou, inclusive as tentativas recusadas.
+   É um registro próprio, fora do MV.</p>
+
+<div class="cartao">
+  <div class="grade-filtros">
+    <div class="campo"><label for="f-usuario">Usuário (MV)</label><input id="f-usuario"></div>
+    <div class="campo"><label for="f-acao">Ação</label><input id="f-acao" placeholder="ex.: agendar"></div>
+    <div class="campo"><label for="f-limite">Limite</label><input id="f-limite" type="number" value="200"></div>
+    <button class="btn primario" id="btn-filtrar">Filtrar</button>
+  </div>
+</div>
+
+<div class="cartao" style="padding:0"><div class="rolagem"><table>
+  <thead><tr><th>Quando</th><th>Usuário</th><th>Ação</th><th>Alvo</th>
+    <th class="num">Linhas</th><th>Modo</th><th>Detalhe / erro</th></tr></thead>
+  <tbody id="linhas"><tr><td colspan="7" class="carregando">Carregando…</td></tr></tbody>
+</table></div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function carregar() {
+  const p = new URLSearchParams();
+  const v = (id) => document.getElementById(id).value.trim();
+  if (v("f-usuario")) p.set("usuario", v("f-usuario"));
+  if (v("f-acao")) p.set("acao", v("f-acao"));
+  p.set("limite", v("f-limite") || "200");
+  const linhas = await api("/api/auditoria?" + p);
+  const corpo = document.getElementById("linhas");
+  if (!linhas.length) { corpo.innerHTML = `<tr><td colspan="7" class="vazio">Nada registrado ainda.</td></tr>`; return; }
+  corpo.innerHTML = linhas.map((l) => `<tr>
+    <td style="white-space:nowrap">${esc(l.dh)}</td>
+    <td class="cod">${esc(l.usuario)}</td>
+    <td><b>${esc(l.acao)}</b></td>
+    <td class="cod">${esc(l.alvo)}</td>
+    <td class="num">${l.afetados ?? "—"}</td>
+    <td>${l.erro ? '<span class="etiqueta inativo">erro</span>'
+        : l.simulado ? '<span class="etiqueta falta">simulado</span>'
+        : '<span class="etiqueta livre">gravado</span>'}</td>
+    <td style="max-width:420px"><span class="cod">${esc(l.erro || l.detalhe)}</span></td>
+  </tr>`).join("");
+}
+document.getElementById("btn-filtrar").onclick = carregar;
+carregar();
+</script>
+{% endblock %}

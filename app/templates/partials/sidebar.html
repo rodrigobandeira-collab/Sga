@@ -1,0 +1,132 @@
+{# MENU LATERAL — fonte única.
+
+   Havia três: o do base.html (classes .sidebar-menu/.sidebar-logo), o de
+   Solicitações (.nav-brand/.nav-list) e o de Autorização (.sidebar__brand/
+   .sidebar__nav). Três listas de itens em paralelo, que já divergiam: um item
+   escondido em uma tela reaparecia em outra.
+
+   Agora a lista de telas vive só aqui. Os elementos carregam as classes das três
+   convenções ao mesmo tempo, de modo que o partial funciona com qualquer um dos
+   CSS (base.css, sgc.css ou sga.css) enquanto a migração não termina. Quando
+   todas as telas estiverem no mesmo CSS, sobram só as classes dele.
+
+   Cada tela declara {% set active = '<id>' %}. #}
+
+{# CIRURGIAS e EXAMES: um alternador no topo do menu escolhe a categoria, e só
+   a lista dela aparece. Com as duas abertas, o menu virava uma coluna de 11
+   itens e quem trabalha só num módulo rolava por telas que não usa. O mesmo
+   botão troca o modo (core.trocar_modo), que vale também para o Painel e o
+   Painel por etapa — por isso ele saiu do cabeçalho: um controle só.
+
+   Cada grupo só é oferecido se o usuário TIVER o módulo — senão o menu
+   ofereceria telas que respondem "sem permissão" no clique. #}
+{% set _slugs = (modos_disponiveis | map(attribute='slug') | list) if modos_disponiveis else [] %}
+{# Sem módulo nenhum cai em cirurgias, que é o padrão histórico (ver modo.py). #}
+{% if not _slugs %}{% set _slugs = ['cirurgia'] %}{% endif %}
+
+{# "Todas as solicitações" e os itens da Central usam caminho literal, e não
+   url_for: o menu é incluído em TODAS as telas, e um url_for para rota que
+   ainda não existe no processo levanta BuildError em cada página — o usuário
+   cai no login e não consegue mais entrar. Templates recarregam do disco;
+   rotas .py só depois do restart. #}
+{% set NAV_CIRURGIA = [
+    {'id': 'solicitacoes',       'label': 'Solicitações',           'icone': 'fa-file-medical',    'url': url_for('solicitacao.solicitacao')},
+    {'id': 'autorizacao',        'label': 'Autorização',            'icone': 'fa-clipboard-check', 'url': url_for('autorizacao.autorizacao')},
+    {'id': 'autorizacao_orient', 'label': 'Autorização Orientador', 'icone': 'fa-user-doctor',     'url': url_for('autorizacao.autorizacao_orientador')},
+    {'id': 'agenda',             'label': 'Agenda',                 'icone': 'fa-calendar-days',   'url': url_for('agenda.agenda')},
+    {'id': 'mapa_cirurgico',     'label': 'Mapa cirúrgico',         'icone': 'fa-hospital',        'url': '/central/cirurgia'},
+    {'id': 'orcamentos',         'label': 'Orçamentos',             'icone': 'fa-file-invoice-dollar', 'url': '/orcamento/consulta'},
+    {'id': 'creditos',           'label': 'Créditos (tesouraria)',  'icone': 'fa-money-bill-wave',  'url': '/orcamento/creditos'}
+] %}
+{# 'Novo orçamento' foi tirado do menu de propósito — acessa-se só de dentro
+   da Agenda do Orientador (botão "Novo orçamento" no cabeçalho e por atendimento).
+   A rota /orcamento/novo continua acessível por link direto.
+   Ocultos por decisão de uso — as rotas seguem acessíveis por link direto:
+   {'id': 'autorizacao_sus', 'label': 'Autorização SUS', 'url': url_for('autorizacao.autorizacao_sus_orientador')} #}
+
+{% set NAV_EXAMES = [
+    {'id': 'exames',         'label': 'Fila de Exames',        'icone': 'fa-vials',          'url': url_for('exames.fila')},
+    {'id': 'agendar_exames', 'label': 'Agendar exames',        'icone': 'fa-calendar-check', 'url': url_for('exames.fila_agendamento')},
+    {'id': 'catalogo',       'label': 'Catálogo de Exames',    'icone': 'fa-list-check',     'url': url_for('exames.catalogo')},
+    {'id': 'demanda',        'label': 'Todas as solicitações', 'icone': 'fa-file-lines',     'url': '/exames/demanda'},
+    {'id': 'central',        'label': 'Central de Agendamento','icone': 'fa-calendar-days',  'url': '/central/mapa'}
+] %}
+
+{# O Painel é um só e segue o modo ativo, por isso fica fora dos dois grupos. #}
+{% set NAV_TOPO = [
+    {'id': 'painel', 'label': 'Painel', 'icone': 'fa-gauge-high', 'url': url_for('painel.index')}
+] %}
+
+{% set NAV_SISTEMA = [
+    {'id': 'painel_etapas', 'label': 'Painel por etapa', 'icone': 'fa-layer-group',       'url': url_for('painel.etapas')},
+    {'id': 'historico',     'label': 'Histórico',        'icone': 'fa-clock-rotate-left', 'url': url_for('historico.historico_geral')},
+    {'id': 'relatorios',    'label': 'Relatórios',       'icone': 'fa-chart-line',        'url': url_for('relatorios.index')},
+    {'id': 'configuracoes', 'label': 'Configurações',    'icone': 'fa-gear',              'url': url_for('configuracoes.pagina_configuracoes')},
+    {'id': 'convenios',     'label': 'Convênios',        'icone': 'fa-handshake',         'url': '/configuracoes/convenios'},
+    {'id': 'tipos_anexo',   'label': 'Tipos de anexo',   'icone': 'fa-paperclip',         'url': '/configuracoes/tipos_anexo'}
+] %}
+
+{# Categoria à mostra: a da tela aberta, quando ela é de uma das duas (link
+   direto para /central/mapa com o modo em Cirurgias não pode sumir com o item
+   aceso); nas telas comuns, a do modo ativo. #}
+{% set _ativo = active if active is defined else '' %}
+{% if _ativo in (NAV_CIRURGIA | map(attribute='id') | list) %}{% set _cat = 'cirurgia' %}
+{% elif _ativo in (NAV_EXAMES | map(attribute='id') | list) %}{% set _cat = 'exames' %}
+{% else %}{% set _cat = modo_atual if modo_atual in _slugs else _slugs[0] %}{% endif %}
+{# Numa tela comum (Painel, Histórico…) trocar de categoria fica na mesma tela,
+   que passa a responder ao novo modo; numa tela da categoria, vai para a
+   inicial da outra (o padrão de core.trocar_modo). #}
+{% set _comum = _ativo in ((NAV_TOPO + NAV_SISTEMA) | map(attribute='id') | list) %}
+{% set _icones = {'cirurgia': 'fa-hospital', 'exames': 'fa-vials'} %}
+
+{% set _nome = (current_user.Nome if current_user else '') or 'Usuário' %}
+{% set _partes = _nome.split() %}
+{% set _iniciais = (_partes[0][0] ~ _partes[-1][0])|upper if _partes|length > 1 else _nome[:2]|upper %}
+
+{% macro itens(lista) -%}
+    {% for item in lista %}
+    <a class="nav-item {% if active is defined and active == item.id %}is-active{% endif %}" href="{{ item.url }}">
+        <i class="fa-solid {{ item.icone }}"></i><span>{{ item.label }}</span>
+    </a>
+    {% endfor %}
+{%- endmacro %}
+
+<aside class="sidebar">
+    <div class="nav-brand sidebar__brand sidebar-logo">
+        <img src="{{ url_for('static', filename='img/sga-symbol.png') }}" alt="" width="28" height="28">
+        <span class="nav-brand-name">SGA</span>
+    </div>
+
+    {% if modos_disponiveis and modos_disponiveis|length > 1 %}
+    <div class="nav-categoria" role="group" aria-label="Categoria do menu">
+        {% for m in modos_disponiveis %}
+        <a class="nav-categoria__btn {% if _cat == m.slug %}is-active{% endif %}"
+           {% if _cat == m.slug %}aria-current="true"{% endif %}
+           href="{{ url_for('core.trocar_modo', modo=m.slug) }}{% if _comum %}?next={{ request.path | urlencode }}{% endif %}">
+            <i class="fa-solid {{ _icones.get(m.slug, 'fa-circle') }}" aria-hidden="true"></i>{{ m.label }}
+        </a>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <nav class="nav-list sidebar__nav sidebar-menu">
+        {{ itens(NAV_TOPO) }}
+
+        {% if _cat == 'exames' %}
+        <div class="nav-grupo">Exames</div>
+        {{ itens(NAV_EXAMES) }}
+        {% else %}
+        <div class="nav-grupo">Cirurgias</div>
+        {{ itens(NAV_CIRURGIA) }}
+        {% endif %}
+
+        <div class="nav-grupo">Sistema</div>
+        {{ itens(NAV_SISTEMA) }}
+    </nav>
+
+    <div class="sidebar__user">
+        <span class="avatar">{{ _iniciais }}</span>
+        <span class="grow truncate">{{ _nome }}</span>
+        <a class="btn btn--sm" href="{{ url_for('auth.logout') }}">Sair</a>
+    </div>
+</aside>

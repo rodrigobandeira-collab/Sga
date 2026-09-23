@@ -1,0 +1,208 @@
+<!-- Modal Nova Solicitação Externa
+     Padrão dos demais: overlay + cartão com cabeçalho, corpo e rodapé.
+     Dados de paciente/médico/convênio/procedimento vêm do MV (Oracle) ao vivo.
+     CPF é o primeiro campo, para confirmar o paciente e evitar duplicar cadastro.
+     Contrato com modal-inserir-externo.js — não renomear os id sem ajustar lá. -->
+<div id="modal-inserir-externo" class="ext-modal" role="dialog" aria-modal="true"
+     aria-labelledby="ext-titulo">
+  <div class="ext-card">
+
+    <header class="ext-head">
+      <div>
+        <h3 class="ext-titulo" id="ext-titulo">Nova solicitação externa</h3>
+        <p class="ext-sub">
+          <span id="ext_codigo" class="ext-codigo">—</span>
+          <span class="ext-sep">·</span>
+          <span id="ext_data">—</span>
+        </p>
+      </div>
+      <button type="button" class="ext-fechar" aria-label="Fechar"
+              onclick="fecharModalInserirExterno()">&times;</button>
+    </header>
+
+    <form id="form-inserir-externo" class="ext-body" autocomplete="off">
+
+      <!-- ===================== PACIENTE ===================== -->
+      <fieldset class="ext-bloco">
+        <legend>Paciente</legend>
+
+        <!-- CPF PRIMEIRO: confirma o paciente e barra duplicidade -->
+        <label class="ext-label" for="ext_cpf">CPF do paciente</label>
+        <div class="ext-cpf-linha">
+          <input class="ext-input" type="text" id="ext_cpf" inputmode="numeric"
+                 placeholder="Somente números" maxlength="14">
+          <button type="button" class="btn-ext btn-ext--acao" id="ext_btn_cpf">Buscar</button>
+        </div>
+        <p class="ext-hint" id="ext_cpf_estado"></p>
+
+        <!-- Busca alternativa por nome -->
+        <label class="ext-label" for="ext_paciente_busca">Ou busque por nome</label>
+        <div class="ext-busca">
+          <input class="ext-input" type="text" id="ext_paciente_busca"
+                 placeholder="Nome do paciente">
+          <ul id="ext_paciente_lista" class="ext-opcoes"></ul>
+        </div>
+
+        <!-- Paciente escolhido (preenchido pela busca) -->
+        <div id="ext_paciente_dados" class="ext-selecionado" hidden>
+          <input type="hidden" id="ext_paciente_id">
+          <div class="ext-sel-nome" id="ext_paciente_nome_lbl"></div>
+          <div class="ext-sel-meta">
+            <span id="ext_paciente_cpf_lbl"></span>
+            <span id="ext_paciente_nasc_lbl"></span>
+          </div>
+          <label class="ext-label" for="ext_paciente_tel">Telefone *</label>
+          <input class="ext-input" type="text" id="ext_paciente_tel" placeholder="(DDD) número" required>
+          <div class="ext-sel-acoes">
+            <button type="button" class="ext-trocar" id="ext_paciente_trocar">Trocar paciente</button>
+            <button type="button" class="ext-trocar" id="ext_paciente_ver">Ver cadastro completo</button>
+          </div>
+          <div id="ext_paciente_detalhe" class="ext-detalhe" hidden></div>
+        </div>
+
+        <!-- Não encontrado → oferecer cadastro no MV -->
+        <div id="ext_paciente_naoexiste" class="ext-aviso" hidden>
+          <span>Nenhum paciente com esse CPF no MV.</span>
+          <button type="button" class="btn-ext btn-ext--acao" id="ext_btn_cadastrar">
+            Cadastrar paciente
+          </button>
+        </div>
+
+        <!-- Sub-formulário de cadastro (aparece só ao cadastrar) -->
+        <div id="ext_cadastro" class="ext-cadastro" hidden>
+          <div class="ext-cadastro-titulo">Cadastrar paciente no MV</div>
+          <label class="ext-label" for="ext_cad_cpf">CPF</label>
+          <input class="ext-input" type="text" id="ext_cad_cpf" readonly>
+
+          <label class="ext-label" for="ext_cad_nome">Nome completo *</label>
+          <input class="ext-input" type="text" id="ext_cad_nome" placeholder="Nome e sobrenome">
+
+          <div class="ext-grid2">
+            <div>
+              <label class="ext-label" for="ext_cad_nasc">Nascimento *</label>
+              <input class="ext-input" type="text" id="ext_cad_nasc"
+                     placeholder="dd/mm/aaaa" maxlength="10">
+            </div>
+            <div>
+              <label class="ext-label" for="ext_cad_sexo">Sexo *</label>
+              <select class="ext-input" id="ext_cad_sexo" required>
+                <option value="">—</option>
+                <option value="M">Masculino</option>
+                <option value="F">Feminino</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="ext-label" for="ext_cad_mae">Nome da mãe *</label>
+          <input class="ext-input" type="text" id="ext_cad_mae" placeholder="Nome completo da mãe" required>
+
+          <div class="ext-grid-tel">
+            <div>
+              <label class="ext-label" for="ext_cad_ddd">DDD *</label>
+              <input class="ext-input" type="text" id="ext_cad_ddd" maxlength="2" placeholder="81" required>
+            </div>
+            <div>
+              <label class="ext-label" for="ext_cad_cel">Celular *</label>
+              <input class="ext-input" type="text" id="ext_cad_cel" maxlength="10" placeholder="99999-9999" required>
+            </div>
+          </div>
+
+          <!-- ENDEREÇO: digita o CEP e busca no ViaCEP (Correios) -->
+          <label class="ext-label" for="ext_cad_cep">CEP *</label>
+          <div class="ext-cpf-linha">
+            <input class="ext-input" type="text" id="ext_cad_cep" inputmode="numeric"
+                   maxlength="9" placeholder="00000-000" required>
+            <button type="button" class="btn-ext btn-ext--acao" id="ext_cad_cep_buscar">Buscar CEP</button>
+          </div>
+          <p class="ext-hint" id="ext_cad_cep_estado"></p>
+          <input type="hidden" id="ext_cad_ibge">
+
+          <div class="ext-grid-end">
+            <div>
+              <label class="ext-label" for="ext_cad_endereco">Endereço *</label>
+              <input class="ext-input" type="text" id="ext_cad_endereco" placeholder="Rua / logradouro" required>
+            </div>
+            <div>
+              <label class="ext-label" for="ext_cad_numero">Número</label>
+              <input class="ext-input" type="text" id="ext_cad_numero" inputmode="numeric" placeholder="Nº">
+            </div>
+          </div>
+
+          <label class="ext-label" for="ext_cad_bairro">Bairro</label>
+          <input class="ext-input" type="text" id="ext_cad_bairro" placeholder="Bairro">
+
+          <div class="ext-grid2">
+            <div>
+              <label class="ext-label" for="ext_cad_cidade">Cidade</label>
+              <input class="ext-input" type="text" id="ext_cad_cidade" placeholder="Cidade" readonly>
+            </div>
+            <div>
+              <label class="ext-label" for="ext_cad_uf">UF</label>
+              <input class="ext-input" type="text" id="ext_cad_uf" maxlength="2" placeholder="UF" readonly>
+            </div>
+          </div>
+
+          <p class="ext-hint" id="ext_cad_estado"></p>
+          <div class="ext-cadastro-acoes">
+            <button type="button" class="btn-ext" id="ext_cad_cancelar">Cancelar</button>
+            <button type="button" class="btn-ext btn-ext--acao" id="ext_cad_salvar">Salvar paciente</button>
+          </div>
+        </div>
+      </fieldset>
+
+      <!-- ===================== MÉDICO / CONVÊNIO ===================== -->
+      <fieldset class="ext-bloco">
+        <legend>Atendimento</legend>
+
+        <label class="ext-label" for="ext_medico_busca">Médico</label>
+        <div class="ext-busca">
+          <input class="ext-input" type="text" id="ext_medico_busca" placeholder="Nome ou código do médico">
+          <input type="hidden" id="ext_medico_cod">
+          <input type="hidden" id="ext_medico_nome">
+          <ul id="ext_medico_lista" class="ext-opcoes"></ul>
+        </div>
+
+        <label class="ext-label" for="ext_convenio_busca">Convênio</label>
+        <div class="ext-busca">
+          <input class="ext-input" type="text" id="ext_convenio_busca" placeholder="Nome ou código do convênio">
+          <input type="hidden" id="ext_convenio_cod">
+          <input type="hidden" id="ext_convenio_nome">
+          <ul id="ext_convenio_lista" class="ext-opcoes"></ul>
+        </div>
+
+        <div class="ext-grid2">
+          <div>
+            <label class="ext-label" for="ext_lateralidade">Lateralidade</label>
+            <select class="ext-input" id="ext_lateralidade">
+              <option value="">Selecione</option>
+              <option value="OD">OD</option>
+              <option value="OE">OE</option>
+              <option value="AO">Ambos (AO)</option>
+            </select>
+          </div>
+          <div>
+            <label class="ext-label" for="ext_marca">Marca</label>
+            <input class="ext-input" id="ext_marca" value="MAX DAY OFTALMO" readonly
+                   title="Marca fixa: MAX DAY OFTALMO">
+          </div>
+        </div>
+      </fieldset>
+
+      <!-- ===================== PROCEDIMENTOS ===================== -->
+      <fieldset class="ext-bloco">
+        <legend>Procedimentos</legend>
+        <div id="ext_procedimentos" class="ext-proc-lista"></div>
+        <button type="button" class="btn-ext btn-ext--add" id="ext_add_proc">+ Adicionar procedimento</button>
+      </fieldset>
+
+      <input type="hidden" id="ext_empresa_cod" value="0">
+      <input type="hidden" id="ext_empresa_nome" value="EXTERNO">
+    </form>
+
+    <footer class="ext-foot">
+      <button type="button" class="btn-ext" onclick="fecharModalInserirExterno()">Cancelar</button>
+      <button type="submit" form="form-inserir-externo" class="btn-ext btn-ext--salvar">Salvar solicitação</button>
+    </footer>
+
+  </div>
+</div>

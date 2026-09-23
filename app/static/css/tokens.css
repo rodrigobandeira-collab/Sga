@@ -1,0 +1,179 @@
+/* =============================================================================
+   SGC — Tokens de design
+   -----------------------------------------------------------------------------
+   Baseado no design system "Industry" do Claude Design (projeto do Rodrigo),
+   traduzido para o contexto do SGC.
+
+   O que veio de lá, sem mudança:
+     - a cor de ação  #5980a6  e as rampas neutra e de acento
+     - a família tipográfica  Barlow / Barlow Condensed
+     - a proporção de espaçamento (density 0.85, compacta)
+
+   O que foi adaptado, e por quê:
+     - ESPAÇAMENTO em números inteiros. O original usa 3.4 / 6.8 / 10.2px
+       (base x 0.85). Meio pixel em tabela densa vira linha borrada, então a
+       escala foi arredondada para 4 / 8 / 12 / 16.
+     - CANTOS de 4px, e não 0. O bloco "blueprint frame" do Industry zera o raio
+       e deixa card e dialog TRANSPARENTES — é a identidade wireframe do tema,
+       bonita em landing page e ruim numa tela com 30 cards de paciente, onde o
+       card precisa se separar do fundo.
+     - SEM color-mix() nem :has(). O original usa os dois; ambos exigem
+       navegador recente (Chrome 111+ / 105+). Aqui os mesmos tons vêm das
+       rampas, com valor fixo, que funciona em qualquer navegador.
+     - CORES DE ESTADO acrescentadas. O Industry tem só accent e accent-2; um
+       sistema clínico precisa de verde/âmbar/vermelho com significado próprio
+       (autorizada, pendência, negada), e eles não podem colidir com a cor de
+       ação — outro motivo para a ação ser azul, e não o vermelho do Modernist.
+
+   COMO USAR: importe ANTES do CSS da tela. Já está no base.html.
+============================================================================= */
+
+@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap');
+
+:root {
+    /* ---------------------------------------------------------------------
+       COR — papéis
+    --------------------------------------------------------------------- */
+    /* A cor de ação é o accent-700, não o accent-500 (#5980a6) do tema.
+       Motivo: #5980a6 com texto branco dá 4.15:1, abaixo do mínimo AA de
+       4.5:1 para texto normal — e este sistema é lido o dia inteiro. O 700 é
+       da mesma rampa Industry e dá 6.47:1. O #5980a6 continua vivo abaixo,
+       como --cor-acao-clara, para borda e fundo, onde não há texto em cima. */
+    --cor-acao: #416180;             /* accent-700 — 6.47:1 sobre branco */
+    --cor-acao-hover: #2c455d;       /* accent-800 */
+    --cor-acao-ativa: #1d2d3d;       /* accent-900 */
+    --cor-acao-clara: #5980a6;       /* accent-500 — o accent do tema */
+    --cor-acao-suave: #eef6ff;       /* accent-100 — fundo de seleção */
+    --cor-acao-borda: #b5d9fd;       /* accent-300 */
+    --cor-sobre-cor: #ffffff;
+
+    /* Rampa de acento (Industry, OKLCH) */
+    --acento-100: #eef6ff;
+    --acento-200: #d6ebff;
+    --acento-300: #b5d9fd;
+    --acento-400: #94bce3;
+    --acento-500: #749dc4;
+    --acento-600: #597ea3;
+    --acento-700: #416180;
+    --acento-800: #2c455d;
+    --acento-900: #1d2d3d;
+
+    /* Rampa neutra (Industry) */
+    --neutro-100: #f5f5f8;
+    --neutro-200: #e7e7ea;
+    --neutro-300: #d4d4d7;
+    --neutro-400: #b7b7ba;
+    --neutro-500: #98989b;
+    --neutro-600: #7a7a7d;
+    --neutro-700: #5d5d60;
+    --neutro-800: #424244;
+    --neutro-900: #2b2b2d;
+
+    /* Papéis derivados das rampas */
+    --cor-texto: #1d1f20;            /* text do Industry */
+    --cor-texto-suave: #5d5d60;      /* neutro-700 */
+    --cor-texto-fraco: #7a7a7d;      /* neutro-600 — o 500 dava só 2.88:1 */
+    --cor-borda: #e7e7ea;            /* neutro-200 */
+    --cor-borda-forte: #d4d4d7;      /* neutro-300 */
+    --cor-superficie: #ffffff;       /* cards e tabelas: brancos, não transparentes */
+    --cor-superficie-alt: #f5f5f8;   /* neutro-100 — cabeçalho de tabela, faixas */
+    --cor-superficie-hover: #e7e7ea;
+    --cor-fundo: #f2f2f3;            /* bg do Industry */
+
+    /* Sidebar — escura, como já era; agora casa com a rampa neutra */
+    --cor-sidebar: #2b2b2d;          /* neutro-900 */
+    --cor-sidebar-hover: #424244;    /* neutro-800 */
+    --cor-sidebar-texto: #e7e7ea;
+
+    /* ---------------------------------------------------------------------
+       COR — estado. Carregam significado clínico; nunca use como enfeite.
+    --------------------------------------------------------------------- */
+    --cor-ok: #1e7a4c;
+    --cor-ok-suave: #e7f5ee;
+    --cor-ok-borda: #b8e0cb;
+    --cor-alerta: #9a6300;
+    --cor-alerta-suave: #fdf5e6;
+    --cor-alerta-borda: #f0d9a8;
+    --cor-erro: #b3261e;
+    --cor-erro-hover: #8c1d17;
+    --cor-erro-suave: #fdeceb;
+    --cor-erro-borda: #f2c1bd;
+
+    /* ---------------------------------------------------------------------
+       TIPOGRAFIA — Barlow Condensed nos títulos, Barlow no corpo.
+       A condensada rende mais caracteres por linha, que é o que uma tela de
+       tabela cheia precisa. Fallback em system-ui se o Google Fonts não abrir.
+    --------------------------------------------------------------------- */
+    --fonte-titulo: "Barlow Condensed", "Segoe UI", system-ui, sans-serif;
+    --fonte: "Barlow", "Segoe UI", system-ui, -apple-system, sans-serif;
+
+    --texto-xs: 11px;    /* rótulo de tabela, tag */
+    --texto-sm: 13px;    /* metadados, botão pequeno */
+    --texto-base: 14px;  /* corpo e botão — o padrão */
+    --texto-md: 17px;    /* título de card */
+    --texto-lg: 20px;    /* título de tela */
+
+    --peso-normal: 400;
+    --peso-medio: 500;
+    --peso-semi: 600;
+    --peso-forte: 700;
+
+    --altura-linha: 1.55;
+    --altura-linha-apertada: 1.2;
+    --caixa-alta: 0.08em;   /* letter-spacing dos rótulos em maiúsculas */
+
+    /* ---------------------------------------------------------------------
+       ESPAÇAMENTO — escala inteira de 4px (ver nota no cabeçalho).
+    --------------------------------------------------------------------- */
+    --esp-1: 4px;
+    --esp-2: 8px;
+    --esp-3: 12px;
+    --esp-4: 16px;
+    --esp-5: 20px;
+    --esp-6: 24px;
+    --esp-8: 32px;
+    --esp-10: 40px;
+
+    /* ---------------------------------------------------------------------
+       FORMA
+    --------------------------------------------------------------------- */
+    --raio-sm: 2px;
+    --raio: 4px;         /* radius do tema Industry */
+    --raio-md: 7px;
+    --raio-lg: 7px;
+    --raio-pill: 999px;
+
+    /* ---------------------------------------------------------------------
+       ELEVAÇÃO
+    --------------------------------------------------------------------- */
+    --sombra-sm: 0 1px 2px rgba(43, 43, 45, .14);
+    --sombra: 0 1px 3px rgba(43, 43, 45, .12);
+    --sombra-md: 0 3px 10px rgba(43, 43, 45, .16);
+    --sombra-lg: 0 12px 32px rgba(43, 43, 45, .22);
+    --anel-foco: 0 0 0 3px rgba(65, 97, 128, .28);
+
+    --transicao: 150ms ease;
+
+    /* ---------------------------------------------------------------------
+       COMPATIBILIDADE
+       historico.css e config_usuarios.css declaram :root próprios, com nomes
+       diferentes para as mesmas ideias. Ficam apontando para os tokens acima
+       até migrarem, para não haver duas paletas vivas ao mesmo tempo.
+    --------------------------------------------------------------------- */
+    --azul: var(--cor-acao);
+    --azul-escuro: var(--cor-acao-ativa);
+    --cinza: var(--cor-texto-suave);
+    --branco: var(--cor-superficie);
+    --fundo: var(--cor-fundo);
+    --primary-color: var(--cor-acao);
+    --primary-hover: var(--cor-acao-hover);
+    --primary-light: var(--cor-acao-suave);
+    --card-background: var(--cor-superficie);
+    --text-color: var(--cor-texto);
+    --text-light: var(--cor-texto-suave);
+    --border-color: var(--cor-borda);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root { --transicao: 0ms; }
+}

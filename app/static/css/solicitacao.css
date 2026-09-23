@@ -1,0 +1,900 @@
+/* =====================================================
+    SOLICITACAO.CSS
+    CÓDIGO CSS COMPLETO E UNIFICADO
+    Inclui reestilização estética e a correção CRÍTICA dos modais.
+===================================================== */
+
+/* ===========================
+    RESET E BASE
+=========================== */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+body {
+    background-color: #f7f9fc; /* Fundo mais claro e suave */
+    color: #333;
+    padding: 20px;
+    font-size: 15px;
+}
+
+.solicitacoes-page {
+    scroll-behavior: smooth;
+}
+
+.scroll-cards-solicitacoes {
+    scroll-behavior: smooth;
+    -webkit-overflow-scrolling: touch;
+    max-height: 65vh;
+    overflow-y: auto;
+}
+
+.scroll-cards-solicitacoes::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+.scroll-cards-solicitacoes::-webkit-scrollbar-thumb {
+    background: rgba(0, 0, 0, 0.25);
+    border-radius: 6px;
+}
+
+.scroll-cards-solicitacoes::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 0, 0, 0.35);
+}
+
+/* ===========================
+    CONTAINERS E ESTRUTURA
+=========================== */
+.container {
+    margin: 0;
+    background: #fff;
+    padding: 30px; /* Mais padding */
+    border-radius: 16px; /* Bordas mais suaves */
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08); /* Sombra mais profunda e suave */
+    display: flex;
+    flex-direction: column;
+    gap: 30px; /* Aumenta o espaçamento */
+}
+
+.content {
+    padding: 20px 0;
+}
+
+h1 {
+    text-align: center;
+    font-size: 36px; /* Título maior */
+    margin-bottom: 25px;
+    color: #1e3a8a; /* Azul escuro corporativo */
+    font-weight: 700;
+}
+
+/* ===========================
+    CONTADORES (BADGES E TOTALS)
+=========================== */
+#agenda-counter {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+.badge {
+    background-color: #3498db;
+    color: white;
+    padding: 6px 15px; /* Padding maior */
+    border-radius: 20px; /* Formato pílula */
+    font-size: 14px;
+    font-weight: 600;
+    text-align: center;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.badge-procedimentos {
+    background-color: #1abc9c; /* Verde mais vibrante */
+}
+
+.totals-container {
+    display: flex;
+    justify-content: center;
+    gap: 30px;
+    flex-wrap: wrap;
+    margin-bottom: 15px;
+}
+
+.counter-card {
+    background-color: #fff; /* Fundo branco para destaque */
+    color: #1e3a8a; /* Texto azul escuro */
+    border: 2px solid #e0e7ff;
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+    min-width: 160px;
+    transition: transform 0.2s, box-shadow 0.2s, background-color 0.2s;
+}
+
+.counter-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
+    background-color: #eef1f9;
+}
+
+.counter-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: #6b7280;
+    margin-bottom: 8px;
+}
+
+.counter-value {
+    font-size: 24px;
+    font-weight: 700;
+    color: #3498db; /* Valor destacado em azul */
+}
+
+/* ===========================
+    BOTÃO VER AGENDA
+=========================== */
+.agenda-btn-container {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 20px;
+}
+
+.btn-card {
+    background-color: #2ecc71;
+    color: #fff;
+    padding: 12px 25px;
+    border-radius: 12px;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+    font-weight: bold;
+    text-decoration: none;
+    text-align: center;
+    transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
+}
+
+.btn-card:hover {
+    background-color: #27ae60;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 12px rgba(0, 0, 0, 0.15);
+}
+
+/* ===========================
+    BOTÃO INSERIR EXTERNO
+=========================== */
+.inserir-externo-btn-container {
+    /* Container que você usa para centralizar */
+    display: flex;
+    justify-content: flex-end;
+    margin: 15px 0 25px;
+}
+
+/* ===========================
+    CARDS
+=========================== */
+.cards-container {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); /* Largura mínima ajustada */
+    gap: 25px;
+}
+
+.card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 16px; /* Bordas mais arredondadas */
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.05);
+    padding: 20px;
+    padding-top: 60px; /* Mais espaço para ícones superiores */
+    transition: transform 0.3s, box-shadow 0.3s, border-color 0.3s;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.card:hover {
+    transform: translateY(-7px);
+    box-shadow: 0 12px 25px rgba(0, 0, 0, 0.1);
+    border-color: #3498db; /* Borda azul ao passar o mouse */
+}
+
+.card h2 {
+    font-size: 22px;
+    margin-bottom: 10px;
+    color: #1e3a8a;
+    font-weight: 700;
+    border-bottom: 2px solid #f0f0f0;
+    padding-bottom: 5px;
+}
+
+.card p {
+    font-size: 15px;
+    color: #4a4a4a;
+    line-height: 1.5;
+}
+
+.card ul {
+    list-style-type: disc;
+    margin-left: 20px;
+    padding-left: 0;
+    margin-top: 5px;
+    margin-bottom: 5px;
+}
+.card ul small {
+    display: block;
+    line-height: 1.4;
+    color: #6a6a6a;
+}
+.card ul li {
+    margin-bottom: 3px;
+}
+
+
+.card .highlight {
+    font-weight: 600;
+    color: #2c3e50; /* Destaque em tom mais escuro */
+}
+
+/* Bloco de destaque: convênio não informado */
+.bloco-alerta-convenio {
+    background: linear-gradient(135deg, #fff8e6 0%, #ffecd2 100%);
+    border: 2px solid #e67e22;
+    border-left: 5px solid #e67e22;
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin: 10px 0;
+    box-shadow: 0 2px 8px rgba(230, 126, 34, 0.2);
+}
+
+.bloco-alerta-convenio .convenio-nao-informado {
+    color: #c0392b;
+    font-weight: 700;
+    font-size: 1.05em;
+}
+
+.bloco-alerta-convenio .alerta-convenio {
+    background: rgba(230, 126, 34, 0.15);
+    color: #a04000;
+    border-color: #e67e22;
+    margin: 8px 0 0 0;
+    font-size: 13px;
+}
+
+.card.status-faltou {
+    background-color: #fef2f2; /* Fundo vermelho pastel */
+    border: 1px solid #fca5a5;
+    border-left: 5px solid #ef4444; /* Borda esquerda vermelha forte */
+    box-shadow: 0 4px 15px rgba(255, 0, 0, 0.05);
+}
+
+.badge-proc {
+    position: absolute;
+    top: 15px;
+    left: 15px;
+    background: #e74c3c; /* Vermelho para destaque de contagem */
+    color: #fff;
+    font-weight: 700;
+    font-size: 13px;
+    padding: 6px;
+    border-radius: 50%;
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+    z-index: 1;
+}
+
+/* ===================================================== */
+/* 🚀 Botões de Ação Superior (Auditoria, Duplicar, Editar) */
+/* ===================================================== */
+.card-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: absolute;
+    top: 15px;
+    right: 15px;
+    z-index: 10;
+}
+
+/* Estilo Base para todos os botões de ação superior */
+.btn-auditoria,
+.btn-editar {
+    border: none;
+    background: #f0f4f8; /* Fundo claro para o botão */
+    cursor: pointer;
+    padding: 7px;
+    font-size: 16px;
+    transition: transform 0.2s ease, color 0.2s ease, background 0.2s ease;
+    border-radius: 8px; /* Cantos quadrados suaves */
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+/* Auditoria (Azul - 🧾) */
+.btn-auditoria {
+    color: #3498db;
+}
+.btn-auditoria:hover {
+    color: #fff;
+    background: #3498db;
+    transform: scale(1.1);
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+}
+
+/* OBS: Estilos de .btn-duplicar REMOVIDOS daqui e movidos para duplicar.css */
+
+/* Editar (Verde - ✏️) */
+.btn-editar {
+    color: #1abc9c;
+}
+.btn-editar:hover {
+    color: #fff;
+    background: #1abc9c;
+    transform: scale(1.1);
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+}
+
+/* Garante que o .btn-editar siga o .card-actions */
+.btn-editar {
+    position: static !important;
+    margin-top: 0 !important;
+    font-size: 16px !important;
+    width: auto !important;
+    height: auto !important;
+    border-radius: 8px !important;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+.btn-editar i {
+    font-size: 16px;
+}
+
+
+/* ===================================================== */
+/* 🛒 Botões de Ação Inferiores do Card (Agendar, Encaixe, Comentar) */
+/* ===================================================== */
+.btn-container {
+    display: flex;
+    gap: 8px;
+    margin-top: 15px;
+}
+
+.card a.btn,
+.card .btn-encaixe,
+.card .btn-comentar {
+    flex-grow: 1; /* Distribui igualmente o espaço */
+    text-decoration: none;
+    color: #fff;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-weight: 600;
+    text-align: center;
+    transition: background 0.2s, transform 0.1s;
+    cursor: pointer;
+    font-size: 14px;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+    border: none;
+}
+
+/* Cor do Botão Ação (Agendar - Principal) */
+a.btn {
+    background-color: #2ecc71;
+}
+a.btn:hover {
+    background-color: #27ae60;
+    transform: translateY(-1px);
+}
+
+/* Cor do Botão Encaixe (Atenção/Secundário) */
+.btn-encaixe {
+    background-color: #e67e22; /* Laranja mais escuro */
+}
+.btn-encaixe:hover {
+    background-color: #d35400;
+    transform: translateY(-1px);
+}
+
+/* Cor do Botão Comentar (Informação) */
+.btn-comentar {
+    background-color: #3498db;
+}
+.btn-comentar:hover {
+    background-color: #2980b9;
+    transform: translateY(-1px);
+}
+
+/* ===========================
+    BOTÃO LIMPAR DATAS
+=========================== */
+
+/* ===========================
+   BOTÃO LIMPAR FILTROS
+=========================== */
+
+
+/* ===========================
+   BOTÕES
+   As regras de #btnLimparDatas, #btnLimparFiltros e .btn-inserir-externo saíram
+   daqui: agora vêm de componentes.css, junto com as das outras telas. Estavam
+   em vermelho e roxo sem razão semântica — "limpar filtros" não é destrutivo.
+=========================== */
+
+/* ===========================
+    FILTROS e INPUTS
+=========================== */
+.filter-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 15px; /* Aumenta o espaçamento entre filtros */
+    justify-content: center;
+}
+.filter-row label {
+    font-weight: 600;
+    color: #34495e;
+}
+.small-input {
+    width: 160px;
+    padding: 8px 10px;
+    font-size: 15px;
+    border-radius: 8px;
+    border: 1px solid #ccc;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+/* ===========================
+    RESPONSIVIDADE
+=========================== */
+@media (max-width: 768px) {
+    .totals-container {
+        justify-content: center;
+    }
+    .counter-card {
+        min-width: 140px;
+        padding: 15px;
+    }
+    .filter-row {
+        justify-content: flex-start;
+    }
+    .small-input,
+    #btnLimparDatas,
+    #btnLimparFiltros {
+        width: 100%;
+    }
+    .btn-container {
+        flex-direction: column;
+        gap: 10px;
+    }
+    .card a.btn,
+    .btn-encaixe,
+    .btn-comentar {
+        width: 100%;
+        margin-top: 0;
+    }
+}
+
+/* =====================================================
+    MODAL GENÉRICO (CORREÇÃO CRÍTICA DE ABERTURA)
+    Garante que os modais abram corretamente
+===================================================== */
+.modal {
+    /* CORREÇÃO: OCULTA POR PADRÃO, SEMPRE */
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.6); /* Overlay escuro */
+    z-index: 9999;
+    /* Adicionando Flexbox aqui para que, ao ser visível, centralize */
+    justify-content: center;
+    align-items: center;
+}
+
+/* 💡 CLASSE QUE O JS DEVE ADICIONAR (Se você puder fazer o ajuste) */
+.modal.show {
+    display: flex;
+}
+
+/* 🛠️ CORREÇÃO DE COMPATIBILIDADE (Se o JS estiver usando modal.style.display = "flex") */
+.modal[style*="display: flex"] {
+    display: flex !important; /* Força a regra para funcionar contra o display: none */
+}
+
+.modal-content {
+    background: #fff;
+    padding: 30px;
+    border-radius: 12px;
+    max-width: 550px; /* Levemente maior */
+    width: 90%;
+    max-height: 90vh;
+    overflow-y: auto;
+    position: relative;
+    box-shadow: 0 15px 40px rgba(0, 0, 0, 0.3); /* Sombra forte */
+    transition: transform 0.3s ease-out, opacity 0.3s ease-out;
+}
+
+/* Animação de entrada */
+.modal.show .modal-content,
+.modal[style*="display: flex"] .modal-content {
+    transform: scale(1);
+    opacity: 1;
+}
+
+.modal-content h2 {
+    margin-bottom: 20px;
+    font-size: 24px;
+    color: #1e3a8a;
+}
+
+.modal-content input,
+.modal-content select {
+    width: 100%;
+    padding: 10px;
+    margin-bottom: 15px;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+    font-size: 16px;
+}
+
+.modal-content button {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 6px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.modal-content .cancel-btn {
+    background: #bdc3c7;
+    color: #333;
+    margin-right: 10px;
+}
+.modal-content .cancel-btn:hover {
+    background: #95a5a6;
+}
+
+.modal-content .confirm-btn {
+    background: #2ecc71;
+    color: #fff;
+}
+.modal-content .confirm-btn:hover {
+    background: #27ae60;
+}
+
+.modal-content .close {
+    position: absolute;
+    top: 10px;
+    right: 15px;
+    font-size: 28px;
+    color: #95a5a6;
+    cursor: pointer;
+    transition: color 0.2s;
+}
+.modal-content .close:hover {
+    color: #c0392b;
+}
+
+.modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 20px;
+}
+/* Estilos Específicos do seu modal de Comentários */
+.modal-footer-centralizado {
+    display: flex;
+    justify-content: center;
+    padding-top: 15px;
+    border-top: 1px solid #eee;
+}
+.btn-fechar-modal {
+    background-color: #1e3a8a;
+    color: white;
+    border: none;
+    padding: 10px 25px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 1rem;
+    font-weight: 600;
+    transition: background-color 0.2s ease, transform 0.1s ease;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+.btn-fechar-modal:hover {
+    background-color: #172b6d;
+    transform: translateY(-1px);
+}
+
+/* =====================================================
+    ESTILOS ESPECÍFICOS: COMENTÁRIOS E AUDITORIA
+    (Mantidos os seus estilos)
+===================================================== */
+
+/* 🔹 Título */
+.comentarios-titulo {
+    text-align: center;
+    margin-bottom: 20px;
+    color: #1e3a8a;
+    font-size: 1.35rem;
+    font-weight: 700;
+    border-bottom: 3px solid #1e3a8a;
+    padding-bottom: 8px;
+    letter-spacing: 0.4px;
+}
+
+/* 🔹 Container */
+.comentarios-container {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    max-height: 400px;
+    overflow-y: auto;
+    padding-right: 5px;
+    margin-bottom: 20px;
+}
+
+/* 🔹 Cada comentário */
+.comentario-item {
+    background: #f9fafc;
+    border: 1px solid #d1d5db;
+    border-radius: 10px;
+    padding: 12px 15px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.08);
+    transition: all 0.2s ease;
+}
+
+.comentario-item:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+}
+
+/* 🔹 Cabeçalho do comentário */
+.comentario-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    padding-bottom: 4px;
+    border-bottom: 1px dashed #e5e7eb;
+}
+
+.comentario-usuario {
+    font-weight: 700;
+    color: #0b2f8a;
+    font-size: 1rem;
+}
+
+.comentario-data {
+    font-size: 0.8rem;
+    color: #777;
+}
+
+/* 🔹 Texto do comentário */
+.comentario-texto {
+    font-size: 0.95rem;
+    color: #2e2e2e;
+    line-height: 1.55;
+    margin: 0;
+    padding: 2px 0 0 0;
+    text-align: left;
+    white-space: pre-line;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+}
+
+/* 🔹 Nenhum comentário */
+.sem-comentarios {
+    text-align: center;
+    color: #6b7280;
+    font-size: 1.05rem;
+    padding: 20px;
+    border: 1px dashed #e0e0e0;
+    border-radius: 8px;
+    background: #fafafa;
+}
+.sem-comentarios i {
+    margin-right: 8px;
+    color: #9ca3af;
+}
+
+/* Estilos Específicos de Auditoria */
+
+#modal-auditoria .modal-content {
+    max-width: 800px;
+    width: 95%;
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid #eee;
+    padding-bottom: 10px;
+    margin-bottom: 15px;
+}
+.modal-header h3 {
+    color: #1e3a8a;
+    font-size: 1.5rem;
+}
+.modal-header .btn-fechar {
+    background: transparent;
+    border: none;
+    font-size: 1.8rem;
+    color: #999;
+    cursor: pointer;
+    line-height: 1;
+    padding: 0;
+    transition: color 0.2s;
+}
+.modal-header .btn-fechar:hover {
+    color: #e74c3c;
+}
+
+.modal-body {
+    display: flex;
+    gap: 20px;
+    max-height: 70vh;
+    overflow: hidden;
+}
+
+.auditoria-container {
+    display: flex;
+    width: 100%;
+    gap: 20px;
+}
+
+.lista-auditoria, .auditoria-detalhes {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.lista-auditoria h4, .auditoria-detalhes h4 {
+    color: #34495e;
+    font-size: 1.1rem;
+    margin-bottom: 10px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid #ddd;
+}
+
+.auditoria-lista-scroll {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    overflow-y: auto;
+    max-height: 450px;
+    flex-grow: 1;
+    padding-right: 5px;
+}
+.auditoria-lista-scroll li {
+    padding: 10px;
+    border-radius: 8px;
+    margin-bottom: 8px;
+    background: #f4f6f8;
+    border-left: 4px solid #3498db;
+    cursor: pointer;
+    transition: background 0.2s, box-shadow 0.2s;
+    font-size: 0.95rem;
+}
+.auditoria-lista-scroll li:hover {
+    background: #e9eff5;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+}
+.auditoria-lista-scroll li small {
+    display: block;
+    color: #777;
+    margin-top: 4px;
+}
+
+.tabela-auditoria {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+.tabela-auditoria th, .tabela-auditoria td {
+    border: 1px solid #ddd;
+    padding: 8px 10px;
+    text-align: left;
+}
+.tabela-auditoria th {
+    background-color: #f7f7f7;
+    font-weight: bold;
+    color: #333;
+}
+.tabela-auditoria tbody tr:nth-child(even) {
+    background-color: #fafafa;
+}
+
+@media (max-width: 900px) {
+    .auditoria-container {
+        flex-direction: column;
+    }
+    .auditoria-lista-scroll, .tabela-auditoria {
+        max-height: 300px;
+    }
+}
+/* ===========================
+    MULTIPLO SELECT (CORRIGIDO)
+    Garante a visibilidade da caixa de opções.
+=========================== */
+.multiselect {
+    position: relative;
+    width: 200px;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    /* Garante que o container ocupe o espaço correto na barra de filtros */
+    display: inline-block; 
+}
+
+.selectBox {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background-color: #fff;
+    border: 1px solid #ccc;
+    border-radius: 8px; /* Borda suave */
+    padding: 8px 10px;
+    cursor: pointer;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+    transition: border-color 0.2s;
+}
+
+.selectBox:hover {
+    border-color: #3498db; /* Azul ao passar o mouse */
+}
+
+.arrow {
+    font-size: 12px;
+    color: #555;
+}
+
+.checkboxes {
+    /* CORREÇÃO CRÍTICA */
+    /* Garante que a lista de checkboxes esteja escondida, mas pronta para ser exibida. */
+    /* O display: none é mantido, e o JavaScript deve trocá-lo para display: block. */
+    display: none; 
+    
+    position: absolute;
+    top: 100%; /* Posição correta abaixo do selectBox */
+    left: 0;
+    
+    background-color: #fff;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); /* Sombra mais visível */
+    z-index: 100; /* Garante que fique acima de outros elementos */
+    max-height: 250px; /* Aumenta a altura máxima */
+    overflow-y: auto;
+    margin-top: 5px;
+    width: 100%;
+    padding: 8px;
+}
+
+.checkboxes label {
+    display: block;
+    padding: 6px 8px; /* Mais padding */
+    cursor: pointer;
+    font-weight: normal;
+    font-size: 14px;
+}
+
+.checkboxes label:hover {
+    background: #e9f0ff; /* Fundo mais suave ao passar o mouse */
+    color: #1e3a8a;
+}
+
+.checkboxes input {
+    /* Ajuste para melhor alinhamento do checkbox */
+    margin-right: 8px;
+    width: auto;
+}

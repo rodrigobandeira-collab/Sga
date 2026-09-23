@@ -1,0 +1,482 @@
+{% extends "base.html" %}
+
+{% block title %}Histórico{% endblock %}
+
+{% block head %}
+{{ super() }}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/historico.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
+<!-- ✅ Apenas um script, carregado como módulo -->
+<script type="module" src="{{ url_for('static', filename='js/historico/historico.js') }}"></script>
+<script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
+{% endblock %}
+
+
+
+{% block content %}
+
+<!-- =======================
+       TOTALIZADORES
+======================= -->
+{% if total_solicitacoes is defined %}
+<div class="totais">
+    <div class="total-card">
+        <h3>📋 Total de Solicitações</h3>
+        <p>{{ total_solicitacoes }}</p>
+    </div>
+    <div class="total-card">
+        <h3>🧩 Total de Procedimentos</h3>
+        <p>{{ total_procedimentos }}</p>
+    </div>
+</div>
+{% endif %}
+
+<!-- =======================
+       MINI CARDS DE PERÍODO
+======================= -->
+<div class="periodo-container">
+    <button class="periodo-btn" id="btnMesAnterior">📆 Mês Anterior</button>
+    <button class="periodo-btn" id="btnMesAtual">📅 Mês Atual</button>
+    <button class="periodo-btn" id="btnAnoAtual">📈 Ano Atual</button>
+</div>
+
+<!-- =======================
+     FILTROS
+======================= -->
+<div class="filtros">
+    <form method="get" action="{{ url_for('historico.historico_geral') }}">
+        <div class="linha">
+            <input type="text" name="busca" placeholder="🔍 Buscar por paciente, solicitação ou prontuário"
+                value="{{ filtros.busca or '' }}" />
+        </div>
+
+        <div class="linha">
+            {% if tipo_usuario != 'medico' %}
+            <!-- 🔹 Médico -->
+            <div class="multiselect" id="medicoFilter">
+                <div class="selectBox" onclick="toggleDropdown('medico')">
+                    <span class="selected-text">Todos os Médicos</span>
+                    <div class="arrow">&#9662;</div>
+                </div>
+                <div id="medicoDropdown" class="checkboxes">
+                    {% for m in medicos %}
+                    <label>
+                        <input type="checkbox" name="medico" value="{{ m }}" {% if m in filtros.medico %}checked{% endif
+                            %} onchange="updateSelected('medico')" />
+                        {{ m }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+            {% else %}
+            <div class="badge-modo-medico">
+                <i class="fa-solid fa-user-md"></i>
+                <span>Modo Médico:</span>
+                <b>{{ current_user.Nome }}</b>
+            </div>
+            {% endif %}
+
+            <!-- 🔹 Convênio -->
+            <div class="multiselect" id="convenioFilter">
+                <div class="selectBox" onclick="toggleDropdown('convenio')">
+                    <span class="selected-text">Todos os Convênios</span>
+                    <div class="arrow">&#9662;</div>
+                </div>
+                <div id="convenioDropdown" class="checkboxes">
+                    {% for c in convenios %}
+                    <label>
+                        <input type="checkbox" name="convenio" value="{{ c }}" {% if c in filtros.convenio %}checked{%
+                            endif %} onchange="updateSelected('convenio')" />
+                        {{ c }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- 🔹 Empresa -->
+            <div class="multiselect" id="empresaFilter">
+                <div class="selectBox" onclick="toggleDropdown('empresa')">
+                    <span class="selected-text">Todas as Empresas</span>
+                    <div class="arrow">&#9662;</div>
+                </div>
+                <div id="empresaDropdown" class="checkboxes">
+                    {% for e in empresas %}
+                    <label>
+                        <input type="checkbox" name="empresa" value="{{ e }}" {% if e in filtros.empresa %}checked{%
+                            endif %} onchange="updateSelected('empresa')" />
+                        {{ e }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- 🔹 Marca -->
+            <div class="multiselect" id="marcaFilter">
+                <div class="selectBox" onclick="toggleDropdown('marca')">
+                    <span class="selected-text">Todas as Marcas</span>
+                    <div class="arrow">&#9662;</div>
+                </div>
+                <div id="marcaDropdown" class="checkboxes">
+                    {% for ma in marcas %}
+                    <label>
+                        <input type="checkbox" name="marca" value="{{ ma }}" {% if ma in filtros.marca %}checked{% endif
+                            %} onchange="updateSelected('marca')" />
+                        {{ ma }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <div class="linha">
+            <!-- 🔹 Etapa -->
+            <div class="multiselect" id="etapaFilter">
+                <div class="selectBox" onclick="toggleDropdown('etapa')">
+                    <span class="selected-text">Todas as Etapas</span>
+                    <div class="arrow">&#9662;</div>
+                </div>
+                <div id="etapaDropdown" class="checkboxes">
+                    {% for et in etapas_filtro %}
+                    <label>
+                        <input type="checkbox" name="etapa" value="{{ et }}" {% if et in filtros.etapa %}checked{% endif
+                            %} onchange="updateSelected('etapa')" />
+                        {{ et }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- 🔹 Procedimento -->
+            <div class="multiselect" id="procedimentoFilter">
+                <div class="selectBox" onclick="toggleDropdown('procedimento')">
+                    <span class="selected-text">Todos os Procedimentos</span>
+                    <div class="arrow">&#9662;</div>
+                </div>
+                <div id="procedimentoDropdown" class="checkboxes">
+                    {% for p in procedimentos %}
+                    <label>
+                        <input type="checkbox" name="procedimento" value="{{ p }}" {% if p in filtros.procedimento
+                            %}checked{% endif %} onchange="updateSelected('procedimento')" />
+                        {{ p }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <label>Data Início:</label>
+            <input type="date" name="data_ini" value="{{ filtros.data_ini or '' }}" />
+            <label>Data Fim:</label>
+            <input type="date" name="data_fim" value="{{ filtros.data_fim or '' }}" />
+
+            <button class="btn" type="submit">Filtrar</button>
+            <a class="btn secundario" href="{{ url_for('historico.historico_geral') }}">Limpar</a>
+        </div>
+    </form>
+</div>
+
+<!-- =======================
+       LISTA DE SOLICITAÇÕES
+======================= -->
+{% if solicitacoes %}
+{% for s in solicitacoes %}
+<div class="card status-{{ s.UltimoStatusSlug }}">
+    <div class="card-header">
+        <div>
+            <h2>🧍 {{ s.PacienteNome }}</h2>
+            <p class="subtitulo">
+                <b>Solicitação:</b> {{ s.SolicitacaoID }} &nbsp; | &nbsp;
+                <b>Prontuário:</b> {{ s.PacienteID }}
+            </p>
+        </div>
+        <div class="card-actions">
+            <a class="btn" href="{{ url_for('historico.historico_detalhe', solicitacao_id=s.SolicitacaoID) }}"
+                target="_blank" rel="noopener noreferrer">
+                📋 Ver Etapas
+            </a>
+        </div>
+
+    </div>
+
+    <div class="card-info">
+        <div class="info-bloco">
+            <p>👨‍⚕️ <b>Médico:</b> {{ s.MedicoNome or '-' }}</p>
+            <p>🏥 <b>Convênio:</b> {{ s.ConvenioNome or '-' }}</p>
+            <p>🏢 <b>Empresa:</b> {{ s.EmpresaNome or '-' }}</p>
+            <p>🧾 <b>Marca:</b> {{ s.Marca or '-' }}</p>
+        </div>
+
+        <div class="info-bloco">
+            <p>📅 <b>Data Solicitação:</b> {{ s.DataSolicitacao }}</p>
+            <p>📞 <b>Telefone:</b> {{ s.Telefone or '-' }}</p>
+            <p>🦵 <b>Lateralidade:</b> {{ s.Lateralidade or '-' }}</p>
+            <p>🧩 <b>Procedimentos:</b></p>
+            <ul class="proc-list">
+                {% for proc in s.Procedimentos %}
+                <li>{{ proc }}</li>
+                {% endfor %}
+                {% if s.Procedimentos|length == 0 %}
+                <li><i>Nenhum procedimento cadastrado</i></li>
+                {% endif %}
+            </ul>
+            {% if s.Procedimentos|length > 3 %}
+            <button class="btn ver-mais">⬇️ Ver mais</button>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="etapa-atual">
+        <div>
+            📍 <b>Etapa Atual:</b>
+            <span class="etapa-label status-{{ s.UltimoStatusSlug }}">
+                {{ s.UltimoStatus or '---' }}
+            </span>
+        </div>
+
+        {% if s.MostrarAgendamento and s.OrientadorNome and s.DataAgendamento %}
+        <div class="info-orientador">
+            🗓️ <b>Agendamento:</b> {{ s.DataAgendamento }} <b>|</b>
+            👨‍🏫 <b>Orientador:</b> {{ s.OrientadorNome }}
+        </div>
+        {% endif %}
+
+
+
+        <div>
+            ⏱️ <b>Duração:</b> {{ s.DuracaoAtual or '-' }}
+        </div>
+    </div>
+
+</div>
+{% endfor %}
+
+<!-- =======================
+       PAGINAÇÃO (no final da lista)
+======================= -->
+{% if solicitacoes and total_paginas > 1 %}
+<div class="paginacao">
+    {# 🔹 Botão anterior #}
+    {% if pagina_atual > 1 %}
+    <a href="?{{ query_string }}&page={{ pagina_atual - 1 }}" class="btn secundario">⬅️ Anterior</a>
+    {% endif %}
+
+    {# 🔹 Página 1 sempre visível #}
+    {% if pagina_atual == 1 %}
+    <span class="pagina-ativa">1</span>
+    {% else %}
+    <a href="?{{ query_string }}&page=1" class="pagina-link">1</a>
+    {% endif %}
+
+    {# 🔹 Reticências se estiver longe da página 1 #}
+    {% if pagina_atual > 4 %}
+    <span class="reticencias">...</span>
+    {% endif %}
+
+    {# 🔹 Páginas intermediárias (janela em torno da atual) #}
+    {% for p in range(pagina_atual - 2, pagina_atual + 3) %}
+    {% if p > 1 and p < total_paginas %}
+    {% if p==pagina_atual %}
+    <span class="pagina-ativa">{{ p }}</span>
+    {% else %}
+    <a href="?{{ query_string }}&page={{ p }}" class="pagina-link">{{ p }}</a>
+    {% endif %}
+    {% endif %}
+    {% endfor %}
+
+    {# 🔹 Reticências antes da última página #}
+    {% if pagina_atual < total_paginas - 3 %}
+    <span class="reticencias">...</span>
+    {% endif %}
+
+    {# 🔹 Última página sempre visível #}
+    {% if pagina_atual == total_paginas %}
+    <span class="pagina-ativa">{{ total_paginas }}</span>
+    {% else %}
+    <a href="?{{ query_string }}&page={{ total_paginas }}" class="pagina-link">{{ total_paginas }}</a>
+    {% endif %}
+
+    {# 🔹 Botão próximo #}
+    {% if pagina_atual < total_paginas %}
+    <a href="?{{ query_string }}&page={{ pagina_atual + 1 }}" class="btn">Próxima ➡️</a>
+    {% endif %}
+</div>
+{% endif %}
+
+{% elif not info %}
+<p style="text-align:center;">Nenhuma solicitação encontrada.</p>
+{% endif %}
+
+<!-- =======================
+       DETALHE / ETAPAS
+======================= -->
+{% if info %}
+<div class="card status-{{ (ultima_etapa.StatusNome or '---')|lower|replace(' ', '-') }}">
+    <div class="card-header">
+        <div>
+            <button class="btn-auditoria" title="Ver histórico de auditoria"
+                onclick="abrirModalAuditoria('{{ info.SolicitacaoID }}')">
+                🧾
+            </button>
+            <h2>🧍 {{ info.PacienteNome }}</h2>
+            <p class="subtitulo">
+                <b>Solicitação:</b> {{ info.SolicitacaoID }} &nbsp; | &nbsp;
+                <b>Prontuário:</b> {{ info.PacienteID }}
+            </p>
+        </div>
+        <div class="card-actions">
+            <a class="btn secundario" href="{{ url_for('historico.historico_geral') }}">⬅️ Voltar</a>
+        </div>
+    </div>
+
+    <div class="card-info">
+        <div class="info-bloco">
+            <p>👨‍⚕️ <b>Médico:</b> {{ info.MedicoNome or '-' }}</p>
+            <p>🏥 <b>Convênio:</b> {{ info.ConvenioNome or '-' }}</p>
+            <p>🏢 <b>Empresa:</b> {{ info.EmpresaNome or '-' }}</p>
+            <p>🧾 <b>Marca:</b> {{ info.Marca or '-' }}</p>
+        </div>
+
+        <div class="info-bloco">
+            <p>📅 <b>Data Solicitação:</b> {{ info.DataSolicitacao }}</p>
+            <p>📞 <b>Telefone:</b> {{ info.Telefone or '-' }}</p>
+            <p>🦵 <b>Lateralidade:</b> {{ info.Lateralidade or '-' }}</p>
+            <p>🧩 <b>Procedimentos:</b></p>
+            <ul class="proc-list" id="proc-list-{{ info.SolicitacaoID }}">
+                {% for proc in info.Procedimentos %}
+                <li>{{ proc }}</li>
+                {% endfor %}
+                {% if info.Procedimentos|length == 0 %}
+                <li><i>Nenhum procedimento cadastrado</i></li>
+                {% endif %}
+            </ul>
+            {% if info.Procedimentos|length > 3 %}
+            <button class="btn ver-mais">⬇️ Ver mais</button>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="etapa-atual">
+        <p>📍 <b>Etapa Atual:</b>
+            <span class="etapa-label status-{{ (ultima_etapa.StatusNome or '---')|lower|replace(' ', '-') }}">
+                {{ ultima_etapa.StatusNome if ultima_etapa else '---' }}
+            </span>
+        </p>
+        <p>⏱️ <b>Duração nesta etapa:</b> {{ duracao_atual or '-' }}</p>
+        <p>🕒 <b>Tempo total:</b> {{ tempo_total or '-' }}</p>
+    </div>
+</div>
+
+<div class="tabela-container" id="tabela-container">
+    <table class="tabela">
+        <thead>
+            <tr>
+                <th>Etapa</th>
+                <th>Status</th>
+                <th>Data Registro</th>
+                <th>Duração</th>
+                <th>Comentários</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for e in etapas_detalhe %}
+            <tr>
+                <td>{{ e.Posicao }}</td>
+                <td>{{ e.StatusNome }}</td>
+                <td>{{ e.DataRegistro_fmt }}</td>
+                <td>{{ e.DuracaoFormatada }}</td>
+                <td class="col-comentarios">
+                    <button
+                        class="btn btn-ver-comentarios {% if e.TotalComentarios > 0 %}btn-comentarios-ativos{% else %}btn-comentarios-vazio{% endif %}"
+                        data-id="{{ e.StatusHistoricoID }}"
+                        title="{% if e.TotalComentarios > 0 %}Ver {{ e.TotalComentarios }} comentário{{ 's' if e.TotalComentarios > 1 }}{% else %}Sem comentários{% endif %}">
+                        💬 Ver
+                        {% if e.TotalComentarios > 0 %}
+                        <span class="contador-comentarios">{{ e.TotalComentarios }}</span>
+                        {% endif %}
+                    </button>
+                </td>
+
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+<!-- =======================
+       BOTÃO VOLTAR AO TOPO
+======================= -->
+<button id="btnTopo" title="Voltar ao topo">⬆️</button>
+
+<!-- =======================
+       MODAL DE COMENTÁRIOS
+======================= -->
+<div id="modal">
+    <div id="modal-content" role="dialog" aria-modal="true" aria-labelledby="tituloComentarios">
+        <div class="modal-header-historico">
+            <h3 id="tituloComentarios">💬 Comentários da Etapa</h3>
+            <button class="btn-fechar-modal fechar-modal" type="button" aria-label="Fechar">✕</button>
+        </div>
+        <div class="modal-body-historico">
+            <div id="comentarios-list"></div>
+        </div>
+    </div>
+</div>
+{% include 'modal_auditoria.html' %}
+<script>
+    const rotaBase = "{{ url_for('historico.historico_geral') }}";
+</script>
+<!-- =======================
+     ORDENAR POR DURAÇÃO (JS)
+======================= -->
+<script>
+    document.addEventListener("DOMContentLoaded", () => {
+        const cards = Array.from(document.querySelectorAll(".card.status-")); // todos os cards
+        if (cards.length === 0) return;
+
+        // container principal onde estão os cards
+        const container = cards[0].parentElement;
+
+        // função que converte "2d 3h 15min" -> segundos
+        function parseDuracao(texto) {
+            if (!texto) return 0;
+            let total = 0;
+            const dias = texto.match(/(\d+)d/);
+            const horas = texto.match(/(\d+)h/);
+            const minutos = texto.match(/(\d+)min/);
+            const segundos = texto.match(/(\d+)s/);
+            if (dias) total += parseInt(dias[1]) * 86400;
+            if (horas) total += parseInt(horas[1]) * 3600;
+            if (minutos) total += parseInt(minutos[1]) * 60;
+            if (segundos) total += parseInt(segundos[1]);
+            return total;
+        }
+
+        // ordenar os cards do maior para o menor tempo
+        const ordenados = cards.sort((a, b) => {
+            const durA = parseDuracao(a.querySelector(".etapa-atual")?.textContent || "");
+            const durB = parseDuracao(b.querySelector(".etapa-atual")?.textContent || "");
+            return durB - durA; // decrescente
+        });
+
+        // reanexa os cards ao container, já ordenados
+        ordenados.forEach(card => container.appendChild(card));
+
+        console.log("✅ Cards reordenados por duração (maior primeiro)");
+    });
+</script>
+{% if info %}
+<script>
+    document.addEventListener("DOMContentLoaded", () => {
+        // 🔹 Oculta a área de filtros e período quando estiver na tela de etapas
+        const filtros = document.querySelector(".filtros");
+        const periodo = document.querySelector(".periodo-container");
+
+        if (filtros) filtros.style.display = "none";
+        if (periodo) periodo.style.display = "none";
+    });
+</script>
+{% endif %}
+
+
+
+{% endblock %}

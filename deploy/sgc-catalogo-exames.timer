@@ -1,0 +1,14 @@
+[Unit]
+Description=Atualiza o catalogo de exames diariamente
+
+[Timer]
+# O catalogo muda devagar (exame novo cadastrado no MV); uma vez por dia basta.
+# A demanda, que roda na mesma unit, muda todo dia — e a tela filtra por
+# periodo, entao o dado de ontem ja responde as perguntas dela.
+# 03:00 e nao "daily" (meia-noite): evita disputar a janela com o backup das
+# 02:30 que ja existe no crontab.
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

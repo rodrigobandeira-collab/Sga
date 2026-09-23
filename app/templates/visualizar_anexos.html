@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Anexos de {{ pac_nome }}</title>
+    <style>
+        body { font-family: sans-serif; padding: 20px; }
+        ul { list-style: none; padding: 0; }
+        li { margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+    <h2>Anexos de {{ pac_nome }} (Agendamento {{ agendamento_id }})</h2>
+    {% if arquivos %}
+        <ul>
+            {% for arq in arquivos %}
+                <li>
+                    <a href="{{ url_for('uploaded_file', paciente=pac_id, agendamento=agendamento_id, filename=arq) }}"
+                       target="_blank">{{ arq }}</a>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>Sem anexos.</p>
+    {% endif %}
+</body>
+</html>

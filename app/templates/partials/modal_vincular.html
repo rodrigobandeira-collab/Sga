@@ -1,0 +1,25 @@
+<div id="modalVinculo" class="modal-vinculo">
+  <div class="modal-content">
+    <button id="fecharModalVinculo" title="Fechar">✖</button>
+    <h3>Gerenciar Vínculos</h3>
+
+    <div id="vinculoOrientador" class="vinculo-item">
+      <strong>👨‍⚕️ Orientador:</strong>
+      <span class="nome-vinculo" id="orientadorNome">Carregando...</span>
+      <div class="acoes">
+        <button class="btn-vincular" onclick="confirmarVinculo('orientador')">🔗 Vincular</button>
+        <button class="btn-remover" id="removerOrientador" onclick="removerVinculoDireto('orientador')">🗑️</button>
+      </div>
+    </div>
+
+    <div id="vinculoAutorizador" class="vinculo-item">
+      <strong>👩‍💼 Autorizador:</strong>
+      <span class="nome-vinculo" id="autorizadorNome">Carregando...</span>
+      <div class="acoes">
+        <button class="btn-vincular" onclick="confirmarVinculo('autorizador')">🔗 Vincular</button>
+        <button class="btn-remover" id="removerAutorizador" onclick="removerVinculoDireto('autorizador')">🗑️</button>
+      </div>
+    </div>
+  </div>
+</div>
+

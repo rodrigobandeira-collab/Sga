@@ -1,0 +1,238 @@
+/* ============================================================================
+   Modal — Nova solicitação externa
+   Padrão dos demais: overlay escuro + cartão branco com cabeçalho, corpo
+   rolável e rodapé fixo. Usa os tokens do tema (tokens.css).
+   ========================================================================== */
+
+.ext-modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 2600;
+  background: rgba(20, 24, 33, 0.5);
+  backdrop-filter: blur(2px);
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+}
+.ext-modal.aberto { display: flex; }
+
+/* hidden precisa vencer: blocos como .ext-aviso definem display:flex, que
+   sobrepõe o display:none do atributo hidden do navegador. */
+.ext-modal [hidden] { display: none !important; }
+
+.ext-card {
+  background: var(--cor-superficie, #fff);
+  width: 560px;
+  max-width: 100%;
+  max-height: 92vh;
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(16, 24, 40, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: ext-surge 0.18s ease;
+}
+@keyframes ext-surge {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ---------- cabeçalho ---------- */
+.ext-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--cor-borda, #e7e7ea);
+}
+.ext-titulo { margin: 0; font-size: 16px; font-weight: 700; color: var(--cor-texto, #1d1f20); }
+.ext-sub { margin: 3px 0 0; font-size: 12px; color: var(--cor-texto-fraco, #7a7a7d); }
+.ext-codigo { font-weight: 600; color: var(--cor-acao, #416180); }
+.ext-sep { margin: 0 6px; opacity: 0.5; }
+.ext-fechar {
+  border: none; background: transparent; cursor: pointer;
+  font-size: 24px; line-height: 1; color: var(--cor-texto-fraco, #7a7a7d);
+  padding: 2px 6px; border-radius: 8px;
+}
+.ext-fechar:hover { background: var(--cor-superficie-alt, #f5f5f8); color: var(--cor-texto); }
+
+/* ---------- corpo ---------- */
+.ext-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ext-bloco {
+  border: 1px solid var(--cor-borda, #e7e7ea);
+  border-radius: 10px;
+  padding: 12px 14px 14px;
+  margin: 0;
+}
+.ext-bloco legend {
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cor-acao, #416180);
+}
+
+.ext-label {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cor-texto-suave, #5d5d60);
+}
+.ext-label:first-of-type { margin-top: 2px; }
+
+.ext-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  font-size: 13.5px;
+  border: 1px solid var(--cor-borda-forte, #d4d4d7);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--cor-texto, #1d1f20);
+}
+.ext-input:focus {
+  outline: none;
+  border-color: var(--cor-acao-clara, #5980a6);
+  box-shadow: 0 0 0 3px var(--cor-acao-suave, #eef6ff);
+}
+.ext-input[readonly] { background: var(--cor-superficie-alt, #f5f5f8); color: var(--cor-texto-suave); }
+
+.ext-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ext-grid-tel { display: grid; grid-template-columns: 80px 1fr; gap: 12px; }
+
+.ext-hint { margin: 6px 0 0; font-size: 12px; min-height: 16px; }
+.ext-hint.ok   { color: var(--cor-ok, #1e7a4c); }
+.ext-hint.erro { color: var(--cor-erro, #b3261e); }
+
+/* ---------- CPF ---------- */
+.ext-cpf-linha { display: flex; gap: 8px; }
+.ext-cpf-linha .ext-input { flex: 1; }
+
+/* ---------- busca / autocomplete ---------- */
+.ext-busca { position: relative; }
+.ext-opcoes {
+  list-style: none; margin: 4px 0 0; padding: 4px;
+  position: absolute; left: 0; right: 0; top: 100%; z-index: 20;
+  background: #fff;
+  border: 1px solid var(--cor-borda-forte, #d4d4d7);
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(16, 24, 40, 0.16);
+  max-height: 240px; overflow-y: auto;
+  display: none;
+}
+.ext-opcoes.aberta { display: block; }
+.ext-opcoes li {
+  padding: 8px 10px; font-size: 13px; border-radius: 6px; cursor: pointer;
+  color: var(--cor-texto, #1d1f20);
+}
+.ext-opcoes li:hover, .ext-opcoes li.ativo { background: var(--cor-acao-suave, #eef6ff); }
+.ext-opcoes li small { display: block; color: var(--cor-texto-fraco, #7a7a7d); font-size: 11.5px; }
+
+/* ---------- paciente selecionado ---------- */
+.ext-selecionado {
+  margin-top: 10px; padding: 12px;
+  background: var(--cor-acao-suave, #eef6ff);
+  border: 1px solid var(--cor-acao-borda, #b5d9fd);
+  border-radius: 10px;
+}
+.ext-sel-nome { font-weight: 700; font-size: 14px; color: var(--cor-texto, #1d1f20); }
+.ext-sel-meta { display: flex; gap: 14px; margin: 2px 0 4px; font-size: 12px; color: var(--cor-texto-suave); }
+.ext-trocar {
+  margin-top: 8px; border: none; background: transparent; cursor: pointer;
+  font-size: 12px; font-weight: 600; color: var(--cor-acao, #416180); padding: 0;
+  text-decoration: underline;
+}
+
+/* ---------- não encontrado ---------- */
+.ext-aviso {
+  margin-top: 10px; padding: 12px;
+  background: var(--cor-alerta-suave, #fdf5e6);
+  border: 1px solid #efd9a8;
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  font-size: 13px; color: var(--cor-alerta, #9a6300);
+}
+
+/* ---------- cadastro embutido ---------- */
+.ext-cadastro {
+  margin-top: 12px; padding: 14px;
+  border: 1px dashed var(--cor-acao-borda, #b5d9fd);
+  border-radius: 10px;
+  background: #fafcff;
+}
+.ext-cadastro-titulo { font-weight: 700; font-size: 13px; margin-bottom: 4px; color: var(--cor-texto); }
+.ext-cadastro-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* ---------- procedimentos ---------- */
+.ext-proc-lista { display: flex; flex-direction: column; gap: 8px; }
+.ext-proc-linha { display: flex; gap: 8px; align-items: flex-start; }
+.ext-proc-linha .ext-busca { flex: 1; }
+.ext-proc-remover {
+  border: 1px solid var(--cor-borda-forte, #d4d4d7); background: #fff;
+  border-radius: 8px; cursor: pointer; padding: 9px 11px; font-size: 14px; line-height: 1;
+  color: var(--cor-erro, #b3261e);
+}
+.ext-proc-remover:hover { background: var(--cor-erro-suave, #fdeceb); border-color: var(--cor-erro-borda); }
+
+/* ---------- botões ---------- */
+.btn-ext {
+  padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer;
+  border-radius: 8px; border: 1px solid var(--cor-borda-forte, #d4d4d7);
+  background: #fff; color: var(--cor-texto, #1d1f20);
+}
+.btn-ext:hover { background: var(--cor-superficie-alt, #f5f5f8); }
+.btn-ext--acao {
+  border-color: var(--cor-acao, #416180); color: var(--cor-acao, #416180); background: #fff;
+}
+.btn-ext--acao:hover { background: var(--cor-acao-suave, #eef6ff); }
+.btn-ext--add {
+  width: 100%; margin-top: 10px; border-style: dashed;
+  color: var(--cor-acao, #416180); border-color: var(--cor-acao-borda, #b5d9fd);
+}
+.btn-ext--add:hover { background: var(--cor-acao-suave, #eef6ff); }
+.btn-ext--salvar {
+  background: var(--cor-acao, #416180); border-color: var(--cor-acao, #416180); color: #fff;
+}
+.btn-ext--salvar:hover { background: var(--cor-acao-hover, #2c455d); }
+.btn-ext:disabled { opacity: 0.55; cursor: progress; }
+
+/* ---------- rodapé ---------- */
+.ext-foot {
+  display: flex; justify-content: flex-end; gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--cor-borda, #e7e7ea);
+  background: var(--cor-superficie-alt, #f5f5f8);
+}
+
+@media (max-width: 560px) {
+  .ext-grid2 { grid-template-columns: 1fr; }
+}
+
+/* ---------- ações e detalhe do paciente selecionado ---------- */
+.ext-sel-acoes { display: flex; gap: 16px; margin-top: 8px; }
+.ext-detalhe {
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px dashed var(--cor-acao-borda, #b5d9fd);
+  display: grid; gap: 4px;
+}
+.ext-detalhe-load { font-size: 12px; color: var(--cor-texto-fraco, #7a7a7d); }
+.ext-det-item {
+  display: grid; grid-template-columns: 120px 1fr; gap: 10px;
+  font-size: 12.5px;
+}
+.ext-det-item span { color: var(--cor-texto-fraco, #7a7a7d); }
+.ext-det-item b { color: var(--cor-texto, #1d1f20); font-weight: 600; }
+
+/* endereço: logradouro largo + número estreito */
+.ext-grid-end { display: grid; grid-template-columns: 1fr 90px; gap: 12px; }
+@media (max-width: 560px) { .ext-grid-end { grid-template-columns: 1fr; } }

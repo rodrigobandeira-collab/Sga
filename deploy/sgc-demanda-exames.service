@@ -1,0 +1,15 @@
+[Unit]
+Description=SGC - Atualiza a demanda de exames (tela Todas as solicitacoes)
+After=network.target mariadb.service
+
+[Service]
+Type=oneshot
+User=administrador
+WorkingDirectory=/home/administrador/www/Cirurgia
+Environment="LD_LIBRARY_PATH=/home/administrador/www/Repasse Médico/instantclient-basic-linux.x64-23.26.1.0.0/instantclient_23_26"
+# Janela curta: esta rodada é só para os pedidos recentes chegarem à tela logo.
+# A carga de meio ano continua na diária (sgc-catalogo-exames.service).
+Environment="MV_DEMANDA_LOOKBACK_DAYS=7"
+ExecStart=/home/administrador/www/Cirurgia/.venv/bin/python sincronizar_exames_mv.py --demanda
+StandardOutput=append:/home/administrador/www/Cirurgia/sincronizacao_exames.log
+StandardError=append:/home/administrador/www/Cirurgia/sincronizacao_exames.log

@@ -1,0 +1,14 @@
+<div id="modalStatus" class="modal-status">
+    <div class="modal-content">
+        <h3>Selecionar Próximo Status</h3>
+        <select id="selectStatus">
+            {% for status in status_list %}
+            <option value="{{ status.StatusID }}">{{ status.StatusNome }}</option>
+            {% endfor %}
+        </select>
+        <div style="margin-top:12px;">
+            <button id="btnConfirmStatus" class="btn">Confirmar</button>
+            <button id="btnCancelStatus" class="btn" style="background:#aaa;">Cancelar</button>
+        </div>
+    </div>
+</div>

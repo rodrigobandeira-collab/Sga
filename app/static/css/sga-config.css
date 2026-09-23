@@ -1,0 +1,353 @@
+/* =============================================================================
+   Configurações no padrão SGA
+   -----------------------------------------------------------------------------
+   A tela nasceu na casca antiga, com CSS próprio (config_usuarios.css): fonte
+   Inter, azul #2563eb, abas em pílula com degradê, títulos de 2.5em. Aquele
+   arquivo continua carregado porque desenha os componentes que só existem
+   aqui (fluxo de status, etapas com arrastar, menus de etapa). Este vem DEPOIS
+   e faz duas coisas:
+
+     1. reaponta as variáveis dele para os tokens do sga.css, o que já acerta
+        cor, borda e fundo de tudo que ele desenha;
+     2. redesenha no padrão SGA o que é comum às telas: cabeçalho, abas,
+        cartões, tabelas, botões, campos, selos e modais.
+============================================================================= */
+
+:root {
+  --primary-color: var(--primary);
+  /* Mesmos nomes do sga.css, com sentido diferente lá no config_usuarios.css
+     (ali --primary-light é fundo claro; aqui é o azul da borda de foco). Ficam
+     os valores do SGA, e o que o CSS antigo pintava de fundo claro com ela é
+     repintado abaixo. Nada de var(--primary-hover) apontando para si mesma:
+     isso invalida a variável e apaga o hover dos botões. */
+  --primary-hover: oklch(0.48 0.13 250);
+  --primary-light: oklch(0.62 0.13 250);
+  --background-color: var(--bg);
+  --card-background: var(--surface);
+  --text-color: var(--ink);
+  --text-light: var(--ink-3);
+  --border-color: var(--border);
+  --success-color: var(--success);
+  --danger-color: var(--alert-ink);
+  --warning-color: var(--warn-ink);
+  --info-color: var(--primary);
+  --shadow-sm: none;
+  --shadow-md: var(--shadow-card);
+  --shadow-lg: 0 20px 48px rgba(20, 28, 38, .22);
+  --font-family-base: var(--font);
+  --font-size-base: 13px;
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+}
+body { font-family: var(--font); font-size: 13px; line-height: 1.45; background: var(--bg); color: var(--ink); }
+
+/* Cabeçalho: o page-header do sga.css, com as abas no pé. */
+.page-header { margin-bottom: 0; }
+.page-header .page-title { font-size: 21px; }
+
+/* Abas: sublinhado, como as de Convênios e Tipos de anexo. */
+.page-header .tabs {
+  display: flex; gap: 2px; margin: 14px 0 0; padding: 0;
+  background: none; border: 0; border-radius: 0; box-shadow: none;
+  overflow-x: auto; scrollbar-width: thin;
+}
+.page-header .tab {
+  flex: none; display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  background: none; box-shadow: none; transform: none;
+  font: inherit; font-size: 13px; font-weight: 500; color: var(--ink-3); cursor: pointer;
+}
+.page-header .tab i { font-size: 12px; opacity: .75; }
+.page-header .tab:hover:not(.active) { background: none; color: var(--ink); }
+.page-header .tab.active {
+  background: none; box-shadow: none; transform: none;
+  color: var(--ink); font-weight: 600; border-bottom-color: var(--primary);
+}
+.page-header .tab.active i { color: var(--primary); opacity: 1; }
+.page-header .tab:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 6px 6px 0 0; }
+
+/* Área de conteúdo. */
+.config-container { padding: 0; }
+.aba { animation: none; }
+
+/* Cartões. */
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: none; padding: 16px; margin-bottom: 16px; overflow: hidden;
+}
+/* Cartão de tabela: a tabela encosta nas bordas. */
+.card:has(> .table-wrapper) { padding: 0; }
+.card:hover { box-shadow: none; transform: none; }
+.card-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 16px; margin: -16px -16px 14px; border-bottom: 1px solid var(--divider); background: var(--surface);
+}
+.card:has(> .table-wrapper) > .card-header { margin: 0; }
+.card-header h2, .card h3 {
+  margin: 0; font-size: 14px; font-weight: 600; color: var(--ink);
+  display: flex; align-items: center; gap: 8px;
+}
+.card-header h2 i, .card h3 i { color: var(--ink-3); font-size: 13px; }
+.card-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card-desc, .card-subtitle, .modal-subtitle, .vinculos-intro { font-size: 12.5px; color: var(--ink-3); }
+.cfg-count {
+  font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+  background: var(--divider); color: var(--ink-2);
+}
+
+/* Busca e filtros no cabeçalho do cartão. */
+.config-search { display: flex; align-items: center; gap: 0; position: relative; }
+.config-search-input, .cfg-filter, .etapas-tela-select, .menu-etapa-add-select,
+.card input[type="text"], .card input[type="search"], .card select {
+  height: 34px; box-sizing: border-box; border: 1px solid var(--border-field); border-radius: 8px;
+  padding: 0 10px; font: inherit; font-size: 13px; background: var(--surface); color: var(--ink);
+}
+.config-search-input { width: 240px; padding-left: 12px; }
+.config-search .btn-secondary { display: none; }   /* a busca já filtra ao digitar */
+.config-search-input:focus, .cfg-filter:focus, .card select:focus, .card input:focus {
+  outline: none; border-color: var(--primary-light); box-shadow: var(--focus);
+}
+
+/* Tabelas. */
+.table-wrapper { border: 0; border-radius: 0; box-shadow: none; overflow-x: auto; }
+.card table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.card thead th {
+  position: sticky; top: 0; z-index: 1;
+  padding: 9px 14px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+  font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--label); text-align: left; white-space: nowrap;
+}
+.card tbody td {
+  padding: 9px 14px; border-bottom: 1px solid var(--divider); vertical-align: middle; color: var(--ink);
+}
+.card tbody tr:hover { background: var(--row-hover); }
+.card tbody tr:last-child td { border-bottom: 0; }
+.card tbody a { color: var(--primary-ink); }
+.empty-state { padding: 28px 14px !important; text-align: center; color: var(--ink-3); }
+
+.cfg-person { display: inline-flex; align-items: center; gap: 10px; }
+.cfg-person strong { font-weight: 600; }
+.cfg-avatar {
+  width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--info-bg); color: var(--info-ink); font-size: 11px; font-weight: 700;
+}
+.cfg-tablebar {
+  display: flex; align-items: center; gap: 10px; padding: 9px 16px; margin: 0;
+  border-top: 1px solid var(--divider); background: var(--surface-2);
+  font-size: 12px; color: var(--ink-3);
+}
+.cfg-tablebar .end { display: none; }   /* paginação nunca foi ligada */
+
+/* Selos. */
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: 999px; border: 0;
+  font-size: 11.5px !important; font-weight: 600; line-height: 1.5;
+  background: var(--divider); color: var(--ink-2);
+}
+.badge-info { background: var(--info-bg); color: var(--info-ink); }
+.badge-success { background: oklch(0.95 0.04 155); color: var(--success-hover); }
+
+/* Botões. */
+.btn-primary, .btn-secondary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 34px; padding: 0 14px; border-radius: 8px; box-shadow: none; transform: none;
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.btn-primary { border: 0; background: var(--primary); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--primary-hover); transform: none; box-shadow: none; }
+.btn-secondary { border: 1px solid var(--border-field); background: var(--surface); color: var(--ink); font-weight: 500; }
+.btn-secondary:hover:not(:disabled) { background: var(--surface-2); transform: none; }
+.btn-primary:focus-visible, .btn-secondary:focus-visible { outline: none; box-shadow: var(--focus); }
+.btn-sm { height: 30px; padding: 0 11px; font-size: 12px; }
+
+.btn-icon {
+  width: 30px !important; height: 30px !important; min-width: 30px !important; min-height: 30px !important;
+  display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--surface);
+  color: var(--ink-2); cursor: pointer; box-shadow: none; transform: none; font-size: 12.5px;
+}
+.btn-icon:hover { background: var(--surface-2); color: var(--ink); transform: none; }
+.btn-icon.delete, .btn-icon.deactivate { color: var(--alert-ink); }
+.btn-icon.delete:hover, .btn-icon.deactivate:hover { background: var(--alert-bg); border-color: transparent; }
+.btn-icon:focus-visible { outline: none; box-shadow: var(--focus); }
+
+/* Modais. */
+.modal { background: rgba(20, 28, 38, .45); backdrop-filter: none; }
+.modal-content {
+  width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto;
+  padding: 20px 22px; border: 0; border-radius: 12px;
+  background: var(--surface); box-shadow: 0 20px 48px rgba(20, 28, 38, .25);
+  animation: none;
+}
+.modal-content h2 {
+  margin: 0 32px 4px 0; font-size: 17px; font-weight: 600; color: var(--ink);
+  display: flex; align-items: center; gap: 8px;
+}
+.modal-content h2 i { display: none; }
+.modal-content .close {
+  position: absolute; top: 12px; right: 12px; width: 32px; height: 32px;
+  border: 0; border-radius: 6px; background: transparent;
+  font-size: 20px; line-height: 1; color: var(--ink-3); cursor: pointer;
+}
+.modal-content .close:hover { background: var(--surface-2); color: var(--ink); }
+.modal-subtitle { margin: 0 0 16px; }
+
+/* Formulários. */
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.form-group { display: flex; flex-direction: column; gap: 5px; margin: 0; }
+.form-group.full { grid-column: 1 / -1; }
+.form-group > label { font-size: 12px; font-weight: 600; color: var(--ink-2); margin: 0; }
+.form-group input[type="text"], .form-group input[type="email"], .form-group input[type="password"],
+.form-group input[type="tel"], .form-group select, .form-group textarea {
+  height: 36px; box-sizing: border-box; width: 100%;
+  border: 1px solid var(--border-field); border-radius: 8px; padding: 0 12px;
+  font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); box-shadow: none;
+}
+.form-group textarea { height: auto; min-height: 80px; padding: 8px 12px; }
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus {
+  outline: none; border-color: var(--primary-light); box-shadow: var(--focus);
+}
+.form-hint { margin: 0; font-size: 11.5px; color: var(--label); }
+.form-actions {
+  display: flex; justify-content: flex-end; gap: 8px;
+  margin: 18px -22px -20px; padding: 14px 22px;
+  border-top: 1px solid var(--divider); background: var(--surface-2);
+}
+.card .form-actions { margin: 14px 0 0; padding: 12px 0 0; background: none; }
+
+/* Marcas e perfis como chips (caixa escondida, rótulo aceso quando marcado). */
+.checkbox-group { display: flex; flex-wrap: wrap; gap: 8px; }
+.checkbox-item {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0;
+  height: 32px; padding: 0 12px; border: 1px dashed var(--border-field); border-radius: 999px;
+  background: var(--surface); color: var(--ink-3); font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.checkbox-item input { accent-color: var(--primary); margin: 0; }
+.checkbox-item:has(input:checked) {
+  border-style: solid; border-color: var(--info-ink); background: var(--info-bg); color: var(--info-ink);
+}
+
+/* Vínculos: formulários em grade. */
+.vinculos-grid { gap: 16px; }
+.form-vinculo { padding: 0; }
+
+/* O que o CSS antigo pintava com --primary-light como fundo claro (a lista
+   saiu dos seletores dele que usam a variável em background). Hover de linha,
+   de botão e de chip já têm cor própria acima. */
+code, .vinculos-intro, .fluxo-card-header, .etapa-card, .etapa-ordem,
+.menu-etapa-card-header, .menu-etapa-status-ordem {
+  background: var(--info-bg);
+}
+.checkbox-item:hover:not(:has(input:checked)) { background: var(--surface-2); }
+
+/* -----------------------------------------------------------------------------
+   Ajustes para ficar igual ao artboard "Configurações — usuários"
+----------------------------------------------------------------------------- */
+/* O CSS antigo fazia do .page-header uma linha flex: as abas iam para o lado
+   do título. Aqui é bloco: título em cima, abas embaixo. */
+.page-header { display: block; }
+.page-header .page-header__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.page-header .page-header__top .page-actions [hidden] { display: none; }
+.cfg-tab-qt {
+  font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  background: var(--divider); color: var(--ink-2);
+}
+.page-header .tab.active .cfg-tab-qt { background: var(--info-bg); color: var(--info-ink); }
+
+/* Barra de filtros acima da lista: tudo numa linha, contagem à direita. */
+.cfg-barra { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
+.cfg-barra .config-search-input, .cfg-barra .cfg-filter {
+  width: auto; min-width: 0; height: 36px; border-radius: 8px; font-size: 13px;
+}
+.cfg-barra .cfg-barra__busca { width: 300px; }
+.cfg-barra .cfg-filter { padding-right: 28px; }
+.cfg-barra__qt { margin-left: auto; font-size: 12.5px; color: var(--ink-3); }
+.card-header-actions input, .card-header-actions select { width: auto; }
+
+/* Lista de usuários. */
+.cfg-card-lista { padding: 0; }
+.cfg-tabela tbody td { padding: 10px 16px; }
+.cfg-tabela thead th { padding: 9px 16px; }
+.cfg-person__txt { display: flex; flex-direction: column; min-width: 0; }
+.cfg-person__txt strong { font-weight: 600; white-space: nowrap; }
+.cfg-person__txt small { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.cfg-mono { font-family: var(--mono); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.cfg-vinculo { max-width: 260px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cfg-vazio { color: var(--label); }
+.cfg-col-acoes { width: 1%; text-align: right; white-space: nowrap; }
+.cfg-tabela .acoes-buttons { display: inline-flex; gap: 6px; justify-content: flex-end; }
+
+/* Avatares em cores variadas, como no artboard. */
+.cfg-avatar { width: 32px; height: 32px; color: #fff; font-size: 11.5px; }
+.cfg-cor--0 { background: #2a75ba; } .cfg-cor--1 { background: #0f6e56; }
+.cfg-cor--2 { background: #993c1d; } .cfg-cor--3 { background: #534ab7; }
+.cfg-cor--4 { background: #854f0b; } .cfg-cor--5 { background: #185fa5; }
+
+/* Selos: sem caixa alta nem espaçamento de letra (vinham do CSS antigo). */
+.badge, td .badge {
+  text-transform: none; letter-spacing: 0; font-family: var(--font);
+  margin: 1px 4px 1px 0; white-space: nowrap;
+}
+td .badge:not(.badge-info):not(.badge-alerta):not(.badge-success) {
+  border-radius: 4px; padding: 1px 6px; font-size: 11px !important;
+  background: var(--divider); color: var(--ink-2);
+}
+.badge-alerta { background: var(--alert-bg); color: var(--alert-ink); }
+.cfg-count { font-family: var(--font); }
+
+/* Perfil: uma cor por perfil (pelo tamanho do nome — estável, sem tabela). */
+.badge.cfg-perfil--0 { background: #ede7fb; color: #4f2d9e; }
+.badge.cfg-perfil--1 { background: var(--info-bg); color: var(--info-ink); }
+.badge.cfg-perfil--2 { background: oklch(0.95 0.04 155); color: var(--success-hover); }
+.badge.cfg-perfil--3 { background: var(--warn-bg); color: var(--warn-ink); }
+.badge.cfg-perfil--4 { background: #e3f4f4; color: #0b5c5c; }
+
+/* -----------------------------------------------------------------------------
+   Demais abas no mesmo formato da de Usuários
+----------------------------------------------------------------------------- */
+.page-header .page-actions .cfg-acao-aba[hidden] { display: none; }
+.cfg-intro { margin: 0 0 12px; font-size: 13px; color: var(--ink-3); }
+.cfg-barra__rotulo { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--label); }
+.cfg-barra .etapas-tela-select { min-width: 240px; }
+.cfg-barra .btn-primary, .cfg-barra .btn-secondary { height: 36px; }
+
+/* Vínculos: três cartões lado a lado; botões no pé de cada um. */
+.cfg-vinculos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.cfg-vinculos .card { margin: 0; display: flex; flex-direction: column; }
+.cfg-vinculos .card h3 { margin-bottom: 2px; }
+.cfg-vinculos .card-desc { margin: 0 0 14px; }
+.cfg-vinculos .form-vinculo { display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.cfg-vinculos .form-actions {
+  margin: auto -16px -16px; padding: 12px 16px;
+  border-top: 1px solid var(--divider); background: var(--surface-2);
+}
+@media (max-width: 1100px) { .cfg-vinculos { grid-template-columns: minmax(0, 1fr); } }
+
+/* Cartões que os scripts montam (fluxo de status, telas, menus de etapa). */
+.fluxo-status-cards, .menu-etapa-lista { display: grid; gap: 12px; }
+.fluxo-card, .menu-etapa-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: none; overflow: hidden;
+}
+.fluxo-card:hover, .menu-etapa-card:hover { box-shadow: none; transform: none; border-color: var(--border-field); }
+.fluxo-card-header, .menu-etapa-card-header {
+  background: var(--surface); padding: 12px 16px; border-bottom: 1px solid var(--divider);
+}
+.fluxo-card-nome { font-weight: 600; color: var(--ink); }
+.fluxo-card-id { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
+.fluxo-card-body, .menu-etapa-card-body { padding: 12px 16px; }
+.fluxo-destino-tag {
+  border-radius: 999px; font-size: 12px; font-weight: 600;
+  background: var(--info-bg); color: var(--info-ink); border: 0;
+}
+.fluxo-label { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--label); }
+.etapa-card { border-radius: 8px; border: 1px solid var(--border); background: var(--info-bg); }
+.etapa-arrow { color: var(--label); }
+.etapa-item { border-radius: 8px; border: 1px solid var(--border); background: var(--surface); }
+.etapas-preview-container:empty::before {
+  content: "Escolha uma tela acima para ver as etapas dela.";
+  display: block; padding: 18px 0; text-align: center; color: var(--ink-3);
+}

@@ -1,0 +1,129 @@
+/* =============================================================================
+   SGC — Diálogo do sistema (confirmação e aviso)
+   -----------------------------------------------------------------------------
+   Substitui as caixas nativas do navegador — aquelas com "192.168.1.90:5051
+   diz" no topo, botão verde do sistema operacional e nenhuma relação com o
+   resto da tela.
+
+   Mesma linguagem do .dialog que já existe em sgc.css (o "Enviar para
+   autorização?"), só que montado pelo JS e disponível em qualquer tela.
+   Os tokens têm fallback em hex porque as telas antigas não carregam sga.css.
+
+   Carregado em todas as bases: o dialogo.js troca o window.alert por este, de
+   modo que as 218 chamadas espalhadas pelo sistema passam a usá-lo sem que
+   nenhuma delas precise ser reescrita.
+============================================================================= */
+.dlg-fundo {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;              /* acima dos modais, que ficam em 1000-1010 */
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgba(20, 28, 38, .45);
+    animation: dlg-surge .12s ease-out;
+}
+.dlg-fundo[hidden] { display: none; }
+
+.dlg {
+    width: min(420px, 100%);
+    padding: 18px;
+    background: var(--surface, #fff);
+    border: 1px solid var(--border, #e2e5ea);
+    border-radius: var(--r-10, 10px);
+    box-shadow: 0 16px 48px rgba(20, 28, 38, .22);
+    font-family: var(--font, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+    animation: dlg-entra .14s ease-out;
+}
+
+.dlg-titulo {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--ink, #1c2126);
+}
+
+.dlg-texto {
+    margin: 8px 0 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--ink-2, #4a535e);
+    white-space: pre-line;       /* preserva as quebras dos alert() antigos */
+    overflow-wrap: anywhere;
+}
+.dlg-texto:empty { display: none; }
+
+/* Destaque do que será afetado — nome do arquivo, do paciente, do registro. */
+.dlg-alvo {
+    margin-top: 12px;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    color: var(--ink, #1c2126);
+    background: var(--surface-2, #f7f8fa);
+    border: 1px solid var(--divider, #eef0f3);
+    border-radius: var(--r-8, 8px);
+    overflow-wrap: anywhere;
+}
+
+.dlg-acoes {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 18px;
+}
+
+/* Botões próprios: as telas chamam a primária ora de .btn-primary, ora de
+   .btn--primary, e este diálogo aparece nas duas gerações. */
+.dlg-btn {
+    padding: 8px 14px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--ink, #1c2126);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-field, #d7dbe1);
+    border-radius: var(--r-8, 8px);
+    cursor: pointer;
+}
+.dlg-btn:hover { background: var(--surface-2, #f7f8fa); }
+.dlg-btn:focus-visible {
+    outline: 2px solid var(--primary, #3d5fa8);
+    outline-offset: 2px;
+}
+
+.dlg-btn--ok {
+    border-color: transparent;
+    background: var(--primary, #3d5fa8);
+    color: #fff;
+    font-weight: 600;
+}
+.dlg-btn--ok:hover { background: var(--primary-hover, #32508f); }
+
+/* Vermelho só para o que destrói. É o que separa "Remover este anexo?" de
+   "Enviar para autorização?" antes de o usuário ler a frase. */
+.dlg-btn--perigo {
+    border-color: transparent;
+    background: var(--alert-ink, #b3261e);
+    color: #fff;
+    font-weight: 600;
+}
+/* Precisa repetir o background: .dlg-btn:hover tem especificidade maior que
+   .dlg-btn--perigo e, sem esta linha, o vermelho virava cinza sob o cursor. */
+.dlg-btn--perigo:hover {
+    background: var(--alert-ink, #b3261e);
+    filter: brightness(.88);
+}
+
+@media (max-width: 480px) {
+    .dlg-acoes { flex-direction: column-reverse; }
+    .dlg-acoes .dlg-btn { width: 100%; }
+}
+
+@keyframes dlg-surge { from { opacity: 0 } to { opacity: 1 } }
+@keyframes dlg-entra { from { opacity: 0; transform: translateY(-6px) } to { opacity: 1; transform: none } }
+
+@media (prefers-reduced-motion: reduce) {
+    .dlg-fundo, .dlg { animation: none; }
+}

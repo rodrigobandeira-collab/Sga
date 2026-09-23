@@ -1,0 +1,540 @@
+/* =========================
+   Reset básico
+========================= */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+
+body {
+  background: #f7f8fa;
+  color: #2c3e50;
+  padding: 20px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+h1 {
+  text-align: center;
+  font-size: 26px;
+  margin-bottom: 15px;
+  color: #2a3b59;
+}
+
+.agenda-subtitle {
+  text-align: center;
+  font-size: 13px;
+  color: #6b7280;
+  margin-bottom: 14px;
+}
+
+/* =========================
+   Layout principal
+========================= */
+.container-principal {
+  display: flex;
+  flex-direction: row;
+  gap: 20px;
+  height: 100vh;
+  overflow: hidden;
+  padding-right: 20px;
+}
+
+/* ======= LADO ESQUERDO (calendário) ======= */
+.container-agenda {
+  flex: 0 0 auto;
+  background: #fff;
+  padding: 20px;
+  border-radius: 10px;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+  align-self: flex-start;
+  position: sticky;
+  top: 20px;
+}
+
+.calendar-container {
+  width: 320px;
+  min-width: 320px;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  text-align: center;
+  margin: 0 auto;
+  overflow: visible;
+}
+
+.calendar-container h2 {
+  margin-bottom: 10px;
+  color: #2c3e50;
+}
+
+.calendar-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.btn-calendario {
+  background: #eef2ff;
+  color: #1d4ed8;
+  border: 1px solid #c7d2fe;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.btn-calendario:hover {
+  background: #e0e7ff;
+}
+
+.btn-hoje {
+  background: #eef2ff;
+  color: #1d4ed8;
+  border-color: #c7d2fe;
+}
+
+.btn-hoje:hover {
+  background: #e0e7ff;
+}
+
+#calendar {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.calendar-container .flatpickr-calendar {
+  width: 100% !important;
+  min-width: 292px;
+  box-shadow: none;
+  border: 1px solid #e5e7eb;
+}
+
+.calendar-container .flatpickr-months {
+  padding: 6px 4px;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.calendar-container .flatpickr-month {
+  color: #1f2a44;
+  font-weight: 600;
+}
+
+.calendar-container .flatpickr-weekdays {
+  margin-top: 6px;
+}
+
+.calendar-container .flatpickr-weekday {
+  color: #64748b;
+  font-weight: 600;
+  font-size: 12px;
+  overflow: visible;
+}
+
+.calendar-container .flatpickr-day {
+  border-radius: 8px;
+  height: 34px;
+  line-height: 34px;
+  margin: 1px 0;
+}
+
+.calendar-container .flatpickr-day:hover {
+  background: #e8f4fd;
+  color: #1d4ed8;
+}
+
+.calendar-container .flatpickr-day.selected,
+.calendar-container .flatpickr-day.startRange,
+.calendar-container .flatpickr-day.endRange {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+
+.calendar-container .flatpickr-day.today {
+  border-color: #94a3b8;
+}
+
+/* ======= LADO DIREITO (filtros + cards) ======= */
+.container-interno {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 40px);
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+  overflow: hidden visible;
+}
+
+/* =========================
+   Filtros e contadores
+========================= */
+.container-filtros {
+  padding: 20px;
+  border-bottom: 1px solid #ddd;
+  background: #fff;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+#agenda-counter {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 15px;
+  justify-content: center;
+}
+
+.badge {
+  background-color: #007bff;
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.badge-procedimentos {
+  background-color: #16a085;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.filter-bar select,
+.filter-bar input {
+  flex: 1;
+  padding: 8px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font-size: 14px;
+  min-width: 200px;
+}
+
+/* =========================
+   Cards
+========================= */
+.container-cards {
+  flex: 1;
+  padding: 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  background: #f8f9fb;
+}
+
+/* Scrollbar suave */
+.container-cards::-webkit-scrollbar {
+  width: 8px;
+}
+.container-cards::-webkit-scrollbar-thumb {
+  background-color: rgba(0, 0, 0, 0.25);
+  border-radius: 4px;
+}
+
+/* Área dos cards */
+.agenda-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+/* =========================
+   CARD REFINADO (layout vertical)
+========================= */
+.card {
+  background: #fff;
+  border: 1px solid #e0e0e0;
+  border-radius: 10px;
+  padding: 16px 18px;
+  position: relative;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+/* Cabeçalho */
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 1px solid #eee;
+  padding-bottom: 6px;
+  margin-bottom: 10px;
+}
+
+.card-header h3 {
+  font-size: 1rem;
+  color: #003366;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.card-header small {
+  color: #666;
+  font-size: 0.85rem;
+}
+
+/* Status */
+.status-info {
+  flex-shrink: 0;
+}
+.status {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: #eef2f7;
+  color: #333;
+  text-transform: uppercase;
+}
+
+/* =========================
+   Corpo do card (informações empilhadas)
+========================= */
+.card-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.92rem;
+  color: #2f2f2f;
+  line-height: 1.5;
+}
+
+.card-body div {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.card-body strong {
+  display: inline-block;
+  font-weight: 600;
+  color: #003366;
+  margin-right: 4px;
+}
+
+/* =========================
+   Bloco de Reagendamento
+========================= */
+.reagendamento-info {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #ccc;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.9rem;
+  color: #333;
+}
+
+.reagendamento-info::before {
+  content: "🔁 Reagendado";
+  font-weight: 600;
+  color: #004085;
+  font-size: 0.9rem;
+  margin-bottom: 4px;
+}
+
+.reagendamento-info div {
+  display: block;
+}
+
+.reagendamento-info strong {
+  color: #004085;
+  font-weight: 600;
+}
+
+/* =========================
+   Rodapé
+========================= */
+.card-footer {
+  border-top: 1px solid #eee;
+  margin-top: 12px;
+  padding-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn {
+  border: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 0.83rem;
+  font-weight: 600;
+  transition: background 0.2s ease;
+  color: #fff;
+}
+.btn-anexar { background: #17a2b8; }
+.btn-comentar { background: #6f42c1; }
+.btn-finalizar { background: #28a745; }
+.btn-secundario { background: #ffc107; color: #333; }
+.btn-alerta { background: #fd7e14; }
+.btn-cancelar { background: #dc3545; }
+
+.btn:hover:not(.btn-disabled) {
+  filter: brightness(1.1);
+}
+
+/* Badge de Procedimentos */
+.badge-proc {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  background: #007bff;
+  color: #fff;
+  font-size: 0.7rem;
+  padding: 4px 7px;
+  border-radius: 50%;
+  font-weight: bold;
+}
+
+/* =========================
+   Cores dos Status
+========================= */
+.status-agendado {
+  background: #f9fff9;
+  border-left: 4px solid #28a745;
+}
+.status-reagendado {
+  background: #f7fbff;
+  border-left: 4px solid #007bff;
+}
+.status-nao-realizara {
+  background: #fff6f6;
+  border-left: 4px solid #e74c3c;
+}
+.status-faltou {
+  background: #fff8f8;
+  border-left: 4px solid #c0392b;
+}
+.status-autorizacao {
+  background: #f7fffa;
+  border-left: 4px solid #16a085;
+}
+.status-aguardando {
+  background: #fafafa;
+  border-left: 4px solid #bbb;
+}
+
+/* =========================
+   Bloqueado
+========================= */
+.card.bloqueado {
+  opacity: 0.65;
+  filter: grayscale(0.3);
+  pointer-events: none;
+}
+
+/* =========================
+   Responsivo
+========================= */
+@media (max-width: 768px) {
+  .card-body strong {
+    min-width: 100px;
+  }
+
+  .card-footer {
+    flex-direction: column;
+  }
+
+  .card-footer .btn {
+    width: 100%;
+  }
+}
+
+/* ===============================
+   🔔 Toast Notification
+=============================== */
+.toast-container {
+  position: fixed;
+  bottom: 25px;
+  right: 25px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.toast {
+  min-width: 240px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  font-size: 15px;
+  color: #fff;
+  opacity: 0;
+  transform: translateY(20px);
+  animation: toast-slide 0.4s ease forwards;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+}
+
+.toast.success { background: #2ecc71; }
+.toast.error { background: #e74c3c; }
+.toast.warning { background: #f39c12; }
+.toast.info { background: #3498db; }
+
+@keyframes toast-slide {
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes toast-fade-out {
+  to { opacity: 0; transform: translateY(20px); }
+}
+/* ===============================
+   Estilo flatpickr (campo de data)
+=============================== */
+.flatpickr-input {
+    background-color: #fff !important;
+    border: 1px solid #ccc !important;
+    border-radius: 6px !important;
+    padding: 8px 10px !important;
+    font-size: 14px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    color: #2c3e50 !important;
+    transition: 0.2s ease !important;
+}
+
+.flatpickr-input:focus {
+    border-color: #3498db !important;
+    box-shadow: 0 0 4px rgba(52, 152, 219, 0.4) !important;
+}
+/* =========================
+   Botão Editar Paciente
+========================= */
+.btn-editar {
+  background: #3498db;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 6px 12px;
+  font-size: 0.83rem;
+  font-weight: 600;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.btn-editar:hover {
+  background: #2c80b4;
+  transform: translateY(-1px);
+}
+
+.btn-editar:active {
+  transform: translateY(0);
+}

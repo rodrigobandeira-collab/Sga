@@ -1,0 +1,54 @@
+{# Formatações de exibição.
+
+   São MACROS, e não filtros registrados em app/__init__.py, de propósito: um
+   filtro só passa a existir depois de reiniciar o serviço, e até lá todo
+   template que o usasse falha ao COMPILAR ("No filter named ..."), derrubando
+   a tela inteira. Macro é lida do disco junto com o template. #}
+
+{% macro telefone(valor) -%}
+{%- if not valor -%}—
+{%- else -%}
+  {%- set d = valor|string|replace('(','')|replace(')','')|replace('-','')|replace(' ','')|replace('.','')|replace('+','') -%}
+  {%- if d|length == 11 and d.isdigit() -%}({{ d[:2] }}) {{ d[2:7] }}-{{ d[7:] }}
+  {%- elif d|length == 10 and d.isdigit() -%}({{ d[:2] }}) {{ d[2:6] }}-{{ d[6:] }}
+  {%- else -%}{{ valor }}
+  {%- endif -%}
+{%- endif -%}
+{%- endmacro %}
+
+{# Espera em escala legível — espelha app/services/helpers.py:formatar_espera.
+   Segundos, minutos, horas e dias. Existe aqui só para o caminho defensivo do
+   index.html, quando a rota não preparou os cards; a conta de verdade é feita
+   no servidor. #}
+{% macro espera(segundos) -%}
+{%- set s = (segundos or 0)|int -%}
+{%- if s <= 0 -%}—
+{%- elif s < 60 -%}{{ s }}s
+{%- elif s < 3600 -%}{{ (s // 60) }}min
+{%- elif s < 86400 -%}
+  {%- set h = s // 3600 -%}{%- set m = (s % 3600) // 60 -%}
+  {{ h }}h{% if m %} {{ m }}min{% endif %}
+{%- else -%}
+  {%- set d = s // 86400 -%}
+  {%- if d == 1 -%}1 dia{%- else -%}{{ d }} dias{%- endif -%}
+{%- endif -%}
+{%- endmacro %}
+
+{# Lista de procedimentos de uma guia.
+
+   O card mostrava só o primeiro (`|first`), embora o rótulo já dissesse
+   "2 procedimentos" — quem lia via o número e um nome só. E há guias com o
+   MESMO procedimento repetido (facectomia nos dois olhos, por exemplo), então
+   remover duplicados esconderia um procedimento de verdade: repetidos viram
+   "2× Nome". #}
+{% macro procedimentos(lista) -%}
+{%- set itens = lista or [] -%}
+{%- if not itens -%}—
+{%- else -%}
+  {%- for nome in itens|unique -%}
+    {%- set qtd = itens|select('equalto', nome)|list|length -%}
+    {%- if not loop.first %} · {% endif -%}
+    {%- if qtd > 1 %}{{ qtd }}× {% endif %}{{ nome }}
+  {%- endfor -%}
+{%- endif -%}
+{%- endmacro %}

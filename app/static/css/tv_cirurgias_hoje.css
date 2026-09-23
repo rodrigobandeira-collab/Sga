@@ -1,0 +1,169 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: #0f172a;
+    color: #f8fafc;
+}
+
+.tv-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 24px 40px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+    background: #0b1220;
+}
+
+.tv-title h1 {
+    margin: 0;
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}
+
+.tv-date {
+    margin: 6px 0 0;
+    font-size: 18px;
+    color: #94a3b8;
+}
+
+.tv-stats {
+    display: flex;
+    gap: 18px;
+    align-items: center;
+}
+
+.stat {
+    display: grid;
+    gap: 4px;
+    padding: 12px 16px;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 10px;
+    min-width: 110px;
+    text-align: center;
+    background: rgba(15, 23, 42, 0.6);
+}
+
+.stat-label {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #94a3b8;
+}
+
+.stat-value {
+    font-size: 24px;
+    font-weight: 700;
+    color: #38bdf8;
+}
+
+.stat.clock {
+    font-size: 28px;
+    font-weight: 700;
+    color: #f8fafc;
+    min-width: 120px;
+}
+
+.tv-content {
+    padding: 24px 32px 40px;
+}
+
+.medicos-grid {
+    display: grid;
+    gap: 18px;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+}
+
+.medico-card {
+    background: #111827;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 14px;
+    padding: 18px 20px 14px;
+    min-height: 240px;
+}
+
+.medico-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.medico-header h2 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+}
+
+.badge {
+    background: #1d4ed8;
+    color: #e2e8f0;
+    padding: 6px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.cirurgias-lista {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+}
+
+.cirurgia-item {
+    display: grid;
+    grid-template-columns: 70px 1.2fr 1.4fr;
+    gap: 12px;
+    align-items: center;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid rgba(148, 163, 184, 0.15);
+}
+
+.hora {
+    font-size: 18px;
+    font-weight: 700;
+    color: #38bdf8;
+}
+
+.paciente {
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.procedimentos {
+    font-size: 14px;
+    color: #cbd5f5;
+}
+
+.empty-state {
+    text-align: center;
+    padding: 60px 20px;
+    font-size: 22px;
+    color: #94a3b8;
+}
+
+@media (max-width: 900px) {
+    .tv-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 16px;
+    }
+
+    .cirurgia-item {
+        grid-template-columns: 60px 1fr;
+        grid-template-rows: auto auto;
+    }
+
+    .procedimentos {
+        grid-column: 1 / -1;
+    }
+}

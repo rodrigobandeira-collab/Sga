@@ -1,0 +1,163 @@
+/* ========================================================= */
+/* 🔹 MODAL DUPLICAR - CENTRALIZADO E FUNCIONAL (AJUSTE FINAL) */
+/* (Unifica as regras para manter a centralização e a lógica display: none) */
+/* ========================================================= */
+.modal-duplicar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.6); /* Fundo mais escuro para maior foco */
+    
+    /* PROPRIEDADES DE CENTRALIZAÇÃO DO CONTAINER */
+    /* Estas só se aplicam quando o display é alterado para flex no JS */
+    align-items: center; 
+    justify-content: center; 
+    
+    /* ESTADO INICIAL: Oculto (display: none) */
+    display: none; 
+    
+    z-index: 9999;
+}
+
+/* ⚠️ REGRAS CRÍTICAS DE EXIBIÇÃO: Força o display: flex para exibir e centralizar.
+   Use a que o seu JavaScript estiver usando para abrir o modal. */
+
+/* Opção 1: Se o JS usa modal.style.display = 'flex' ou 'block' */
+.modal-duplicar[style*="display: flex"],
+.modal-duplicar[style*="display: block"] {
+    display: flex !important; /* CRÍTICO: Sobrescreve o 'display: none' inicial */
+}
+
+/* Opção 2: Se o JS usa modal.classList.add('show') */
+.modal-duplicar.show { 
+    display: flex !important; 
+}
+
+
+.modal-duplicar-content {
+    background: #fff;
+    border-radius: 12px; 
+    padding: 25px 30px; 
+    width: 400px; 
+    max-width: 90%;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2); 
+    animation: fadeInScale 0.25s ease-out;
+}
+
+@keyframes fadeInScale {
+    from {
+        transform: scale(0.95); 
+        opacity: 0;
+    }
+    to {
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+
+.modal-duplicar-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid #e0e0e0; 
+    padding-bottom: 15px; 
+    margin-bottom: 20px;
+}
+
+.modal-duplicar-header h2 {
+    font-size: 20px;
+    margin: 0;
+    color: #1e3a8a; 
+    font-weight: 700;
+}
+
+.close-btn {
+    background: none;
+    border: none;
+    font-size: 24px;
+    cursor: pointer;
+    color: #95a5a6; 
+    line-height: 1;
+    transition: color 0.2s;
+}
+.close-btn:hover {
+    color: #e74c3c; 
+}
+
+.modal-duplicar-body {
+    font-size: 15px;
+    margin-bottom: 25px;
+}
+
+.input-group {
+    margin: 15px 0; 
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 500;
+    color: #333;
+}
+
+.select-qtd {
+    width: 80px;
+    padding: 8px 10px; 
+    font-size: 15px;
+    border-radius: 8px;
+    border: 1px solid #ccc;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.info-text {
+    font-size: 14px;
+    color: #666;
+    margin-top: 10px;
+    padding: 8px;
+    background: #f8f8f8;
+    border-radius: 6px;
+    border-left: 3px solid #f39c12; 
+}
+
+.modal-duplicar-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 15px;
+    border-top: 1px solid #eee;
+}
+
+/* As regras de botão abaixo estavam sem escopo e valiam para a página inteira.
+   Como este arquivo carrega depois de sgc.css, o .btn-secondary cinza daqui
+   pintava os botões "Encaixe" e "Comentar" dos cards. Agora só valem dentro
+   de .modal-duplicar. */
+.modal-duplicar .btn {
+    padding: 10px 20px; 
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 15px;
+    transition: background 0.2s, transform 0.1s;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+}
+
+.modal-duplicar .btn-primary {
+    background: #3498db; 
+    color: white;
+}
+
+.modal-duplicar .btn-primary:hover {
+    background: #2980b9;
+    transform: translateY(-1px);
+}
+
+.modal-duplicar .btn-secondary {
+    background: #bdc3c7; 
+    color: #333;
+}
+
+.modal-duplicar .btn-secondary:hover {
+    background: #95a5a6;
+    transform: translateY(-1px);
+}

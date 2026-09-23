@@ -1,0 +1,49 @@
+<div id="modalConfigTratamento" class="modal-config-tratamento" style="display:none;">
+  <div class="modal-content">
+    <h3>⚙️ Configurar Modo de Tratamento</h3>
+
+    <label for="diasLimite">Dias sem tratamento para exibir:</label>
+    <input type="number" id="diasLimite" value="2" min="1" style="width:60px;">
+
+    <hr>
+
+    <h4>Tempo por Status (dias)</h4>
+    <div id="statusConfigContainer">
+      {% for status in status_list %}
+      <div class="linha-config-status">
+        <label>{{ status.StatusNome }}</label>
+        <input type="number" class="diasStatus" data-status="{{ status.StatusID }}" value="2" min="1" style="width:60px;">
+      </div>
+      {% endfor %}
+    </div>
+
+    <div style="margin-top:15px;">
+      <button id="btnSalvarConfig" class="btn">Salvar</button>
+      <button id="btnCancelarConfig" class="btn" style="background:#aaa;">Cancelar</button>
+    </div>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='js/autorizacao-tratamento.js') }}"></script>
+
+
+<!-- ========================================================= -->
+<!-- 🔹 MODAL DE TRATAMENTO DE AUTORIZAÇÃO -->
+<!-- ========================================================= -->
+<div id="modalTratamento" class="modal-tratamento">
+  <div class="modal-content">
+    <h3>🩺 Tratamento da Autorização</h3>
+    <input type="hidden" id="tratamentoAutorizacaoID">
+
+    <div id="historicoTratamento" class="historico-tratamento">
+      <p style="text-align:center;color:#888;">Carregando histórico...</p>
+    </div>
+
+    <textarea id="mensagemTratamento" placeholder="Escreva aqui o novo tratamento..." rows="4"></textarea>
+    <div id="feedbackTratamento" class="feedback"></div>
+
+    <div class="actions">
+      <button id="btnSalvarTratamento" class="btn">💾 Salvar</button>
+      <button onclick="fecharModalTratamento()" class="btn btn-secundario">Cancelar</button>
+    </div>
+  </div>
+</div>

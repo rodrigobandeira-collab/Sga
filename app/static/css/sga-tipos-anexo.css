@@ -1,0 +1,66 @@
+/* Tipos de anexo — reaproveita .dense, .switch e .tag (sga-exames/convenios) */
+.dense--tipos .dense__head,
+.dense--tipos .dense__row {
+  grid-template-columns: minmax(180px,1.4fr) minmax(140px,1.4fr) 130px 96px 100px 116px 70px 84px;
+  align-items: center;
+}
+
+/* modal simples de criar/editar */
+.ta-modal {
+  position: fixed; inset: 0; z-index: 2700;
+  background: rgba(20,24,33,.5); backdrop-filter: blur(2px);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.ta-modal[hidden] { display: none; }
+.ta-card {
+  background: var(--cor-superficie,#fff); width: 520px; max-width: 100%;
+  max-height: 92vh; border-radius: 14px; overflow: hidden;
+  box-shadow: 0 18px 48px rgba(16,24,40,.28); display: flex; flex-direction: column;
+}
+.ta-modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px; border-bottom: 1px solid var(--cor-borda,#e7e7ea);
+}
+.ta-modal-head h3 { margin: 0; font-size: 16px; font-weight: 700; }
+.ta-fechar { border: none; background: transparent; font-size: 24px; cursor: pointer; color: var(--cor-texto-fraco,#7a7a7d); }
+.ta-modal-body { padding: 16px 20px; overflow-y: auto; }
+.ta-modal-foot {
+  display: flex; justify-content: flex-end; gap: 10px;
+  padding: 14px 20px; border-top: 1px solid var(--cor-borda,#e7e7ea);
+  background: var(--cor-superficie-alt,#f5f5f8);
+}
+.ta-label { display: block; margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--cor-texto-suave,#5d5d60); }
+.ta-label:first-child { margin-top: 0; }
+.ta-input {
+  width: 100%; box-sizing: border-box; padding: 9px 11px; font-size: 13.5px;
+  border: 1px solid var(--cor-borda-forte,#d4d4d7); border-radius: 8px; background: #fff;
+}
+.ta-input:focus { outline: none; border-color: var(--cor-acao-clara,#5980a6); box-shadow: 0 0 0 3px var(--cor-acao-suave,#eef6ff); }
+.ta-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ta-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--cor-texto,#1d1f20); cursor: pointer; }
+.ta-check input { width: 16px; height: 16px; accent-color: var(--cor-acao,#416180); }
+
+@media (max-width: 820px) {
+  .dense--tipos .dense__head > :nth-child(2),
+  .dense--tipos .dense__row  > :nth-child(2),
+  .dense--tipos .dense__head > :nth-child(3),
+  .dense--tipos .dense__row  > :nth-child(3) { display: none; }
+  .dense--tipos .dense__head, .dense--tipos .dense__row {
+    grid-template-columns: minmax(140px,1fr) 80px 90px 60px 74px;
+  }
+  .ta-grid2 { grid-template-columns: 1fr; }
+}
+
+/* seletor de convênios obrigatórios no modal de tipo */
+.ta-conv-dica { font-size: 11.5px; color: var(--cor-texto-fraco,#7a7a7d); margin: 2px 0 8px; }
+.ta-convenios {
+  max-height: 190px; overflow-y: auto; margin-top: 8px;
+  border: 1px solid var(--cor-borda,#e7e7ea); border-radius: 8px; padding: 6px;
+}
+.ta-conv-item { display: flex; align-items: center; gap: 8px; padding: 5px 6px; font-size: 12.5px; border-radius: 6px; cursor: pointer; }
+.ta-conv-item:hover { background: var(--cor-acao-suave,#eef6ff); }
+.ta-conv-item[hidden] { display: none; }
+.ta-conv-item input { width: 15px; height: 15px; accent-color: var(--cor-acao,#416180); }
+
+.ta-conv-acoes { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.ta-conv-contagem { font-size: 11.5px; color: var(--cor-texto-fraco,#7a7a7d); margin-left: auto; }

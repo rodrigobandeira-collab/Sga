@@ -1,0 +1,359 @@
+"""
+Blueprint de autenticação (Login, Logout, Preencher Dados)
+
+Duas formas de entrar, nesta ordem:
+
+1. Local — usuário e senha da tabela `usuarios` (Login / SenhaHash).
+2. MV — CPF ou CD_USUARIO com a senha do próprio MV, conferida pela rotina
+   do MV (app/utils/mv_auth.py). Desligue com SGC_LOGIN_MV=0.
+
+O local vem primeiro de propósito: é o caminho que não depende de rede nem do
+Oracle, então uma queda do MV não tranca ninguém para fora. O login por domínio
+(LDAP/AD) foi removido.
+"""
+from flask import Blueprint, session, redirect, url_for, render_template, request, flash
+from flask_login import login_user, logout_user
+from werkzeug.security import check_password_hash
+from app.utils.database import get_mysql_connection
+from app.extensions import UsuarioLogin
+from app.utils.decorators import login_required
+from datetime import datetime, timedelta
+
+from app.config import Config
+from app.utils import mv_auth
+
+bp = Blueprint('auth', __name__)
+
+
+def init_context_processors(app):
+    """Registra context processors para templates"""
+    
+    @app.before_request
+    def _aplicar_duracao_sessao():
+        """Faz 'Manter conectado' valer, sessão a sessão.
+
+        O Flask lê app.permanent_session_lifetime ao gravar o cookie, no fim do
+        request; ajustando aqui, cada requisição grava com a duração escolhida
+        por aquele usuário. O valor é reposto ao padrão para quem não marcou, de
+        modo que a escolha de um não vaza para o outro.
+        """
+        if session.get("manter_conectado"):
+            app.permanent_session_lifetime = timedelta(days=7)
+        else:
+            app.permanent_session_lifetime = Config.PERMANENT_SESSION_LIFETIME
+
+    @app.context_processor
+    def inject_user():
+        """Usuário logado, tipo e MODO DE TRABALHO, em todos os templates.
+
+        O modo (Cirurgias / Exames) troca o contexto da interface inteira, como
+        o modo médico faz. Sai daqui para o menu não precisar consultar a sessão
+        por conta própria e acabar discordando do painel.
+        """
+        from app.utils import modo as modo_util
+
+        user = session.get("user", {})
+        tipo_usuario = session.get("tipo_usuario", "comum")
+        try:
+            atual = modo_util.modo_atual()
+            disponiveis = modo_util.modos_disponiveis()
+        except Exception as e:
+            # Um erro aqui apagaria TODAS as telas: melhor cair no padrão.
+            print(f"[MODO] Falha ao resolver o modo: {e}")
+            atual, disponiveis = "cirurgia", []
+
+        return dict(current_user=user, tipo_usuario=tipo_usuario,
+                    modo_exames=(atual == "exames"),
+                    modo_atual=atual,
+                    modos_disponiveis=disponiveis,
+                    pode_trocar_modo=len(disponiveis) > 1)
+
+    @app.context_processor
+    def inject_modulos():
+        """Disponibiliza os módulos do perfil do usuário. Em caso de falha MySQL, retorna vazio para não derrubar a app."""
+        perfil_id = session.get("perfil_id")
+        modulos_permitidos = []
+        tem_acesso_sus = False
+        tem_perfil_sus = False
+        menus_sidebar = []
+
+        try:
+            if perfil_id:
+                db = get_mysql_connection()
+                cursor = db.cursor(dictionary=True)
+                cursor.execute("SELECT Modulo FROM perfil_modulo WHERE PerfilID=%s", (perfil_id,))
+                modulos_permitidos = [row["Modulo"] for row in cursor.fetchall()]
+
+                # Menus de etapa para o sidebar (mesmos do painel lateral - Autorização, Autorização SUS, etc.)
+                try:
+                    from app.routes.configuracoes import _ensure_tela_table, _ensure_menu_etapa_tables
+                    _ensure_tela_table(cursor)
+                    _ensure_menu_etapa_tables(cursor)
+                    cursor.execute("SHOW TABLES LIKE 'menu_etapa'")
+                    if cursor.fetchone():
+                        cursor.execute("""
+                            SELECT m.MenuID, m.MenuNome, m.Tela, m.Ordem
+                            FROM menu_etapa m
+                            JOIN menu_etapa_perfil mep ON mep.MenuID = m.MenuID AND mep.PerfilID = %s
+                            WHERE m.Ativo = 1 AND m.Tela IS NOT NULL AND m.Tela != ''
+                            ORDER BY m.Ordem, m.MenuNome
+                        """, (perfil_id,))
+                        menus_sidebar = cursor.fetchall() or []
+                except Exception:
+                    pass
+
+                cursor.close()
+                db.close()
+
+            from app.utils.sus import usuario_tem_acesso_sus, usuario_tem_perfil_sus
+            tem_acesso_sus = usuario_tem_acesso_sus()
+            tem_perfil_sus = usuario_tem_perfil_sus()
+        except Exception as e:
+            print(f"[AVISO] inject_modulos: falha ao carregar (MySQL/conexão): {e}")
+
+        return dict(modulos=modulos_permitidos, tem_acesso_sus=tem_acesso_sus, tem_perfil_sus=tem_perfil_sus, menus_sidebar=menus_sidebar)
+
+    @app.context_processor
+    def inject_marcas():
+        """Disponibiliza as marcas permitidas do usuário em todos os templates"""
+        marcas = session.get("marcas_permitidas", [])
+        return dict(marcas_permitidas=marcas)
+
+    @app.context_processor
+    def inject_perfil():
+        """Disponibiliza o perfil ID do usuário em todos os templates"""
+        return dict(perfil_id=session.get("perfil_id", 0))
+
+    @app.context_processor
+    def inject_now():
+        """Disponibiliza o ano atual"""
+        return dict(ano_atual=datetime.now().year)
+
+
+def _fazer_login_usuario(cursor, user, password):
+    """Configura sessão e retorna True se login ok. Redireciona para preencher_dados se necessário."""
+    if not user or not user.get("UsuarioID"):
+        return False, "Usuário não encontrado."
+    if not user.get("Ativo", 1):
+        return False, "Usuário desativado."
+    session["usuario_id"] = user["UsuarioID"]
+    session["perfil_id"] = user.get("PerfilID")
+    session["user"] = user
+    # Buscar marcas, tipo usuário, etc. (lógica reutilizada)
+    cursor.execute("SELECT Marca FROM usuario_marcas WHERE UsuarioID=%s", (user["UsuarioID"],))
+    marcas_usuario = [r["Marca"].strip() for r in cursor.fetchall()]
+    marcas_perfil = []
+    if user.get("PerfilID"):
+        cursor.execute("SHOW TABLES LIKE 'perfil_marcas'")
+        if cursor.fetchone():
+            cursor.execute("SELECT Marca FROM perfil_marcas WHERE PerfilID=%s", (user["PerfilID"],))
+            marcas_perfil = [r["Marca"].strip() for r in cursor.fetchall()]
+    marcas = sorted(list(set(m for m in marcas_usuario + marcas_perfil if m)))
+    # Só existe uma marca no sistema hoje (MAX DAY OFTALMO). Usuários sem marca
+    # cadastrada — o caso dos orientadores — ficavam com a tela vazia, como se a
+    # marca fosse pedida. Sem marca, assume a padrão, e a tela abre normal.
+    if not marcas:
+        import os
+        marcas = [os.getenv("MV_MARCA_PADRAO", "MAX DAY OFTALMO").strip()]
+    session["marcas_permitidas"] = marcas
+    session["tem_acesso_sus"] = "SUS" in marcas
+    cursor.execute("SELECT COUNT(*) AS total FROM usuario_medico WHERE UsuarioID=%s", (user["UsuarioID"],))
+    session["tipo_usuario"] = "medico" if (cursor.fetchone() or {}).get("total", 0) > 0 else "comum"
+    if "modulos_permitidos_cache" in session:
+        del session["modulos_permitidos_cache"]
+    return True, None
+
+
+def _usuario_local_do_mv(cursor, conexao, mv):
+    """Casa a pessoa do MV com o cadastro local, criando-o se ainda não existir.
+
+    A busca vai do mais específico ao mais frouxo — SSO_Identificador (gravado
+    da primeira vez), depois Login, depois e-mail. Sem essa ordem, quem já tinha
+    cadastro local ganharia um segundo registro e perderia perfil e marcas.
+
+    O registro novo nasce SEM PerfilID. Entrar não é ter permissão: a pessoa cai
+    na tela "sem perfil" e um administrador decide o que ela pode ver. Nasce
+    também sem SenhaHash, então esse cadastro só entra pelo MV — não se cria
+    senha local sem alguém ter escolhido uma.
+    """
+    cd = mv["cd_usuario"]
+    for coluna, valor in (("SSO_Identificador", cd),
+                          ("Login", cd),
+                          ("Login", mv["cpf"]),
+                          ("Email", mv["email"])):
+        if not valor:
+            continue
+        cursor.execute(f"""
+            SELECT UsuarioID, PerfilID, Nome, Email, Telefone, Ativo, SSO_Identificador
+              FROM usuarios WHERE {coluna} = %s LIMIT 1
+        """, (valor,))
+        achado = cursor.fetchone()
+        if achado:
+            # Carimba a identidade do MV no cadastro que já existia, para a
+            # próxima entrada casar pelo caminho mais direto.
+            if not achado.get("SSO_Identificador"):
+                cursor.execute("UPDATE usuarios SET SSO_Identificador = %s WHERE UsuarioID = %s",
+                               (cd, achado["UsuarioID"]))
+                conexao.commit()
+            return achado, False
+
+    cursor.execute("""
+        INSERT INTO usuarios (Nome, Login, Email, SSO_Identificador, PerfilID, Ativo)
+        VALUES (%s, %s, %s, %s, NULL, 1)
+    """, (mv["nome"] or cd, cd, mv["email"], cd))
+    conexao.commit()
+    novo_id = cursor.lastrowid
+    print(f"[LOGIN_MV] Cadastro local criado para {cd} ({mv['nome']}) — sem perfil")
+
+    cursor.execute("""
+        SELECT UsuarioID, PerfilID, Nome, Email, Telefone, Ativo, SSO_Identificador
+          FROM usuarios WHERE UsuarioID = %s
+    """, (novo_id,))
+    return cursor.fetchone(), True
+
+
+def _ctx_login():
+    """Dados de rodapé da tela de login (versão e contato do suporte)."""
+    return {"versao_sgc": Config.SGC_VERSAO, "suporte_sgc": Config.SGC_SUPORTE}
+
+
+@bp.route("/login", methods=["GET", "POST"])
+def login():
+    """Login local: usuário e senha cadastrados na tabela `usuarios`."""
+    erro = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "").strip()
+
+        if not username or not password:
+            return render_template("login.html", **_ctx_login(), erro="Por favor, preencha usuário e senha.")
+
+        db = cursor = None
+        try:
+            db = get_mysql_connection()
+            cursor = db.cursor(dictionary=True)
+            cursor.execute("""
+                SELECT UsuarioID, PerfilID, Nome, Email, Telefone, Ativo, SenhaHash
+                FROM usuarios
+                WHERE Login = %s AND SenhaHash IS NOT NULL
+            """, (username,))
+            user = cursor.fetchone()
+            via_mv = False
+
+            if not user or not check_password_hash(user["SenhaHash"], password):
+                # Não encontrou local, ou a senha local não conferiu: pode ser
+                # gente do MV. Quem digitou CPF nunca teria cadastro local.
+                mv, motivo = mv_auth.autenticar(username, password)
+                if mv:
+                    user, criado = _usuario_local_do_mv(cursor, db, mv)
+                    via_mv = True
+                    print(f"[LOGIN] {username} entrou pelo MV como {mv['cd_usuario']}"
+                          f"{' (cadastro novo)' if criado else ''}")
+                else:
+                    print(f"[LOGIN] Falha para o usuario {username} (MV: {motivo})")
+                    if motivo == "indisponivel":
+                        return render_template(
+                            "login.html", **_ctx_login(),
+                            erro="Não foi possível confirmar a senha no MV agora. "
+                                 "Tente de novo em instantes.")
+                    if motivo == "inativo_no_mv":
+                        return render_template(
+                            "login.html", **_ctx_login(),
+                            erro="Usuário inativo no MV. Procure o administrador.")
+                    return render_template("login.html", **_ctx_login(),
+                                           erro="Usuário ou senha inválidos.")
+
+            if not user.get("Ativo"):
+                return render_template("login.html", **_ctx_login(), erro="Usuário inativo. Procure o administrador.")
+
+            # "Manter conectado" governa a duração da sessão de verdade — um
+            # checkbox que não muda nada seria pior do que não existir. A escolha
+            # fica na própria sessão; quem aplica é o before_request registrado
+            # em init_context_processors, porque no Flask a duração vem de
+            # app.permanent_session_lifetime, lido ao gravar o cookie.
+            session.permanent = True
+            session["manter_conectado"] = bool(request.form.get("manter_conectado"))
+            user_clean = {k: v for k, v in user.items() if k != "SenhaHash"}
+            session["login_via_mv"] = via_mv
+            ok, err = _fazer_login_usuario(cursor, user_clean, password)
+            if not ok:
+                return render_template("login.html", **_ctx_login(), erro=err or "Erro ao fazer login.")
+
+            if not user.get("Nome") or not user.get("Email") or not user.get("Telefone"):
+                return redirect(url_for("auth.preencher_dados"))
+
+            login_user(UsuarioLogin(user["UsuarioID"], user["Nome"], user["Email"]))
+            return redirect(url_for("core.index"))
+
+        except Exception as e:
+            print(f"[LOGIN] Erro: {e}")
+            import traceback
+            traceback.print_exc()
+            erro = "Não foi possível entrar. Tente novamente."
+        finally:
+            try:
+                if cursor: cursor.close()
+                if db: db.close()
+            except Exception:
+                pass
+
+    return render_template("login.html", **_ctx_login(), erro=erro)
+
+
+@bp.route("/logout")
+def logout():
+    """Limpa sessão e encerra login"""
+    session.clear()
+    logout_user()
+    return redirect(url_for("auth.login"))
+
+
+@bp.route("/preencher_dados", methods=["GET", "POST"])
+@login_required
+def preencher_dados():
+    """Rota para preencher dados do usuário"""
+    if "usuario_id" not in session:
+        return redirect(url_for("auth.login"))
+
+    db = get_mysql_connection()
+    cursor = db.cursor(dictionary=True)
+
+    cursor.execute(
+        "SELECT Nome, Email, Telefone FROM usuarios WHERE UsuarioID=%s",
+        (session["usuario_id"],)
+    )
+    user = cursor.fetchone()
+
+    if request.method == "POST":
+        nome = request.form.get("nome") or user["Nome"]
+        email = request.form.get("email") or user["Email"]
+        telefone = request.form.get("telefone") or user["Telefone"]
+
+        if not nome or not email or not telefone:
+            flash("Todos os campos são obrigatórios.", "error")
+            return render_template("preencher_dados.html", user=user)
+
+        cursor.execute("""
+            UPDATE usuarios SET Nome=%s, Email=%s, Telefone=%s WHERE UsuarioID=%s
+        """, (nome, email, telefone, session["usuario_id"]))
+        db.commit()
+
+        # 🔹 Atualiza a sessão
+        session["user"].update({"Nome": nome, "Email": email, "Telefone": telefone})
+
+        # 🔹 Revalida se é médico
+        cursor.execute("""
+            SELECT COUNT(*) AS total
+            FROM usuario_medico
+            WHERE UsuarioID = %s
+        """, (session["usuario_id"],))
+        medico_row = cursor.fetchone()
+        session["tipo_usuario"] = "medico" if medico_row and medico_row["total"] > 0 else "comum"
+
+        cursor.close()
+        db.close()
+        return redirect(url_for("core.index"))
+
+    cursor.close()
+    db.close()
+    return render_template("preencher_dados.html", user=user)

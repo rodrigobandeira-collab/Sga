@@ -1,0 +1,428 @@
+/* =============================================================================
+   Modais e multiselect da tela de Solicitações
+   -----------------------------------------------------------------------------
+   Extraído de solicitacao.css quando a tela migrou para sgc.css.
+
+   Só o que ainda não foi migrado veio para cá: modais, comentários, auditoria e
+   o multiselect. O restante do arquivo antigo (cards, botões, filtros, títulos)
+   ficou de fora de propósito — eram justamente as regras que sobrescreviam
+   sgc.css e faziam os três botões do card saírem todos verdes.
+
+   Quando os modais forem migrados, este arquivo some.
+============================================================================= */
+
+/* =====================================================
+    MODAL GENÉRICO (CORREÇÃO CRÍTICA DE ABERTURA)
+    Garante que os modais abram corretamente
+===================================================== */
+.modal {
+    /* CORREÇÃO: OCULTA POR PADRÃO, SEMPRE */
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.6); /* Overlay escuro */
+    z-index: 9999;
+    /* Adicionando Flexbox aqui para que, ao ser visível, centralize */
+    justify-content: center;
+    align-items: center;
+}
+
+/* 💡 CLASSE QUE O JS DEVE ADICIONAR (Se você puder fazer o ajuste) */
+.modal.show {
+    display: flex;
+}
+
+/* 🛠️ CORREÇÃO DE COMPATIBILIDADE (Se o JS estiver usando modal.style.display = "flex") */
+.modal[style*="display: flex"] {
+    display: flex !important; /* Força a regra para funcionar contra o display: none */
+}
+
+.modal-content {
+    background: #fff;
+    padding: 30px;
+    border-radius: 12px;
+    max-width: 550px; /* Levemente maior */
+    width: 90%;
+    max-height: 90vh;
+    overflow-y: auto;
+    position: relative;
+    box-shadow: 0 15px 40px rgba(0, 0, 0, 0.3); /* Sombra forte */
+    transition: transform 0.3s ease-out, opacity 0.3s ease-out;
+}
+
+/* Animação de entrada */
+.modal.show .modal-content,
+.modal[style*="display: flex"] .modal-content {
+    transform: scale(1);
+    opacity: 1;
+}
+
+.modal-content h2 {
+    margin-bottom: 20px;
+    font-size: 24px;
+    color: #1e3a8a;
+}
+
+.modal-content input,
+.modal-content select {
+    width: 100%;
+    padding: 10px;
+    margin-bottom: 15px;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+    font-size: 16px;
+}
+
+.modal-content button {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 6px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.modal-content .cancel-btn {
+    background: #bdc3c7;
+    color: #333;
+    margin-right: 10px;
+}
+.modal-content .cancel-btn:hover {
+    background: #95a5a6;
+}
+
+.modal-content .confirm-btn {
+    background: #2ecc71;
+    color: #fff;
+}
+.modal-content .confirm-btn:hover {
+    background: #27ae60;
+}
+
+.modal-content .close {
+    position: absolute;
+    top: 10px;
+    right: 15px;
+    font-size: 28px;
+    color: #95a5a6;
+    cursor: pointer;
+    transition: color 0.2s;
+}
+.modal-content .close:hover {
+    color: #c0392b;
+}
+
+.modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 20px;
+}
+/* Estilos Específicos do seu modal de Comentários */
+.modal-footer-centralizado {
+    display: flex;
+    justify-content: center;
+    padding-top: 15px;
+    border-top: 1px solid #eee;
+}
+.btn-fechar-modal {
+    background-color: #1e3a8a;
+    color: white;
+    border: none;
+    padding: 10px 25px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 1rem;
+    font-weight: 600;
+    transition: background-color 0.2s ease, transform 0.1s ease;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+.btn-fechar-modal:hover {
+    background-color: #172b6d;
+    transform: translateY(-1px);
+}
+
+/* =====================================================
+    ESTILOS ESPECÍFICOS: COMENTÁRIOS E AUDITORIA
+    (Mantidos os seus estilos)
+===================================================== */
+
+/* 🔹 Título */
+.comentarios-titulo {
+    text-align: center;
+    margin-bottom: 20px;
+    color: #1e3a8a;
+    font-size: 1.35rem;
+    font-weight: 700;
+    border-bottom: 3px solid #1e3a8a;
+    padding-bottom: 8px;
+    letter-spacing: 0.4px;
+}
+
+/* 🔹 Container */
+.comentarios-container {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    max-height: 400px;
+    overflow-y: auto;
+    padding-right: 5px;
+    margin-bottom: 20px;
+}
+
+/* 🔹 Cada comentário */
+.comentario-item {
+    background: #f9fafc;
+    border: 1px solid #d1d5db;
+    border-radius: 10px;
+    padding: 12px 15px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.08);
+    transition: all 0.2s ease;
+}
+
+.comentario-item:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+}
+
+/* 🔹 Cabeçalho do comentário */
+.comentario-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    padding-bottom: 4px;
+    border-bottom: 1px dashed #e5e7eb;
+}
+
+.comentario-usuario {
+    font-weight: 700;
+    color: #0b2f8a;
+    font-size: 1rem;
+}
+
+.comentario-data {
+    font-size: 0.8rem;
+    color: #777;
+}
+
+/* 🔹 Texto do comentário */
+.comentario-texto {
+    font-size: 0.95rem;
+    color: #2e2e2e;
+    line-height: 1.55;
+    margin: 0;
+    padding: 2px 0 0 0;
+    text-align: left;
+    white-space: pre-line;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+}
+
+/* 🔹 Nenhum comentário */
+.sem-comentarios {
+    text-align: center;
+    color: #6b7280;
+    font-size: 1.05rem;
+    padding: 20px;
+    border: 1px dashed #e0e0e0;
+    border-radius: 8px;
+    background: #fafafa;
+}
+.sem-comentarios i {
+    margin-right: 8px;
+    color: #9ca3af;
+}
+
+/* Estilos Específicos de Auditoria */
+
+#modal-auditoria .modal-content {
+    max-width: 800px;
+    width: 95%;
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid #eee;
+    padding-bottom: 10px;
+    margin-bottom: 15px;
+}
+.modal-header h3 {
+    color: #1e3a8a;
+    font-size: 1.5rem;
+}
+.modal-header .btn-fechar {
+    background: transparent;
+    border: none;
+    font-size: 1.8rem;
+    color: #999;
+    cursor: pointer;
+    line-height: 1;
+    padding: 0;
+    transition: color 0.2s;
+}
+.modal-header .btn-fechar:hover {
+    color: #e74c3c;
+}
+
+.modal-body {
+    display: flex;
+    gap: 20px;
+    max-height: 70vh;
+    overflow: hidden;
+}
+
+.auditoria-container {
+    display: flex;
+    width: 100%;
+    gap: 20px;
+}
+
+.lista-auditoria, .auditoria-detalhes {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.lista-auditoria h4, .auditoria-detalhes h4 {
+    color: #34495e;
+    font-size: 1.1rem;
+    margin-bottom: 10px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid #ddd;
+}
+
+.auditoria-lista-scroll {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    overflow-y: auto;
+    max-height: 450px;
+    flex-grow: 1;
+    padding-right: 5px;
+}
+.auditoria-lista-scroll li {
+    padding: 10px;
+    border-radius: 8px;
+    margin-bottom: 8px;
+    background: #f4f6f8;
+    border-left: 4px solid #3498db;
+    cursor: pointer;
+    transition: background 0.2s, box-shadow 0.2s;
+    font-size: 0.95rem;
+}
+.auditoria-lista-scroll li:hover {
+    background: #e9eff5;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+}
+.auditoria-lista-scroll li small {
+    display: block;
+    color: #777;
+    margin-top: 4px;
+}
+
+.tabela-auditoria {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+.tabela-auditoria th, .tabela-auditoria td {
+    border: 1px solid #ddd;
+    padding: 8px 10px;
+    text-align: left;
+}
+.tabela-auditoria th {
+    background-color: #f7f7f7;
+    font-weight: bold;
+    color: #333;
+}
+.tabela-auditoria tbody tr:nth-child(even) {
+    background-color: #fafafa;
+}
+
+@media (max-width: 900px) {
+    .auditoria-container {
+        flex-direction: column;
+    }
+    .auditoria-lista-scroll, .tabela-auditoria {
+        max-height: 300px;
+    }
+}
+/* ===========================
+    MULTIPLO SELECT (CORRIGIDO)
+    Garante a visibilidade da caixa de opções.
+=========================== */
+.multiselect {
+    position: relative;
+    width: 200px;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    /* Garante que o container ocupe o espaço correto na barra de filtros */
+    display: inline-block; 
+}
+
+.selectBox {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background-color: #fff;
+    border: 1px solid #ccc;
+    border-radius: 8px; /* Borda suave */
+    padding: 8px 10px;
+    cursor: pointer;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+    transition: border-color 0.2s;
+}
+
+.selectBox:hover {
+    border-color: #3498db; /* Azul ao passar o mouse */
+}
+
+.arrow {
+    font-size: 12px;
+    color: #555;
+}
+
+.checkboxes {
+    /* CORREÇÃO CRÍTICA */
+    /* Garante que a lista de checkboxes esteja escondida, mas pronta para ser exibida. */
+    /* O display: none é mantido, e o JavaScript deve trocá-lo para display: block. */
+    display: none; 
+    
+    position: absolute;
+    top: 100%; /* Posição correta abaixo do selectBox */
+    left: 0;
+    
+    background-color: #fff;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); /* Sombra mais visível */
+    z-index: 100; /* Garante que fique acima de outros elementos */
+    max-height: 250px; /* Aumenta a altura máxima */
+    overflow-y: auto;
+    margin-top: 5px;
+    width: 100%;
+    padding: 8px;
+}
+
+.checkboxes label {
+    display: block;
+    padding: 6px 8px; /* Mais padding */
+    cursor: pointer;
+    font-weight: normal;
+    font-size: 14px;
+}
+
+.checkboxes label:hover {
+    background: #e9f0ff; /* Fundo mais suave ao passar o mouse */
+    color: #1e3a8a;
+}
+
+.checkboxes input {
+    /* Ajuste para melhor alinhamento do checkbox */
+    margin-right: 8px;
+    width: auto;
+}

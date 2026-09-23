@@ -1,0 +1,994 @@
+:root {
+  --azul: #007bff;
+  --azul-escuro: #005fc1;
+  --cinza: #6c757d;
+  --cinza-escuro: #565e64;
+  --verde: #28a745;
+  --vermelho: #dc3545;
+  --amarelo: #ffc107;
+  --info: #17a2b8;
+  --fundo: #f4f6f9;
+  --branco: #ffffff;
+  --sombra: rgba(0, 0, 0, 0.1);
+}
+
+/* ===========================
+   BASE
+=========================== */
+body {
+  font-family: "Segoe UI", Arial, sans-serif;
+  background: var(--fundo);
+  color: #333;
+  margin: 0;          /* remove margens automáticas */
+  padding: 0 30px;    /* 30px de margem lateral */
+  max-width: none;    /* permite expandir até a largura total */
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.content {
+  width: 100%;
+  margin: 30px auto 0 auto;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+
+/* ===========================
+   TOTALIZADORES
+=========================== */
+.totais {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  background: var(--branco);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px var(--sombra);
+  margin-bottom: 25px;
+  padding: 15px 25px;
+  gap: 30px; /* define o espaço entre os cards */
+  
+}
+
+.total-card {
+  flex: 1;
+  text-align: center;
+  /* Removido: margin-left: 20px; */
+}
+
+.total-card h3 {
+  color: var(--azul-escuro);
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+
+.total-card p {
+  font-size: 26px;
+  font-weight: 700;
+  color: #222;
+  margin: 0;
+
+}
+.style {
+    text-align: center;
+    display: none;
+}
+
+/* ===========================
+   FILTROS (AJUSTADO)
+=========================== */
+.filtros {
+  background: var(--branco);
+  padding: 16px 20px;
+  margin-bottom: 25px;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px var(--sombra);
+}
+
+.filtros form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px; /* Aumentado para melhor espaçamento vertical */
+}
+
+.linha {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px; /* Ajustado para 12px */
+  align-items: center; /* **CHAVE: Alinha todos os itens (inputs, selects, botões) verticalmente** */
+}
+
+/* NOVO: Garante que os botões tenham margem superior em quebra de linha (mobile) */
+.linha .btn {
+    margin-top: 5px;
+}
+
+/* Seletor modificado para NÃO afetar os checkboxes do multiselect */
+input:not([type="checkbox"]):not([type="radio"]), 
+select {
+  padding: 8px 10px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font-size: 14px;
+  flex: 1;
+  min-width: 160px;
+  height: 36px; /* **NOVO: Defini uma altura fixa para alinhamento** */
+  box-sizing: border-box; /* **NOVO: Garante que padding e border não quebrem a altura** */
+  transition: border 0.2s, box-shadow 0.2s;
+}
+
+input:focus,
+select:focus {
+  outline: none;
+  border-color: var(--azul);
+  box-shadow: 0 0 4px rgba(0, 123, 255, 0.25);
+}
+
+/* ===========================
+   BOTÕES
+=========================== */
+.btn {
+  background: var(--azul);
+  color: var(--branco);
+  border: none;
+  border-radius: 5px;
+  padding: 7px 13px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: background 0.2s, transform 0.15s;
+  text-decoration: none;
+  display: inline-block;
+  /* Garante que a altura do botão se aproxime dos inputs */
+  height: 36px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn:hover {
+  background: var(--azul-escuro);
+  transform: translateY(-1px);
+}
+
+.btn.secundario {
+  background: var(--cinza);
+  color: var(--branco);
+}
+
+.btn.secundario:hover {
+  background: var(--cinza-escuro);
+}
+
+a:visited {
+    color: var(--branco);
+    text-decoration: none;
+}
+
+/* ===========================
+   CARD DE SOLICITAÇÃO
+=========================== */
+.card {
+  background: var(--branco);
+  border-left: 6px solid var(--cinza);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px var(--sombra);
+  padding: 18px 22px;
+  margin-bottom: 24px;
+  transition: box-shadow 0.3s, transform 0.2s;
+}
+
+.card:hover {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+  transform: translateY(-2px);
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 1px solid #e0e0e0;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+}
+
+.card-header h2 {
+  font-size: 20px;
+  margin: 0;
+  color: var(--azul-escuro);
+}
+
+.subtitulo {
+  font-size: 13px;
+  color: #666;
+  margin-top: 3px;
+}
+
+.card-info {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 8px 25px;
+  font-size: 14px;
+}
+
+.card-info p {
+  margin: 2px 0;
+}
+
+/* ===========================
+   LISTA DE PROCEDIMENTOS
+=========================== */
+.proc-list {
+  list-style: none;
+  margin-left: 15px;
+  padding: 0;
+  max-height: 90px;
+  overflow: hidden;
+  transition: max-height 0.3s ease;
+}
+
+.proc-list.expandido {
+  max-height: 400px;
+}
+
+.proc-list li::before {
+  content: "• ";
+  color: var(--azul);
+  font-weight: bold;
+}
+
+.ver-mais {
+  background: var(--cinza);
+  font-size: 12.5px;
+  padding: 4px 9px;
+  margin-top: 6px;
+  border: none;
+  border-radius: 4px;
+  color: var(--branco);
+  cursor: pointer;
+}
+
+.ver-mais:hover {
+  background: var(--cinza-escuro);
+}
+
+/* ===========================
+   ETAPA ATUAL
+=========================== */
+.etapa-atual {
+  background: #f8f9fa;
+  padding: 8px 12px;
+  margin-top: 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid #e0e0e0;
+}
+
+.etapa-label {
+  font-weight: bold;
+  padding: 3px 8px;
+  border-radius: 4px;
+  color: var(--branco);
+  font-size: 13px;
+}
+
+    /* 🔹 MINI CARDS DE PERÍODO */
+    .periodo-container {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 10px;
+        margin: 10px 0 25px 0;
+    }
+
+    .periodo-btn {
+        background: #f3f3f3;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        padding: 10px 16px;
+        cursor: pointer;
+        font-size: 15px;
+        font-weight: 500;
+        transition: 0.2s;
+    }
+
+    .periodo-btn:hover {
+        background: #e8e8e8;
+    }
+
+    .periodo-btn.ativo {
+        background: #007bff;
+        color: #fff;
+        border-color: #007bff;
+        box-shadow: 0 0 5px rgba(0, 123, 255, 0.5);
+    }
+
+/* ===========================
+   SOLICITAÇÃO
+=========================== */
+.etapa-label.status-solicitada {
+  background: #007bff;
+}
+
+.etapa-label.status-solicitacao-agendada {
+  background: #17a2b8;
+}
+
+.etapa-label.status-solicitacao-reagendada {
+  background: #6f42c1;
+}
+
+.etapa-label.status-faltou {
+  background: #ffc107;
+  color: #000;
+}
+
+
+/* ===========================
+   ORIENTAÇÃO
+=========================== */
+.etapa-label.status-documentacao {
+  background: #20c997;
+}
+
+.etapa-label.status-pendente {
+  background: #ffb347;
+  color: #000;
+}
+
+.etapa-label.status-liberada {
+  background: #28a745;
+}
+
+.etapa-label.status-revalidacao {
+  background: #17a2b8;
+}
+
+.etapa-label.status-nao-realizara {
+  background: #6c757d;
+  color: #fff;
+}
+
+
+/* ===========================
+   AUTORIZAÇÃO
+=========================== */
+.etapa-label.status-pre-autorizacao {
+  background: #007bff;
+}
+
+.etapa-label.status-em-analise {
+  background: #6610f2;
+}
+
+.etapa-label.status-exigencia {
+  background: #fd7e14;
+}
+
+.etapa-label.status-autorizada {
+  background: #28a745;
+}
+
+.etapa-label.status-autorizada-parcialmente {
+  background: #20c997;
+}
+
+.etapa-label.status-negada {
+  background: #dc3545;
+}
+
+/* já existia */
+.etapa-label.status-revalidado {
+  background: #17a2b8;
+}
+
+
+/* 🔥 STATUS NOVOS (faltantes) */
+.etapa-label.status-cirurgia-confirmada { /* Status 20 */
+  background: #0dcaf0; /* azul claro */
+  color: #000;
+}
+
+.etapa-label.status-pendencia-resolvida { /* Status 21 */
+  background: #198754; /* verde escuro */
+}
+
+.etapa-label.status-aguardando-autorizacao-unimed,
+.etapa-label.status-aguardando-autorizacao---unimed { /* Status 22 */
+  background: #ffc107; /* azul forte */
+}
+
+.etapa-label.status-aguardando-pagamento-particular,
+.etapa-label.status-aguardando-pagamento---particular {
+  background: #ffc107; /* amarelo */
+  color: #000;
+}
+
+
+.etapa-label.status-desistencia { /* Status 24 */
+  background: #6c757d; /* cinza */
+  color: #fff;
+}
+
+
+/* ===========================
+   CIRURGIA
+=========================== */
+.etapa-label.status-cirurgia-agendada {
+  background: #6610f2;
+}
+
+.etapa-label.status-cirurgia-realizada {
+  background: #198754;
+}
+
+.etapa-label.status-cirurgia-cancelada {
+  background: #e74c3c;
+}
+
+
+
+/* ===========================
+   PAGINAÇÃO
+=========================== */
+.paginacao-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 35px 0 20px;
+  gap: 10px;
+}
+
+.paginacao-info p {
+  color: #444;
+  font-size: 14px;
+  margin: 0;
+}
+
+.paginacao-info b {
+  color: var(--azul-escuro);
+}
+
+.paginacao {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 30px auto 20px auto;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 20px 0;
+}
+
+
+.paginacao a,
+.paginacao span {
+  padding: 6px 12px;
+  border-radius: 6px;
+  text-decoration: none;
+  font-size: 14px;
+  transition: all 0.2s ease;
+}
+
+.paginacao .pagina-link {
+  background: var(--branco);
+  border: 1px solid var(--azul);
+  color: var(--azul);
+}
+
+.paginacao .pagina-link:hover {
+  background: var(--azul);
+  color: var(--branco);
+}
+
+.paginacao .pagina-ativa {
+  background: var(--azul);
+  color: var(--branco);
+  font-weight: bold;
+  border: 1px solid var(--azul-escuro);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+}
+
+/* Conflito de regras. Removendo a duplicata abaixo e mantendo esta */
+.paginacao .btn {
+  font-size: 13px;
+  padding: 6px 14px;
+  height: auto; /* Reseta a altura fixa de .btn geral */
+}
+
+@media (max-width: 768px) {
+  .paginacao-container {
+    gap: 8px;
+  }
+  .paginacao {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .paginacao a,
+  .paginacao span {
+    font-size: 13px;
+    padding: 5px 10px;
+  }
+}
+
+
+/* ===========================
+   MODAL DE COMENTÁRIOS
+=========================== */
+#modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  justify-content: center;
+  align-items: center;
+  z-index: 9999;
+}
+
+#modal-content {
+  background: var(--branco);
+  padding: 0;
+  border-radius: 12px;
+  width: min(600px, 92vw);
+  max-height: 85vh;
+  overflow: hidden;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  animation: aparecer 0.25s ease;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-header-historico {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 20px 24px;
+  border-bottom: 2px solid #e5e7eb;
+  background: linear-gradient(to right, #f8fafc, #ffffff);
+}
+
+.modal-header-historico h3 {
+  margin: 0;
+  font-size: 1.3rem;
+  color: #1e40af;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-fechar-modal {
+  border: none;
+  background: transparent;
+  font-size: 24px;
+  color: #64748b;
+  cursor: pointer;
+  padding: 8px 12px;
+  border-radius: 8px;
+  transition: all 0.2s;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+}
+
+.btn-fechar-modal:hover {
+  background: #f1f5f9;
+  color: #1e40af;
+  transform: scale(1.1);
+}
+
+.btn-fechar-modal:active {
+  transform: scale(0.95);
+}
+
+.modal-body-historico {
+  padding: 0;
+  max-height: calc(85vh - 100px);
+  overflow-y: auto;
+  flex: 1;
+  background: #f8fafc;
+}
+
+
+#comentarios-list p {
+  margin: 8px 0;
+}
+
+/* Animação */
+@keyframes aparecer {
+  from {
+    transform: scale(0.95);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+
+/* ===========================
+   BOTÃO VOLTAR AO TOPO (MODERNO)
+=========================== */
+#btnTopo {
+  display: none;
+  position: fixed;
+  bottom: 25px;
+  right: 25px;
+  z-index: 1000;
+  background: var(--azul);
+  color: var(--branco);
+  border: none;
+  border-radius: 50%;
+  width: 48px;
+  height: 48px;
+  cursor: pointer;
+  font-size: 22px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+  transition: all 0.3s ease;
+  animation: pulse 2s infinite;
+  /* Garante que o ícone interno esteja centrado */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#btnTopo:hover {
+  background: var(--azul-escuro);
+  transform: translateY(-3px) scale(1.05);
+  box-shadow: 0 6px 14px rgba(0,0,0,0.3);
+}
+
+/* Efeito pulsante suave */
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(0, 123, 255, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(0, 123, 255, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(0, 123, 255, 0);
+  }
+}
+
+/* Ajuste mobile */
+@media (max-width: 768px) {
+  #btnTopo {
+    bottom: 15px;
+    right: 15px;
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+  }
+}
+
+/* ===========================
+   RESPONSIVIDADE GERAL
+=========================== */
+@media (max-width: 768px) {
+  body {
+    padding: 0 15px; /* Reduz padding lateral no mobile */
+  }
+
+  .content {
+    margin-top: 15px; /* Reduz margem superior no mobile */
+  }
+
+  .card-header h2 {
+    font-size: 18px;
+  }
+
+  .card-info {
+    grid-template-columns: 1fr;
+  }
+
+  #modal-content {
+    width: 90%;
+  }
+
+  .totais {
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+  }
+  
+  /* Ajuste para linha de filtros no mobile */
+  .linha {
+    gap: 10px;
+  }
+}
+/* ===========================
+   TABELA DE ETAPAS
+=========================== */
+.tabela-container {
+  margin-top: 18px;
+  background: var(--branco);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px var(--sombra);
+  overflow: hidden;
+  transition: all 0.25s ease;
+}
+
+.tabela {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  min-width: 750px;
+}
+
+.tabela thead {
+  background: var(--azul);
+  color: var(--branco);
+  text-transform: uppercase;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+}
+
+.tabela th,
+.tabela td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid #e9ecef;
+  vertical-align: middle;
+}
+
+.tabela th:first-child,
+.tabela td:first-child {
+  text-align: center;
+  width: 60px;
+}
+
+.tabela tbody tr:nth-child(odd) {
+  background: #fafbfc;
+}
+
+.tabela tbody tr:hover {
+  background: #f1f6ff;
+}
+
+.tabela td {
+  color: #444;
+}
+
+.tabela td button {
+  font-size: 13px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: var(--azul);
+  color: var(--branco);
+  border: none;
+  cursor: pointer;
+  transition: background 0.2s;
+  /* Sobrescreve a altura fixa de .btn */
+  height: auto; 
+}
+
+.tabela td button:hover {
+  background: var(--azul-escuro);
+}
+
+.tabela td small {
+  color: #777;
+  font-size: 12px;
+}
+
+/* Ajuste de rolagem horizontal (caso muitas colunas) */
+.tabela-container {
+  overflow-x: auto;
+}
+
+/* Cabeçalho fixo opcional (para longas tabelas) */
+.tabela thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+/* ===========================
+   SEÇÃO DE PAGINAÇÃO DUPLICADA (Consolidada)
+=========================== */
+
+/* Seu arquivo original tinha duas seções ".paginacao". 
+   Eu consolidei os estilos e removi as regras duplicadas.
+   A seção .paginacao-container (mais acima) já cuida do layout.
+*/
+
+.paginacao .reticencias {
+    color: #888;
+    font-weight: bold;
+    padding: 6px 12px; /* Adicionado para consistência */
+}
+
+/* ===========================
+   BADGE MODO MÉDICO
+=========================== */
+.badge-modo-medico {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: #0d6efd;
+    color: #fff;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-weight: 500;
+    box-shadow: 0 2px 6px rgba(13, 110, 253, 0.3);
+}
+
+.badge-modo-medico i {
+    font-size: 1.1em;
+}
+
+/* ===========================
+   MULTISELECT — NOVO ESTILO (AJUSTADO)
+=========================== */
+
+.multiselect {
+  position: relative;
+  width: auto; /* Permitir que o flex-grow controle a largura */
+  font-family: "Segoe UI", Arial, sans-serif;
+  /* margin-right: 12px; (REMOVIDO - agora o .linha controla o gap) */
+  
+  /* **NOVO: Ajustes para se comportar como um campo de formulário** */
+  flex: 1;
+  min-width: 160px;
+}
+
+/* 🔹 Cabeçalho do seletor */
+.selectBox {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: #fff;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  padding: 0 10px; /* Padding ajustado para altura fixa */
+  cursor: pointer;
+  height: 36px; /* **CHAVE: Altura igual a input/select** */
+  box-sizing: border-box; /* **NOVO: Consistência de tamanho** */
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.selectBox:hover {
+  border-color: #007bff;
+  box-shadow: 0 0 4px rgba(0, 123, 255, 0.2);
+}
+
+.selected-text {
+  flex: 1;
+  font-size: 13px;
+  color: #333;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 34px; /* Garante alinhamento vertical do texto */
+}
+
+.arrow {
+  font-size: 11px;
+  color: #555;
+  margin-left: 6px;
+  transition: transform 0.2s ease;
+}
+
+/* Rotaciona a seta quando aberto */
+.multiselect.active .arrow {
+  transform: rotate(180deg);
+}
+
+/* ===========================
+   DROPDOWN
+=========================== */
+.checkboxes {
+  display: none;
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  width: 100%;
+  background: #fff;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+  z-index: 1000;
+  max-height: 250px;
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+/* Mostrar dropdown */
+.multiselect.active .checkboxes {
+  display: block;
+  animation: fadeIn 0.15s ease-in-out;
+}
+
+/* ===========================
+   CHECKBOXES / LABELS (CORRIGIDO)
+=========================== */
+.checkboxes label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #333;
+  padding: 6px 10px;
+  cursor: pointer;
+  transition: background-color 0.15s;
+  user-select: none;
+}
+
+.checkboxes label:hover {
+  background-color: #f2f8ff;
+}
+
+/* 🔹 Checkbox visual */
+.checkboxes input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid #999;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+  position: relative;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+  min-width: 16px;
+  height: 16px;
+  box-sizing: content-box;
+}
+
+.checkboxes input[type="checkbox"]:hover {
+  border-color: #007bff;
+}
+
+/* * *** A CORREÇÃO ESTÁ AQUI ***
+ * Removido o ":" extra de [type:="checkbox"]
+ */
+.checkboxes input[type="checkbox"]:checked {
+  background-color: #007bff;
+  border-color: #0066d3;
+}
+
+.checkboxes input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 5px;
+  height: 9px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+/* ===========================
+   SCROLLBAR
+=========================== */
+.checkboxes::-webkit-scrollbar {
+  width: 8px;
+}
+.checkboxes::-webkit-scrollbar-thumb {
+  background-color: #c2c2c2;
+  border-radius: 4px;
+}
+.checkboxes::-webkit-scrollbar-thumb:hover {
+  background-color: #a0a0a0;
+}
+.checkboxes::-webkit-scrollbar-track {
+  background: #f7f7f7;
+}
+
+/* ===========================
+   ANIMAÇÃO
+=========================== */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-3px); }
+  to   { opacity: 1; transform: translateY(0); }
+}

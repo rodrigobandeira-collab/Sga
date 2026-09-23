@@ -1,0 +1,29 @@
+<!-- Modal Classificar Marca: exibe quando Marca não é OFTA, VC, SEOP, IRIS ou CEOP -->
+<div id="modalClassificarMarca" class="modal modal-classificar-marca" role="dialog" aria-modal="true">
+    <div class="modal-content modal-classificar-content">
+        <button class="close" type="button" aria-label="Fechar" onclick="fecharModalClassificarMarca()">&times;</button>
+        <h2><i class="fa-solid fa-tags"></i> Classificar Solicitação</h2>
+        <p class="modal-classificar-subtitle">Selecione a marca para esta solicitação:</p>
+        <div class="classificar-cards-container">
+            <button type="button" class="classificar-card" data-marca="OFTA" onclick="selecionarMarca('OFTA')">
+                <span class="classificar-card-label">OFTA</span>
+            </button>
+            <button type="button" class="classificar-card" data-marca="VC" onclick="selecionarMarca('VC')">
+                <span class="classificar-card-label">VC</span>
+            </button>
+            <button type="button" class="classificar-card" data-marca="SEOP" onclick="selecionarMarca('SEOP')">
+                <span class="classificar-card-label">SEOP</span>
+            </button>
+            <button type="button" class="classificar-card" data-marca="IRIS" onclick="selecionarMarca('IRIS')">
+                <span class="classificar-card-label">IRIS</span>
+            </button>
+            <button type="button" class="classificar-card" data-marca="CEOP" onclick="selecionarMarca('CEOP')">
+                <span class="classificar-card-label">CEOP</span>
+            </button>
+        </div>
+        <p class="modal-classificar-info" id="classificarPacienteInfo"></p>
+        <div class="modal-classificar-actions">
+            <button type="button" class="btn-secondary" onclick="fecharModalClassificarMarca()">Cancelar</button>
+        </div>
+    </div>
+</div>

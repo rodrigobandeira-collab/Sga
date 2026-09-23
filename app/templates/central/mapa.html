@@ -1,0 +1,179 @@
+{% extends "base_sga.html" %}
+{% set active = 'central' %}
+{% block title %}Mapa de agendamento · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Mapa de agendamento</h1>
+      <p class="page-sub">
+        {% if visao == 'medico' %}{{ prestador_nome or 'Sem médico selecionado' }}
+          {%- if recurso_nome %} · {{ recurso_nome }}{% endif %}
+        {% else %}{{ recurso_nome }}
+          {%- if prestador_nome %} · {{ prestador_nome }}{% endif %}
+        {% endif %}
+      </p>
+    </div>
+    <div class="page-actions">
+      {# Recurso e médico são recortes do MESMO dado: a agenda do MV guarda os
+         dois campos. O alternador troca qual deles manda no eixo. #}
+      <div class="viewtoggle" role="group" aria-label="Visão">
+        <a class="viewtoggle__btn {% if visao != 'medico' %}is-active{% endif %}"
+           href="/central/mapa?visao=recurso&recurso={{ filtros.recurso }}&de={{ filtros.de }}&ate={{ filtros.ate }}">Por recurso</a>
+        <a class="viewtoggle__btn {% if visao == 'medico' %}is-active{% endif %}"
+           href="/central/mapa?visao=medico&prestador={{ filtros.prestador }}&de={{ filtros.de }}&ate={{ filtros.ate }}">Por médico</a>
+      </div>
+      <div class="viewtoggle">
+        <a class="viewtoggle__btn" href="/central/escalas">Escalas</a>
+        <span class="viewtoggle__btn is-active">Mapa de agendamento</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-counters">
+    <span><strong>{{ colunas|length }}</strong> dias com agenda</span>
+    <span class="sep"></span>
+    <span><strong>{{ total_posicoes }}</strong> posições</span>
+    <span class="sep"></span>
+    <span class="dem-ok"><strong>{{ total_livres }}</strong> livres</span>
+    <span class="sep"></span>
+    <span class="dem-fora"><strong>{{ total_ocupados }}</strong> ocupadas</span>
+  </div>
+
+  <form class="filters filters--uma-linha" method="get" action="/central/mapa">
+    <input type="hidden" name="visao" value="{{ visao }}">
+    {# Na visão por médico o recurso vira filtro opcional ("todos"), e vice-versa:
+       o eixo da visão nunca pode ficar vazio, o outro pode. #}
+    <select class="field field--grow" name="recurso">
+      {% if visao == 'medico' %}<option value="">Todos os recursos</option>{% endif %}
+      {% for r in recursos %}
+        <option value="{{ r.COD }}" {% if filtros.recurso == r.COD|string %}selected{% endif %}>
+          {{ r.NOME }}</option>
+      {% endfor %}
+    </select>
+    <select class="field field--grow" name="prestador">
+      {% if visao != 'medico' %}<option value="">Todos os médicos</option>{% endif %}
+      {# Na visão por recurso já existe o "Todos os médicos" com valor vazio;
+         repetir outra opção vazia deixaria duas iguais no select. #}
+      {% if not medicos and visao == 'medico' %}
+        <option value="" disabled selected>Nenhum médico neste recurso</option>
+      {% endif %}
+      {% for m in medicos|default([], true) %}
+        <option value="{{ m.COD }}" {% if filtros.prestador == m.COD|string %}selected{% endif %}>
+          {{ m.NOME }}</option>
+      {% endfor %}
+    </select>
+    <input class="field" type="date" name="de" value="{{ filtros.de }}" title="De">
+    <span class="filters__sep">até</span>
+    <input class="field" type="date" name="ate" value="{{ filtros.ate }}" title="Até">
+    {% set _eixo = 'visao=' ~ visao ~ '&recurso=' ~ filtros.recurso ~ '&prestador=' ~ filtros.prestador %}
+    <a class="link-btn" href="/central/mapa?{{ _eixo }}&de={{ semana_ant }}">&#8249; Semana anterior</a>
+    <a class="link-btn" href="/central/mapa?{{ _eixo }}&de={{ semana_pos }}">Próxima semana &#8250;</a>
+    <button type="submit" class="btn btn--primary">Ver</button>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not colunas %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhuma agenda neste período</div>
+  <p class="empty__text">
+    {% if visao == 'medico' and not filtros.prestador %}
+      Escolha um médico acima.
+    {% else %}
+      A escala existe, mas a agenda daquele dia ainda não foi gerada no MV.
+      Confira em
+      <a href="/central/escalas?recurso={{ filtros.recurso }}&prestador={{ filtros.prestador }}">Escalas</a>
+      até quando cada faixa está gerada.
+    {% endif %}
+  </p>
+</div>
+{% else %}
+
+{# Cabeçalho do dia com a ocupação, e a grade abaixo: uma linha por horário. O
+   eixo Y é a união dos horários do período, porque manhã e tarde são agendas
+   separadas e cada recurso tem o seu espaçamento. #}
+<div class="mapa" style="--dias: {{ colunas|length }}">
+  <div class="mapa__canto"></div>
+  {% for c in colunas %}
+  <div class="mapa__dia {% if c.data == hoje %}is-hoje{% endif %}">
+    <span class="mapa__dia-semana">{{ c.dia }}</span>
+    <span class="mapa__dia-data">{{ c.rotulo }}</span>
+    <span class="mapa__dia-ocup">{{ c.posicoes - c.ocupados }}/{{ c.posicoes }} livres</span>
+  </div>
+  {% endfor %}
+
+  {% for h in horas %}
+  <div class="mapa__hora">{{ h }}</div>
+    {% for c in colunas %}
+      {% set pos = celulas.get((c.data, h)) %}
+      {% if not pos %}
+        <div class="cel cel--fora" title="Fora da escala"></div>
+      {% else %}
+        {# Lista, e não posição única: na visão por médico o mesmo horário pode
+           existir em dois aparelhos, e mostrar só um esconderia o outro. #}
+        <div class="cel-pilha">
+          {% for cel in pos %}
+            {% set onde = cel.RECURSO_NOME if visao == 'medico' else cel.PRESTADOR_NOME %}
+            {% if cel.BLOQUEADO == 'S' %}
+              <div class="cel cel--bloq" title="Bloqueado{% if onde %} — {{ onde }}{% endif %}">&times;</div>
+            {% elif cel.LIVRE %}
+              <div class="cel cel--livre" title="Livre{% if onde %} — {{ onde }}{% endif %}">
+                {% if pos|length > 1 and onde %}<span class="cel__onde">{{ onde }}</span>{% endif %}
+              </div>
+            {% else %}
+              <div class="cel cel--ocupado"
+                   title="{{ cel.PACIENTE_NOME }}{% if cel.ITEM %} — {{ cel.ITEM }}{% endif %}{% if onde %} · {{ onde }}{% endif %}{% if cel.CONVENIO %} ({{ cel.CONVENIO }}){% endif %}">
+                <span class="cel__nome">{{ cel.PACIENTE_NOME }}</span>
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endfor %}
+  {% endfor %}
+</div>
+
+<div class="legenda">
+  <span><i class="legenda__cor legenda__cor--livre"></i> Livre</span>
+  <span><i class="legenda__cor legenda__cor--ocupado"></i> Ocupado</span>
+  <span><i class="legenda__cor legenda__cor--bloq"></i> Bloqueado</span>
+  <span><i class="legenda__cor legenda__cor--fora"></i> Fora da escala</span>
+</div>
+
+{# As faixas que originaram o mapa: serve para conferir de que escala veio cada
+   dia e se o prestador foi herdado dela. #}
+<table class="dtl-tabela tabela-agendas">
+  <thead>
+    <tr><th>Dia</th><th>Faixa</th><th>Recurso</th><th>Escala</th><th>Médico</th>
+        <th>Posições</th><th>Ocupadas</th><th>Livres</th></tr>
+  </thead>
+  <tbody>
+    {% for c in colunas %}{% for a in c.agendas %}
+    <tr>
+      <td>{{ c.dia }} {{ c.rotulo }}</td>
+      <td>{{ a.HR_INI }}–{{ a.HR_FIM }}</td>
+      <td>{{ a.RECURSO_NOME or '—' }}</td>
+      <td>{{ a.ESCALA }}</td>
+      <td>{{ a.PRESTADOR_NOME or '—' }}</td>
+      <td>{{ a.QT_POSICOES }}</td>
+      <td>{{ a.QT_OCUPADOS }}</td>
+      <td>{{ a.QT_POSICOES - a.QT_OCUPADOS }}</td>
+    </tr>
+    {% endfor %}{% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/central-filtros.js') }}" defer></script>
+{% endblock %}

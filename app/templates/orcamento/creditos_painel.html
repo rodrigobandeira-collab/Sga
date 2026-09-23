@@ -1,0 +1,279 @@
+{% extends "base_sga.html" %}
+{% set active = 'creditos' %}
+{% block title %}Créditos · Tesouraria · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-creditos.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Créditos</h1>
+      <p class="page-lead">Cobranças geradas a partir de orçamentos aceitos. O paciente paga na tesouraria, pelo MV.</p>
+    </div>
+    <div class="page-actions">
+      {# A sincronização roda ao abrir a tela; "Sincronizar agora" só recarrega. #}
+      <span class="cr-sync {% if erro_sync %}is-erro{% endif %}">
+        <span class="cr-sync__ponto" aria-hidden="true"></span>
+        {% if erro_sync %}Não foi possível falar com o MV{% else %}Sincronizado com o MV às {{ sincronizado }}{% endif %}
+      </span>
+      <a class="btn" href="{{ request.full_path }}">
+        <i class="fa-solid fa-rotate" aria-hidden="true"></i> Sincronizar agora</a>
+    </div>
+  </div>
+
+  <div class="cr-kpis">
+    <div class="cr-kpi cr-kpi--receber">
+      <span>A receber</span><strong class="cr-mono">{{ kpis.a_receber }}</strong>
+      <small>{{ kpis.a_receber_n }} crédito{{ 's' if kpis.a_receber_n != 1 else '' }} aguardando</small>
+    </div>
+    <div class="cr-kpi">
+      <span>{{ kpis.recebido_rotulo }}</span><strong class="cr-mono cr-verde">{{ kpis.recebido }}</strong>
+      <small>{{ kpis.recebido_n }} pagamento{{ 's' if kpis.recebido_n != 1 else '' }}</small>
+    </div>
+    <div class="cr-kpi">
+      <span>Aguardando há mais de 7 dias</span>
+      <strong class="{% if kpis.atrasados %}cr-vermelho{% endif %}">{{ kpis.atrasados }}</strong>
+      <small>{% if kpis.atrasados %}o mais antigo desde {{ kpis.mais_antigo }}{% else %}nenhum atrasado{% endif %}</small>
+    </div>
+    <div class="cr-kpi">
+      <span>Sem contrato no MV</span><strong>{{ kpis.sem_mv }}</strong>
+      <small>baixa manual aqui no SGA</small>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{% set _base = '?q=' ~ (filtros.q|urlencode) ~ '&periodo=' ~ filtros.periodo ~ ('&de=' ~ filtros.de ~ '&ate=' ~ filtros.ate if filtros.periodo == 'custom' else '') %}
+<div class="cr">
+<section class="cr-lista-area">
+  <form class="cr-barra" method="get" action="/orcamento/creditos" id="crFiltros">
+    <input type="hidden" name="status" value="{{ filtros.status }}">
+    <label class="cr-busca">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <input type="search" name="q" value="{{ filtros.q }}" autocomplete="off"
+             placeholder="Paciente, código, orçamento, crédito ou contrato" aria-label="Buscar crédito">
+    </label>
+    <label class="cr-rotulo">Período
+      <select class="field" name="periodo" id="crPeriodo" aria-label="Período">
+        {% for k, nome in periodos.items() %}
+        <option value="{{ k }}" {% if filtros.periodo == k %}selected{% endif %}>{{ nome }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <span class="cr-datas" {% if filtros.periodo != 'custom' %}hidden{% endif %} id="crDatas">
+      <input class="field" type="date" name="de" value="{{ filtros.de }}" aria-label="Gerado de">
+      <span>até</span>
+      <input class="field" type="date" name="ate" value="{{ filtros.ate }}" aria-label="Gerado até">
+      <button class="btn" type="submit">Aplicar</button>
+    </span>
+    <span class="cr-sep" aria-hidden="true"></span>
+    <span class="cr-rotulo">Situação</span>
+    <nav class="cr-status" aria-label="Situação">
+      {% for k, nome in [('todos', 'Todos'), ('Aguardando', 'Aguardando'), ('Pago', 'Pagos'), ('Cancelado', 'Cancelados')] %}
+      <a class="cr-chip cr-chip--{{ k }} {% if filtros.status == k %}is-on{% endif %}"
+         {% if filtros.status == k %}aria-current="true"{% endif %}
+         href="/orcamento/creditos{{ _base }}&status={{ k }}">
+        {% if k != 'todos' %}<span class="cr-chip__ponto" aria-hidden="true"></span>{% endif %}{{ nome }} <strong>{{ qt[k] }}</strong></a>
+      {% endfor %}
+    </nav>
+    <span class="cr-contagem">{{ creditos|length }} crédito{{ 's' if creditos|length != 1 else '' }}</span>
+  </form>
+
+  {% if not creditos %}
+  <div class="empty">
+    <div class="empty__mark"></div>
+    <div class="empty__title">Nenhum crédito neste recorte</div>
+    <p class="empty__text">Troque o período ou a situação acima. O crédito nasce no card da agenda,
+      pelo botão "Gerar crédito" de um orçamento já emitido.</p>
+  </div>
+  {% else %}
+  <div class="cr-tabela" id="crTabela">
+    <div class="cr-tabela__head">
+      <span>Crédito</span><span>Paciente</span><span>Orçamento</span><span>Onde receber no MV</span>
+      <span class="cr-dir">Valor</span><span>Situação</span><span></span>
+    </div>
+    {% for c in creditos %}
+    <button type="button" class="cr-linha" data-info="{{ c.Info|tojson|forceescape }}"
+            aria-label="Crédito {{ c.CreditoID }}, {{ c.PacienteNome or 'sem nome' }}, {{ c.ValorFmt }}, {{ c.Status }}">
+      <span class="cr-mono cr-sub">#{{ c.CreditoID }}</span>
+      <span class="cr-paciente">
+        <strong>{{ c.PacienteNome or '—' }}</strong>
+        <small>{% if c.PacienteID %}cód. {{ c.PacienteID }} · {% endif %}gerado {{ c.CriadoData }}</small>
+      </span>
+      <span class="cr-mono cr-link">{{ c.NumeroMV }}</span>
+      {% if c.ContratoMV %}
+      <span class="cr-mono cr-sub cr-trunca">Contrato {{ c.ContratoMV }}{% if c.ConRecMV %} · c/receber {{ c.ConRecMV }}{% endif %}</span>
+      {% else %}
+      <span><span class="cr-selo cr-selo--alerta">Só no SGA — baixa manual</span></span>
+      {% endif %}
+      <span class="cr-mono cr-valor cr-dir">{{ c.ValorFmt }}</span>
+      <span class="cr-situacao">
+        <span class="cr-selo cr-selo--{{ c.Tom }}">{{ c.Status }}</span>
+        <small class="{% if c.Atrasado %}cr-vermelho{% endif %}">{{ c.Idade }}</small>
+      </span>
+      <i class="fa-solid fa-chevron-right cr-seta" aria-hidden="true"></i>
+    </button>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+{% if creditos %}
+<aside class="cr-det" id="crDet" aria-label="Detalhes do crédito" aria-live="polite">
+  <p class="cr-det__vazio" id="crDetVazio">Selecione um crédito para ver os detalhes.</p>
+  <div class="cr-det__corpo" id="crDetCorpo" hidden>
+    <div class="cr-det__topo">
+      <span class="cr-mono cr-sub" id="crDetId"></span>
+      <span class="cr-selo" id="crDetSit"></span>
+    </div>
+    <div>
+      <h2 class="cr-det__nome" id="crDetNome"></h2>
+      <span class="cr-det__sub">
+        <span id="crDetCod"></span> orçamento
+        <a id="crDetOrc" href="#" target="_blank" rel="noopener"></a>
+      </span>
+    </div>
+    <div class="cr-det__valor cr-mono" id="crDetValor"></div>
+
+    <div class="cr-mv" id="crDetMV" hidden>
+      <span class="cr-mv__titulo">Onde a tesouraria recebe</span>
+      <div class="cr-mv__linha"><span>Contrato MV</span>
+        <span><strong class="cr-mono" id="crDetContrato"></strong>
+          <button type="button" class="cr-copiar" data-copiar="crDetContrato" aria-label="Copiar número do contrato">Copiar</button></span></div>
+      <div class="cr-mv__linha" id="crDetConRecLinha"><span>Conta a receber</span>
+        <span><strong class="cr-mono" id="crDetConRec"></strong>
+          <button type="button" class="cr-copiar" data-copiar="crDetConRec" aria-label="Copiar número da conta a receber">Copiar</button></span></div>
+      <small class="cr-mv__dica">A baixa feita no MV aparece aqui sozinha.</small>
+    </div>
+
+    {# Sem contrato no MV não há onde receber: este crédito nasceu com o
+       lançamento desligado, então a baixa manual ainda faz sentido. #}
+    <form class="cr-pagar" id="crDetPagar" method="post" hidden>
+      <p class="cr-aviso">Este crédito não tem contrato no MV. A baixa é feita aqui, informando a forma de pagamento.</p>
+      <div class="cr-pagar__linha">
+        <select class="field" name="forma" aria-label="Forma de pagamento">
+          {% for f in formas %}<option value="{{ f }}">{{ f }}</option>{% endfor %}
+        </select>
+        <button class="btn cr-btn-ok" type="submit">Registrar pagamento</button>
+      </div>
+    </form>
+
+    <div class="cr-hist">
+      <span class="cr-rotulo">Histórico</span>
+      <ol class="cr-hist__lista" id="crDetHist"></ol>
+    </div>
+
+    {# Cancelar apaga a cobrança no MV também (contrato + conta a receber).
+       Crédito já recebido é recusado pelo servidor: estorno é no caixa. #}
+    <form class="cr-cancelar" id="crDetCancelar" method="post" hidden>
+      <button type="button" class="btn cr-btn-perigo" id="crCancelarAbrir">Cancelar crédito</button>
+      <div class="cr-cancelar__confirma" id="crCancelarConfirma" hidden>
+        <label class="cr-rotulo" for="crMotivo">Motivo do cancelamento</label>
+        <input class="field" type="text" name="motivo" id="crMotivo" required
+               placeholder="Paciente desistiu do procedimento">
+        <small id="crCancelarAviso"></small>
+        <div class="cr-pagar__linha">
+          <button type="button" class="btn" id="crCancelarVoltar">Voltar</button>
+          <button type="submit" class="btn cr-btn-perigo-cheio">Confirmar cancelamento</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</aside>
+{% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  // Período: trocar envia na hora; "Personalizado" só mostra as datas.
+  var per = document.getElementById('crPeriodo');
+  var datas = document.getElementById('crDatas');
+  if (per) per.addEventListener('change', function () {
+    if (per.value === 'custom') { datas.hidden = false; datas.querySelector('input').focus(); }
+    else per.form.submit();
+  });
+
+  var tabela = document.getElementById('crTabela');
+  if (!tabela) return;
+  var $ = function (id) { return document.getElementById(id); };
+  var TONS = {warn: 'cr-selo--warn', ok: 'cr-selo--ok', muted: 'cr-selo--muted'};
+  var atual = null;
+
+  function item(titulo, sub, classe) {
+    var li = document.createElement('li');
+    if (classe) li.className = classe;
+    var t = document.createElement('strong'); t.textContent = titulo;
+    var s = document.createElement('small'); s.textContent = sub;
+    li.appendChild(t); li.appendChild(s);
+    return li;
+  }
+
+  function mostrar(b) {
+    var x = JSON.parse(b.dataset.info);
+    if (atual) atual.classList.remove('is-sel');
+    atual = b; b.classList.add('is-sel');
+    $('crDetVazio').hidden = true; $('crDetCorpo').hidden = false;
+    $('crDetId').textContent = 'Crédito #' + x.id;
+    $('crDetSit').textContent = x.status;
+    $('crDetSit').className = 'cr-selo ' + (TONS[x.tom] || '');
+    $('crDetNome').textContent = x.paciente;
+    $('crDetCod').textContent = x.cod ? 'cód. ' + x.cod + ' ·' : '';
+    $('crDetOrc').textContent = x.orcamento;
+    $('crDetOrc').href = '/orcamento/' + x.orcamento + '/impressao';
+    $('crDetValor').textContent = x.valor;
+
+    var aberto = x.status === 'Aguardando';
+    $('crDetMV').hidden = !x.contrato;
+    $('crDetContrato').textContent = x.contrato;
+    $('crDetConRec').textContent = x.conrec;
+    $('crDetConRecLinha').hidden = !x.conrec;
+    $('crDetPagar').hidden = !(aberto && !x.contrato);
+    $('crDetPagar').action = '/orcamento/credito/' + x.id + '/pagar';
+    $('crDetCancelar').hidden = !aberto;
+    $('crDetCancelar').action = '/orcamento/credito/' + x.id + '/cancelar';
+    $('crCancelarConfirma').hidden = true; $('crCancelarAbrir').hidden = false;
+    $('crCancelarAviso').textContent = x.contrato
+      ? 'O contrato ' + x.contrato + ' e a conta a receber no MV também serão cancelados.' : '';
+
+    var h = $('crDetHist'); h.replaceChildren();
+    h.appendChild(item('Crédito gerado', x.criado + (x.criado_por ? ' · por ' + x.criado_por : '')));
+    if (x.contrato) h.appendChild(item('Contrato de adiantamento criado no MV',
+      'contrato ' + x.contrato + (x.conrec ? ' · conta a receber ' + x.conrec : '')));
+    if (x.status === 'Pago') h.appendChild(item('Pago', [x.forma, x.pago, x.pago_por].filter(Boolean).join(' · '), 'is-ok'));
+    else if (x.status === 'Cancelado') h.appendChild(item('Cancelado', x.obs || '—', 'is-muted'));
+    else h.appendChild(item('Aguardando pagamento', x.dias === 0 ? 'desde hoje' : 'há ' + x.dias + ' dia' + (x.dias > 1 ? 's' : ''), 'is-aberto'));
+  }
+  tabela.addEventListener('click', function (ev) {
+    var b = ev.target.closest('.cr-linha');
+    if (b) mostrar(b);
+  });
+  var primeira = tabela.querySelector('.cr-linha');
+  if (primeira) mostrar(primeira);
+
+  // Copiar número do contrato / conta a receber.
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest('.cr-copiar');
+    if (!b) return;
+    var txt = $(b.dataset.copiar).textContent;
+    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject())
+      .then(function () { b.textContent = 'Copiado'; setTimeout(function () { b.textContent = 'Copiar'; }, 1500); })
+      .catch(function () { b.textContent = txt; });
+  });
+
+  // Cancelar pede o motivo antes: ele fica gravado no crédito.
+  $('crCancelarAbrir').addEventListener('click', function () {
+    $('crCancelarAbrir').hidden = true; $('crCancelarConfirma').hidden = false; $('crMotivo').focus();
+  });
+  $('crCancelarVoltar').addEventListener('click', function () {
+    $('crCancelarConfirma').hidden = true; $('crCancelarAbrir').hidden = false;
+  });
+})();
+</script>
+{% endblock %}

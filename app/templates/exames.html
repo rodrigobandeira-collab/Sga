@@ -1,0 +1,158 @@
+{% import '_macros/fmt.html' as fmt %}
+{% extends "base.html" %}
+
+{% block title %}Fila de Exames - SGC{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/exames.css') }}">
+
+<div class="exames-topo">
+    <div>
+        <h1><i class="fa-solid fa-vials"></i> Fila de Exames</h1>
+        <p class="exames-sub">
+            Solicitações de exame vindas do PEP do MV que exigem autorização.
+        </p>
+    </div>
+    <div class="exames-contadores">
+        <span class="contador"><strong>{{ por_tipo.get('IMAGEM', 0) }}</strong> imagem</span>
+        <span class="contador"><strong>{{ por_tipo.get('LABORATORIO', 0) }}</strong> laboratório</span>
+        <a class="btn-exames" href="{{ url_for('exames.catalogo') }}">
+            <i class="fa-solid fa-list-check"></i> Catálogo
+        </a>
+    </div>
+</div>
+
+{% if marcados == 0 %}
+<div class="aviso-config">
+    <i class="fa-solid fa-circle-info"></i>
+    Nenhum exame está marcado como exigindo autorização, então nada é importado do MV.
+    Abra o <a href="{{ url_for('exames.catalogo') }}">catálogo</a> e marque os exames.
+</div>
+{% endif %}
+
+{# Abas de etapa — mesma navegação das telas de autorização #}
+<div class="etapas">
+    {% for e in etapas %}
+    <a class="etapa {% if e.StatusID == etapa_atual %}ativa{% endif %} etapa-{{ e.StatusNome|lower|replace(' ','-')|replace('á','a')|replace('ê','e')|replace('ç','c') }}"
+       href="{{ url_for('exames.exames', status=e.StatusID, busca=filtros.busca or None, tipo=filtros.tipo or None) }}">
+        {{ e.StatusNome }}
+        <span class="etapa-contador">{{ contadores.get(e.StatusID, 0) }}</span>
+    </a>
+    {% endfor %}
+</div>
+
+<form class="exames-filtros" method="get">
+    <input type="hidden" name="status" value="{{ filtros.status }}">
+    <input type="text" name="busca" value="{{ filtros.busca }}" placeholder="Paciente, exame, médico ou nº do pedido">
+    <select name="tipo">
+        <option value="">Todos os tipos</option>
+        <option value="IMAGEM" {% if filtros.tipo == 'IMAGEM' %}selected{% endif %}>Imagem</option>
+        <option value="LABORATORIO" {% if filtros.tipo == 'LABORATORIO' %}selected{% endif %}>Laboratório</option>
+    </select>
+    <button type="submit" class="btn-exames"><i class="fa-solid fa-magnifying-glass"></i> Filtrar</button>
+    {% if filtros.busca or filtros.tipo %}
+    <a class="btn-limpar" href="{{ url_for('exames.exames', status=filtros.status) }}">Limpar</a>
+    {% endif %}
+</form>
+
+<div class="grade-cards">
+    {% for s in solicitacoes %}
+    <article class="cx" data-pedido="{{ s.PedidoID }}">
+
+        <header class="cx-topo">
+            <div class="cx-titulo">
+                <h2>{{ s.PacienteNome }}</h2>
+                <span class="cx-prontuario">Prontuário {{ s.PacienteID or '—' }}</span>
+            </div>
+            <span class="tag tag-{{ s.TipoExame|lower }}">{{ 'Imagem' if s.TipoExame == 'IMAGEM' else 'Laboratório' }}</span>
+        </header>
+
+        <ul class="cx-exames">
+            {% for e in s.Exames %}
+            <li>
+                <span class="cx-exame-nome">{{ e.NomeExame }}</span>
+                <span class="cx-exame-meta">
+                    cód. {{ e.CodigoExame }}{% if e.Lateralidade %} · {{ e.Lateralidade }}{% endif %}
+                    {% if e.Realizado == 'S' %}<span class="pill-realizado">realizado</span>{% endif %}
+                </span>
+            </li>
+            {% endfor %}
+        </ul>
+
+        <dl class="cx-dados">
+            <div><dt>Pedido</dt><dd>{{ s.PedidoID }}</dd></div>
+            <div><dt>Data</dt><dd>{{ s.DataSolicitacao.strftime('%d/%m/%Y %H:%M') if s.DataSolicitacao else '—' }}</dd></div>
+            <div><dt>Médico</dt><dd>{{ s.MedicoNome or '—' }}</dd></div>
+            <div><dt>Convênio</dt><dd>{{ s.ConvenioNome or '—' }}</dd></div>
+            <div><dt>Atendimento</dt><dd>{{ s.Atendimento or '—' }}</dd></div>
+            {% if s.PacienteTelefone %}
+            <div><dt>Telefone</dt><dd>{{ fmt.telefone(s.PacienteTelefone) }}</dd></div>
+            {% endif %}
+            {% if s.SenhaAutorizacao %}
+            <div><dt>Senha</dt><dd>{{ s.SenhaAutorizacao }}</dd></div>
+            {% endif %}
+        </dl>
+
+        <footer class="cx-acoes">
+            {% set destinos = transicoes.get(s.StatusID, []) %}
+            {% if destinos %}
+            {% for d in destinos %}
+            <button type="button" class="btn-enviar"
+                    data-id="{{ s.SolicitacaoExameID }}"
+                    data-status="{{ d.StatusID }}"
+                    data-nome="{{ d.StatusNome }}">
+                {{ d.StatusNome }}
+            </button>
+            {% endfor %}
+            {% else %}
+            <span class="sem-destino">Etapa final — sem próximo passo configurado.</span>
+            {% endif %}
+        </footer>
+    </article>
+    {% else %}
+    <div class="sem-cards">
+        Nenhuma solicitação nesta etapa.
+    </div>
+    {% endfor %}
+</div>
+
+<div id="aviso-salvo" class="aviso-salvo" hidden></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function avisar(texto) {
+    const aviso = document.getElementById("aviso-salvo");
+    aviso.textContent = texto;
+    aviso.hidden = false;
+    clearTimeout(window._avisoTimer);
+    window._avisoTimer = setTimeout(function () { aviso.hidden = true; }, 2000);
+}
+
+document.querySelectorAll(".btn-enviar").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+        const card = btn.closest(".cx");
+        // Trava os botões do card: sem isso dois cliques rápidos mandam duas transições.
+        card.querySelectorAll(".btn-enviar").forEach(function (b) { b.disabled = true; });
+
+        fetch("{{ url_for('exames.alterar_status') }}", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: btn.dataset.id, status_id: btn.dataset.status })
+        })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+            if (!res.ok) { throw new Error(res.body.error || "Falha ao enviar"); }
+            // O card sai da etapa atual, então some da lista.
+            card.classList.add("cx-saindo");
+            setTimeout(function () { card.remove(); }, 250);
+            avisar("Enviado para " + btn.dataset.nome);
+        })
+        .catch(function (err) {
+            card.querySelectorAll(".btn-enviar").forEach(function (b) { b.disabled = false; });
+            alert(err.message);
+        });
+    });
+});
+</script>
+{% endblock %}

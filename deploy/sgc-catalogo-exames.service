@@ -1,0 +1,19 @@
+[Unit]
+Description=SGC - Atualiza o catalogo de exames a partir do MV
+After=network.target mariadb.service
+
+[Service]
+Type=oneshot
+User=administrador
+WorkingDirectory=/home/administrador/www/Cirurgia
+Environment="LD_LIBRARY_PATH=/home/administrador/www/Repasse Médico/instantclient-basic-linux.x64-23.26.1.0.0/instantclient_23_26"
+# Duas leituras do MV, na mesma janela diária e com o mesmo ambiente:
+#   --catalogo  o que existe (exame, grupo, código de faturamento)
+#   --demanda   quanto foi pedido, por dia e convênio (tela "Exames não trazidos")
+# Em unit do tipo oneshot os ExecStart rodam em sequência; se o primeiro falhar,
+# o segundo não roda, que é o certo — sem catálogo a demanda não tem com o que
+# ser cruzada.
+ExecStart=/home/administrador/www/Cirurgia/.venv/bin/python sincronizar_exames_mv.py --catalogo
+ExecStart=/home/administrador/www/Cirurgia/.venv/bin/python sincronizar_exames_mv.py --demanda
+StandardOutput=append:/home/administrador/www/Cirurgia/sincronizacao_exames.log
+StandardError=append:/home/administrador/www/Cirurgia/sincronizacao_exames.log

@@ -1,0 +1,102 @@
+{% import '_macros/fmt.html' as fmt %}
+{% import '_macros/ui.html' as ui %}
+
+{# Card de registro, na ordem do handoff §4.6:
+   nome -> identificadores em mono -> chips -> bloco de destaque com bordas
+   acima e abaixo -> grade rótulo/valor -> ações, com a primária em flex:1. #}
+{% macro record_card(c) %}
+{% set sem_convenio = not (c.ConvenioCod and c.ConvenioCod != 0) %}
+{% set eh_sus = c.ConvenioCod in [129, 130, 131, 132] %}
+{% set n_proc = (c.Procedimentos or [])|length %}
+<article class="rec-card"
+    data-empresa="{{ c.EmpresaNome }}" data-medico="{{ c.MedicoNome }}"
+    data-convenio="{{ c.ConvenioNome }}" data-marca="{{ c.Marca }}"
+    data-paciente="{{ c.PacienteNome|lower }}" data-cod="{{ c.PacienteID }}"
+    data-solicitacao="{{ c.SolicitacaoID }}"
+    data-solicitacao-iso="{{ c.DataSolicitacao.strftime('%Y-%m-%d') if c.DataSolicitacao else '' }}"
+    data-sync="{{ c.Data_Sincronizacao.strftime('%Y-%m-%dT%H:%M:%S') if c.Data_Sincronizacao else '' }}">
+
+    <header class="rec-head">
+        <div class="rec-ident">
+            <h3 class="rec-name">{{ c.PacienteNome }}</h3>
+            <div class="rec-codes">{{ c.SolicitacaoID }} · pront. {{ c.PacienteID }}</div>
+        </div>
+        <div class="rec-actions-top">
+            {{ ui.icon_button('fa-clock-rotate-left', 'Histórico de auditoria',
+                              "abrirModalAuditoria('" ~ c.SolicitacaoID ~ "')") }}
+            {{ ui.icon_button('fa-clone',
+                              'Informe o convênio na solicitação' if sem_convenio else 'Duplicar solicitação',
+                              "abrirModalDuplicar('" ~ c.SolicitacaoID ~ "')", sem_convenio) }}
+            {{ ui.icon_button('fa-pen', 'Editar dados do paciente',
+                              "abrirModalEdicao('" ~ c.SolicitacaoID ~ "')") }}
+        </div>
+    </header>
+
+    <div class="rec-chips">
+        {{ ui.chip(c.StatusNome, c.StatusVariant or 'info') }}
+        {{ ui.chip('espera ' ~ (c.EsperaFmt or c.DuracaoAtual or '—'), 'alert' if c.IsUrgente else 'mute') }}
+    </div>
+
+    <div class="rec-highlight">
+        <div class="rec-highlight-label">
+            {{ 'Procedimento' if n_proc <= 1 else n_proc ~ ' procedimentos' }}
+        </div>
+        <div class="rec-highlight-value">
+            {{ fmt.procedimentos(c.Procedimentos) }}
+        </div>
+    </div>
+
+    {# Lateralidade sai da listagem: vem vazia na maioria dos casos (README,
+       "Dados exibidos"). Aparece só quando tem valor. #}
+    <dl class="rec-fields">
+        <dt>Data</dt><dd>{{ c.DataSolicitacao_str or '—' }}</dd>
+        <dt>Médico</dt><dd>{{ c.MedicoNome or '—' }}</dd>
+        <dt>Convênio</dt>
+        <dd>{% if sem_convenio %}<span class="chip chip-warn">Não informado</span>
+            {% else %}{{ c.ConvenioNome }}{% endif %}</dd>
+        <dt>Unidade</dt><dd>{{ c.Unidade or ([c.EmpresaNome, c.Marca]|select|join(' · ')) or '—' }}</dd>
+        {% if c.Lateralidade %}<dt>Lateralidade</dt><dd>{{ c.Lateralidade }}</dd>{% endif %}
+        <dt>Telefone</dt><dd class="is-mono">{{ fmt.telefone(c.PacienteTelefone) }}</dd>
+    </dl>
+
+    <footer class="rec-foot">
+        {# "Autorizar agora" substituiu o antigo "Encaixe": manda a solicitação
+           para o fluxo de autorização já na etapa de Documentação (StatusID 4),
+           que é o que autorizacao.autorizar faz. Vale para convênio e para SUS —
+           o destino é o mesmo, muda só o texto do card SUS. #}
+        {% if sem_convenio %}
+            {% if not eh_sus %}
+            <a href="#" class="btn btn-success is-disabled" aria-disabled="true"
+               title="Informe o convênio na solicitação">Agendar</a>
+            {% endif %}
+            <button type="button" class="btn btn-secondary" disabled
+                title="Informe o convênio na solicitação">Autorizar agora</button>
+        {% else %}
+            {% if not eh_sus %}
+            <button type="button" class="btn btn-success js-agendar"
+                    data-codigo="{{ c.SolicitacaoID }}"
+                    data-paciente="{{ c.PacienteNome }}"
+                    data-cod="pront. {{ c.PacienteID }}">Agendar</button>
+            {% endif %}
+            <form method="POST" action="{{ url_for('autorizacao.autorizar') }}"
+                  class="form-autorizar"
+                  data-nome="{{ c.PacienteNome }}"
+                  data-cod="{{ c.SolicitacaoID }} · pront. {{ c.PacienteID }}">
+                <input type="hidden" name="SolicitacaoID" value="{{ c.SolicitacaoID }}">
+                <button type="submit"
+                    class="btn {{ 'btn-success' if eh_sus else 'btn-secondary' }}"
+                    title="Envia para autorização na etapa de Documentação">Autorizar agora</button>
+            </form>
+        {% endif %}
+        <a href="javascript:void(0)"
+           class="btn btn-secondary btn-comentar {% if sem_convenio %}is-disabled{% endif %}"
+           data-status="{{ c.StatusHistoricoID }}" data-solicitacao="{{ c.SolicitacaoID }}"
+           onclick="{% if sem_convenio %}return false;{% endif %}">
+            {# Num só <span>: o .btn é inline-flex com gap, e sem isto o flex
+               trataria "Comentar (", o número e ")" como três itens, abrindo
+               6px entre eles — saía "Comentar ( 1 )". #}
+            <span>Comentar (<span class="qtd-comentarios">{{ c.ComentariosCount or 0 }}</span>)</span>
+        </a>
+    </footer>
+</article>
+{% endmacro %}

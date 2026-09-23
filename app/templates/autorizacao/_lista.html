@@ -1,0 +1,177 @@
+{% import '_macros/fmt.html' as fmt %}
+{# Só os itens da página. Serve tanto ao render inicial quanto ao scroll
+   infinito (requisição com X-Partial: 1).
+
+   Campos vêm de `autorizacoes` como as rotas de autorização já montam; os
+   derivados (EsperaFmt, IsUrgente, StatusVariant) são calculados no servidor.
+
+   Ganchos do JS existente, não renomear:
+     .btn-comentar[data-status][data-solicitacao]  .qtd-comentarios
+     abrirModalAnexos / abrirModalAuditoria / abrirModalEdicao
+     .btn-desfazer  .btn-pendencia #}
+
+{% if view == 'cards' %}
+  {% for a in autorizacoes %}
+  {% set sem_convenio = not (a.ConvenioCod and a.ConvenioCod != 0) %}
+  <article class="card"
+      data-medico="{{ a.MedicoNome }}" data-convenio="{{ a.ConvenioNome }}"
+      data-empresa="{{ a.EmpresaNome }}" data-marca="{{ a.Marca }}"
+      data-paciente="{{ a.PacienteNome|lower }}" data-cod="{{ a.PacienteID }}"
+      data-solicitacao="{{ a.SolicitacaoID }}">
+
+    <div class="card__head">
+      <div class="card__id">
+        <div class="card__name">{{ a.PacienteNome }}</div>
+        <div class="card__meta">guia {{ a.SolicitacaoID }} · pront. {{ a.PacienteID }}</div>
+      </div>
+      <div class="card__icons">
+        <button type="button" class="icon-btn" title="Histórico de auditoria" aria-label="Histórico"
+                onclick="abrirModalAuditoria('{{ a.SolicitacaoID }}')"><i class="fa-solid fa-clock-rotate-left"></i></button>
+        <button type="button" class="icon-btn" title="Anexos" aria-label="Anexos"
+                onclick="abrirModalAnexos('{{ a.SolicitacaoID or '' }}', '{{ a.PacienteID or '' }}', '{{ (a.PacienteNome or '')|replace("'", "\\'") }}')"><i class="fa-solid fa-paperclip"></i></button>
+        <button type="button" class="icon-btn" title="Editar" aria-label="Editar"
+                onclick="abrirModalEdicao('{{ a.SolicitacaoID }}')"><i class="fa-solid fa-pen"></i></button>
+      </div>
+    </div>
+
+    <div class="chips">
+      <span class="chip chip--{{ a.StatusVariant or 'info' }}">{{ a.StatusNome }}</span>
+      <span class="chip {% if a.IsUrgente %}chip--alert{% else %}chip--muted{% endif %}">espera {{ a.EsperaFmt }}</span>
+    </div>
+
+    <div class="card__proc">
+      <div class="card__proc-label">
+        {% if (a.Procedimentos or [])|length > 1 %}{{ a.Procedimentos|length }} procedimentos
+        {% else %}Procedimento{% endif %}
+      </div>
+      <div>{{ fmt.procedimentos(a.Procedimentos) }}</div>
+    </div>
+
+    <dl class="card__fields">
+      <dt>Envio</dt><dd>{{ a.DataRegistro or '—' }}</dd>
+      <dt>Médico</dt><dd>{{ a.MedicoNome or '—' }}</dd>
+      <dt>Convênio</dt>
+      <dd>{% if sem_convenio %}<span class="chip chip--warn">Não informado</span>{% else %}{{ a.ConvenioNome }}{% endif %}</dd>
+      <dt>Empresa</dt><dd>{{ a.EmpresaNome or '—' }}</dd>
+      <dt>Marca</dt><dd>{{ a.Marca or '—' }}</dd>
+      {# Lateralidade só quando tem valor — nunca "None" na tela #}
+      {% if a.Lateralidade %}<dt>Lateralidade</dt><dd>{{ a.Lateralidade }}</dd>{% endif %}
+      <dt>Telefone</dt><dd class="mono">{{ fmt.telefone(a.PacienteTelefone) }}</dd>
+    </dl>
+
+    {# Seis ações do mesmo tamanho. Só "Enviar para" é azul; Pendência (âmbar) e
+       Desfazer (vermelho) usam borda e texto coloridos, para sinalizar
+       consequência sem competir com a ação principal. #}
+    {# As classes e os data-* abaixo são o contrato do JS que já existe
+       (autorizacao.js, lembretes.js, modal_anexos.js). As assinaturas reais são
+       abrirModalAnexos(solicitacaoId, pacienteId), abrirModalPendencia(
+       solicitacaoId, statusId) e abrirModalLembrete({objeto}) — todas por
+       SolicitacaoID, não por AutorizacaoID. #}
+    <div class="card__actions">
+      <button type="button" class="btn btn--primary btn--grid btn-status"
+              data-autorizacao="{{ a.AutorizacaoID }}"
+              data-solicitacao="{{ a.SolicitacaoID or '' }}"
+              data-status="{{ a.StatusID }}"
+              {% if sem_convenio %}disabled title="Informe o convênio na solicitação"
+              {% elif a.AnexosFaltando %}disabled title="Anexe os documentos obrigatórios para avançar"{% endif %}>Enviar para</button>
+
+      {# Etapa Liberada (12): abre a tela de agendamento (cria o aviso de cirurgia
+         no MV e move para Cirurgia Agendada). Link direto, sem passar pelo modal. #}
+      {% if a.StatusID == 12 %}
+      <a class="btn btn--primary btn--grid {% if sem_convenio %}disabled{% endif %}"
+         {% if sem_convenio %}aria-disabled="true" title="Informe o convênio na solicitação" onclick="return false;"
+         {% else %}href="{{ url_for('cirurgia.agendar_cirurgia', solicitacao_id=a.SolicitacaoID, autorizacao=a.AutorizacaoID, origem='autorizacao_orientador') }}"{% endif %}>🗓️ Agendar Cirurgia</a>
+      {% endif %}
+
+      <button type="button" class="btn btn--grid btn-anexos"
+              onclick="abrirModalAnexos('{{ a.SolicitacaoID or '' }}', '{{ a.PacienteID or '' }}', '{{ (a.PacienteNome or '')|replace("'", "\\'") }}')"
+              {% if sem_convenio %}disabled title="Informe o convênio na solicitação"{% endif %}>
+        {# O id permite ao modal atualizar a contagem ao anexar ou remover, sem
+           recarregar a lista inteira. #}
+        Anexos <span class="badge-anexo" id="contador-anexos-{{ a.SolicitacaoID }}">{{ a.AnexosCount or 0 }}</span></button>
+
+      <a href="javascript:void(0)" class="btn btn--grid btn-comentar {% if sem_convenio %}disabled{% endif %}"
+         data-status="{{ a.StatusHistoricoID }}" data-solicitacao="{{ a.SolicitacaoID }}"
+         onclick="{% if sem_convenio %}return false;{% else %}openComentarioModal('{{ a.StatusHistoricoID }}'){% endif %}">
+        <span>Comentar (<span class="qtd-comentarios">{{ a.ComentariosCount or 0 }}</span>)</span></a>
+
+      <button type="button" class="btn btn--grid btn-lembrete {% if a.LembreteID %}definido{% endif %}"
+              data-solicitacao="{{ a.SolicitacaoID }}"
+              data-lembreteid="{{ a.LembreteID or '' }}"
+              data-lembrete="{{ a.LembreteDataHora or '' }}"
+              data-mensagem="{{ a.LembreteMensagem or '' }}">Lembrar-me</button>
+
+      {# O modal só tem ação em Pré Autorização (5), Exigência (8), Pendente (7)
+         e Pendencia Resolvida (21). Nas demais ele abria sem rodapé: um
+         formulário sem botão para enviar. #}
+      {% set pode_pendencia = a.StatusID in (5, 8, 7, 21) %}
+      <a href="#" class="btn btn--grid btn--warn btn-pendencia {% if not pode_pendencia %}disabled{% endif %}"
+         data-solicitacao="{{ a.SolicitacaoID }}" data-status="{{ a.StatusID }}"
+         {% if not pode_pendencia %}aria-disabled="true" title="Pendência não se aplica a esta etapa"{% endif %}
+         onclick="event.preventDefault(); {% if pode_pendencia %}abrirModalPendencia('{{ a.SolicitacaoID }}', '{{ a.StatusID }}');{% endif %}">Pendência</a>
+
+      {# Etapas de entrada não têm o que desfazer: "Solicitação Recebida" (1) é
+         onde a guia nasce e "Documentação" (4) é a primeira desta tela. Voltar
+         dali levaria a guia para fora do fluxo que a tela mostra. #}
+      {% set etapa_inicial = a.StatusID in (1, 4) %}
+      <button type="button" class="btn btn--grid btn--danger btn-desfazer"
+              data-autorizacao="{{ a.AutorizacaoID }}"
+              data-solicitacao="{{ a.SolicitacaoID }}"
+              data-duracao="{{ a.DuracaoAtualSegundos or 0 }}"
+              {% if etapa_inicial %}disabled title="Não há etapa anterior para desfazer"{% endif %}>Desfazer</button>
+    </div>
+  </article>
+  {% endfor %}
+
+{% else %}
+  {% for a in autorizacoes %}
+  {% set sem_convenio = not (a.ConvenioCod and a.ConvenioCod != 0) %}
+  <div class="dense__row"
+      data-medico="{{ a.MedicoNome }}" data-convenio="{{ a.ConvenioNome }}"
+      data-empresa="{{ a.EmpresaNome }}" data-marca="{{ a.Marca }}"
+      data-paciente="{{ a.PacienteNome|lower }}" data-cod="{{ a.PacienteID }}"
+      data-solicitacao="{{ a.SolicitacaoID }}">
+    <div class="cell">
+      <div class="cell__main">{{ a.PacienteNome }}</div>
+      <div class="cell__sub mono">guia {{ a.SolicitacaoID }} · pront. {{ a.PacienteID }}{% if a.PacienteTelefone %} · {{ fmt.telefone(a.PacienteTelefone) }}{% endif %}</div>
+    </div>
+    <div class="cell">
+      <div class="cell__main cell__main--regular">{{ fmt.procedimentos(a.Procedimentos) }}</div>
+      <div class="cell__sub">{{ a.StatusNome }}{% if a.Lateralidade %} · {{ a.Lateralidade }}{% endif %}</div>
+    </div>
+    <div>{{ a.DataRegistro or '—' }}</div>
+    <div class="truncate">{{ a.MedicoNome or '—' }}</div>
+    <div class="cell">
+      <div class="truncate">{% if sem_convenio %}<span class="chip chip--warn">Sem convênio</span>{% else %}{{ a.ConvenioNome }}{% endif %}</div>
+      <div class="cell__sub">{{ [a.EmpresaNome, a.Marca]|select|join(' · ') }}</div>
+    </div>
+    <div><span class="chip {% if a.IsUrgente %}chip--alert{% else %}chip--muted{% endif %}">{{ a.EsperaFmt }}</span></div>
+    <div class="dense__actions">
+      <button type="button" class="btn btn--primary btn--sm btn-status"
+              data-autorizacao="{{ a.AutorizacaoID }}"
+              data-solicitacao="{{ a.SolicitacaoID or '' }}"
+              data-status="{{ a.StatusID }}"
+              {% if sem_convenio %}disabled title="Informe o convênio na solicitação"
+              {% elif a.AnexosFaltando %}disabled title="Anexe os documentos obrigatórios para avançar"{% endif %}>Enviar para</button>
+      {% if a.StatusID == 12 %}
+      <a class="btn btn--primary btn--sm {% if sem_convenio %}disabled{% endif %}"
+         {% if sem_convenio %}aria-disabled="true" title="Informe o convênio na solicitação" onclick="return false;"
+         {% else %}href="{{ url_for('cirurgia.agendar_cirurgia', solicitacao_id=a.SolicitacaoID, autorizacao=a.AutorizacaoID, origem='autorizacao_orientador') }}"{% endif %}>🗓️ Agendar</a>
+      {% endif %}
+      <button type="button" class="icon-btn btn-anexos" title="Anexos" aria-label="Anexos"
+              onclick="abrirModalAnexos('{{ a.SolicitacaoID or '' }}', '{{ a.PacienteID or '' }}', '{{ (a.PacienteNome or '')|replace("'", "\\'") }}')"><i class="fa-solid fa-paperclip"></i></button>
+      {# Comentar, Lembrar-me, Pendência e Desfazer moram no menu de mais ações #}
+      <button type="button" class="icon-btn btn-comentar" title="Comentários" aria-label="Comentários"
+              data-status="{{ a.StatusHistoricoID }}" data-solicitacao="{{ a.SolicitacaoID }}"
+              onclick="openComentarioModal('{{ a.StatusHistoricoID }}')">
+        <i class="fa-regular fa-comment"></i></button>
+      <button type="button" class="icon-btn btn-lembrete {% if a.LembreteID %}definido{% endif %}"
+              title="Lembrete" aria-label="Lembrete"
+              data-solicitacao="{{ a.SolicitacaoID }}"
+              data-lembreteid="{{ a.LembreteID or '' }}"
+              data-lembrete="{{ a.LembreteDataHora or '' }}"
+              data-mensagem="{{ a.LembreteMensagem or '' }}"><i class="fa-regular fa-bell"></i></button>
+    </div>
+  </div>
+  {% endfor %}
+{% endif %}

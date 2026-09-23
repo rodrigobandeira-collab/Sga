@@ -1,0 +1,51 @@
+    #loadingOverlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        z-index: 99999;
+        transition: opacity 0.6s ease, visibility 0.6s ease;
+    }
+
+    #loadingOverlay.hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none; /* Permite cliques nas abas e no conteúdo quando oculto */
+    }
+
+    .spinner {
+        border: 6px solid rgba(0, 0, 0, 0.1);
+        border-top: 6px solid #3498db;
+        border-radius: 50%;
+        width: 70px;
+        height: 70px;
+        animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    .loading-text {
+        margin-top: 15px;
+        font-size: 16px;
+        color: #2c3e50;
+        font-weight: 500;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+    }
+
+    body.loading {
+        overflow: hidden;
+    }
+
+    .container-principal {
+        opacity: 0;
+        transition: opacity 0.6s ease;
+    }

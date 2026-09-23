@@ -1,0 +1,545 @@
+/* Central de Agendamento — quadro de escalas e mapa de agenda.
+   Usa os tokens de sga.css; nada de cor literal fora da legenda. */
+
+/* ---------- Escalas: um bloco por recurso ---------- */
+.rec {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-card);
+  margin-bottom: 14px;
+  overflow: hidden;
+}
+.rec__topo {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--divider);
+  background: var(--surface-2);
+}
+.rec__nome { margin: 0; font-size: 14.5px; font-weight: 600; }
+.rec__sub { margin: 2px 0 0; font-size: 11.5px; color: var(--ink-3); }
+.rec__tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tag {
+  font-size: 11px; padding: 3px 8px; border-radius: 999px;
+  background: var(--info-bg); color: var(--info-ink); white-space: nowrap;
+}
+.tag--aviso { background: var(--warn-bg); color: var(--warn-ink); }
+.tag--alerta { background: var(--alert-bg); color: var(--alert-ink); }
+
+/* Uma coluna por dia da semana, faixas empilhadas. O espaço entre a faixa da
+   manhã e a da tarde é o intervalo — no MV ele não é campo, é ausência. */
+.semana {
+  display: grid; gap: 10px; padding: 14px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.semana__dia { display: flex; flex-direction: column; gap: 8px; }
+.semana__rotulo {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .04em; color: var(--label);
+}
+.faixa {
+  display: flex; flex-direction: column; gap: 2px; text-align: left;
+  padding: 9px 10px; border: 1px solid var(--border-field); border-radius: 8px;
+  background: var(--surface); cursor: pointer; font: inherit; color: inherit;
+}
+.faixa:hover { border-color: var(--primary-light); background: var(--row-hover); }
+.faixa__hora { font-family: var(--mono); font-size: 12.5px; font-weight: 500; }
+.faixa__vagas { font-size: 12px; color: var(--ink-2); }
+.faixa__meta { font-size: 10.5px; color: var(--ink-3); }
+.faixa__erro { font-size: 10.5px; color: var(--alert-ink); font-weight: 600; }
+
+/* ---------- Mapa: dias no eixo X, horários no Y ---------- */
+.mapa {
+  display: grid;
+  grid-template-columns: 58px repeat(var(--dias), minmax(88px, 1fr));
+  gap: 2px; background: var(--surface); padding: 10px;
+  border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow-card); overflow-x: auto;
+}
+.mapa__canto { position: sticky; left: 0; background: var(--surface); z-index: 2; }
+.mapa__dia {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 6px 4px; border-radius: 6px; background: var(--surface-2);
+}
+.mapa__dia.is-hoje { background: var(--info-bg); color: var(--info-ink); }
+.mapa__dia-semana { font-size: 10.5px; text-transform: uppercase; color: var(--label); }
+.mapa__dia.is-hoje .mapa__dia-semana { color: inherit; }
+.mapa__dia-data { font-size: 12.5px; font-weight: 600; font-family: var(--mono); }
+.mapa__dia-ocup { font-size: 10px; color: var(--ink-3); }
+.mapa__dia.is-hoje .mapa__dia-ocup { color: inherit; }
+.mapa__hora {
+  position: sticky; left: 0; z-index: 2; background: var(--surface);
+  font-family: var(--mono); font-size: 11px; color: var(--ink-3);
+  display: flex; align-items: center; justify-content: flex-end; padding-right: 6px;
+}
+.cel {
+  min-height: 22px; border-radius: 4px; font-size: 10.5px;
+  display: flex; align-items: center; padding: 0 5px; overflow: hidden;
+}
+/* Livre é o estado que a recepção procura, então é o que tem contorno e não
+   preenchimento: a tela fica legível quando quase tudo está livre. */
+.cel--livre { background: var(--surface); border: 1px dashed var(--border-field); }
+.cel--ocupado { background: var(--info-bg); color: var(--info-ink); font-weight: 500; }
+.cel--bloq {
+  background: var(--warn-bg); color: var(--warn-ink);
+  justify-content: center; font-weight: 700;
+}
+.cel--fora { background: var(--divider); }
+.cel__nome { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.legenda {
+  display: flex; gap: 16px; flex-wrap: wrap; align-items: center;
+  margin: 10px 2px 16px; font-size: 11.5px; color: var(--ink-3);
+}
+.legenda__cor {
+  display: inline-block; width: 12px; height: 12px; border-radius: 3px;
+  vertical-align: -2px; margin-right: 5px;
+}
+.legenda__cor--livre { background: var(--surface); border: 1px dashed var(--border-field); }
+.legenda__cor--ocupado { background: var(--info-bg); }
+.legenda__cor--bloq { background: var(--warn-bg); }
+.legenda__cor--fora { background: var(--divider); }
+
+.tabela-agendas {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; overflow: hidden; box-shadow: var(--shadow-card);
+}
+.page-sub { margin: 2px 0 0; font-size: 12px; color: var(--ink-3); }
+
+/* Mais de um aparelho no mesmo horário (visão por médico): as posições ficam
+   empilhadas dentro da célula, em vez de uma esconder a outra. */
+.cel-pilha { display: flex; flex-direction: column; gap: 2px; }
+.cel__onde {
+  font-size: 9.5px; color: var(--ink-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* =============================================================================
+   Mapa cirúrgico — salas no eixo X, horário no Y
+   A cirurgia não tem grade de posições: tem início e duração prevista. Cada
+   aviso é um bloco que ocupa quantas faixas de 15 min durar.
+============================================================================= */
+
+/* Navegação de dia: ‹ Hoje › e a data por extenso. */
+.mc-nav { display: flex; align-items: center; gap: 6px; padding-top: 2px; }
+.mc-nav__btn {
+  min-width: 36px; height: 36px; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-field); border-radius: 8px; background: var(--surface);
+  color: var(--ink-2); text-decoration: none;
+}
+.mc-nav__btn:hover { background: var(--surface-2); color: var(--ink); }
+.mc-nav__btn:focus-visible { outline: none; box-shadow: var(--focus); }
+.mc-nav__btn--texto { padding: 0 14px; font-size: 13px; font-weight: 500; color: var(--ink); }
+.mc-nav__data {
+  margin-left: 8px; font-size: 15px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 8px;
+}
+.mc-hoje {
+  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  background: var(--info-bg); color: var(--info-ink);
+}
+
+/* Filtros: situação vira chip com contagem; o resto à direita. */
+.mc-filtros { gap: 8px; }
+.mc-rotulo {
+  font-size: 11px; font-weight: 600; letter-spacing: .05em;
+  text-transform: uppercase; color: var(--label); margin-right: 2px;
+}
+.mc-espaco { flex: 1 1 0; }
+.mc-filtros select.field { max-width: 190px; }
+.mc-filtros input[type="date"].field { padding-left: 8px; padding-right: 8px; }
+.mc-chip {
+  position: relative; height: 32px; box-sizing: border-box; padding: 0 12px;
+  display: inline-flex; align-items: center; gap: 7px;
+  border: 1px dashed var(--border-field); border-radius: 999px;
+  background: var(--surface); color: var(--label);
+  font-size: 13px; cursor: pointer; user-select: none;
+}
+.mc-chip input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; }
+.mc-chip:focus-within { box-shadow: var(--focus); }
+.mc-chip strong { font-weight: 600; }
+.mc-chip__ponto { width: 9px; height: 9px; border-radius: 3px; background: var(--border-field); }
+.mc-chip:has(input:checked) { border-style: solid; border-color: currentColor; }
+.mc-chip--G:has(input:checked) { background: var(--info-bg); color: var(--info-ink); }
+.mc-chip--P:has(input:checked) { background: var(--warn-bg); color: var(--warn-ink); }
+.mc-chip--R:has(input:checked) { background: oklch(0.94 0.04 155); color: var(--success-hover); }
+.mc-chip--C:has(input:checked) { background: var(--divider); color: var(--ink-3); }
+.mc-chip:has(input:checked) .mc-chip__ponto { background: currentColor; }
+
+/* O mapa usa a largura toda; com a gaveta aberta, recua para o lado dela. */
+.mc { transition: padding-right .22s ease; }
+.mc--det-aberto { padding-right: 330px; }
+.mc__mapas { min-width: 0; }
+
+.mapa-dia {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: var(--shadow-card);
+  margin-bottom: 16px; overflow: hidden;
+}
+.mapa-dia__topo {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; padding: 11px 16px; border-bottom: 1px solid var(--divider);
+  background: var(--surface-2);
+}
+.mapa-dia__titulo {
+  margin: 0; font-size: 14px; font-weight: 600;
+  display: flex; align-items: center; gap: 8px;
+}
+.mapa-dia__resumo { font-size: 11.5px; color: var(--ink-3); }
+
+.cir {
+  --faixa: 22px;
+  display: grid;
+  grid-template-columns: 56px repeat(var(--cols), minmax(110px, 1fr));
+  /* 15 min = 22px: uma cirurgia de 45 min já mostra hora, paciente e
+     procedimento; de 1 h, também o cirurgião. */
+  grid-template-rows: auto repeat(var(--linhas), var(--faixa));
+  column-gap: 4px;
+  /* A grade rola dentro da altura da tela: a barra horizontal fica sempre à
+     vista (antes ela ficava depois das 23h e o mapa parecia cortado), e as
+     salas e as horas ficam grudadas na borda enquanto se rola. */
+  padding: 12px 16px 18px; overflow: auto; position: relative;
+  max-height: calc(100vh - 170px);
+}
+.cir__canto {
+  grid-row: 1; grid-column: 1; position: sticky; top: 0; left: 0; z-index: 6;
+  background: var(--surface);
+}
+.cir__sala {
+  grid-row: 1; padding: 8px 10px; margin-bottom: 14px;
+  background: var(--surface-2); border-radius: 6px;
+  /* As sombras sólidas tapam o vão entre as salas e a margem de baixo, para
+     os blocos não aparecerem por trás do cabeçalho grudado. */
+  position: sticky; top: 0; z-index: 5;
+  box-shadow: 0 0 0 2px var(--surface), 0 14px 0 2px var(--surface);
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+}
+.cir__sala-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.cir__sala-nome {
+  font-size: 12.5px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cir__sala-ocup { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+.cir__barra { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.cir__barra i { display: block; height: 100%; background: var(--primary); }
+.cir__barra i.is-cheia { background: var(--warn-ink); }
+.cir__sobrep { font-size: 11px; color: var(--warn-ink); }
+.cir__hora {
+  grid-column: 1; font-family: var(--mono); font-size: 11px;
+  color: var(--ink-3); text-align: right; padding-right: 8px;
+  transform: translateY(-8px);
+  position: sticky; left: 0; z-index: 3; background: var(--surface);
+}
+/* Linha de fundo por faixa; a da hora cheia é mais marcada, para o olho
+   encontrar 08:00 sem contar quadradinhos. */
+.cir__faixa { border-top: 1px solid var(--divider); }
+.cir__faixa.is-hora { border-top-color: var(--border-field); }
+
+/* Linha do horário atual, posicionada pelo script da página. */
+.cir__agora {
+  position: absolute; left: 16px; right: 16px; height: 0;
+  border-top: 2px solid var(--alert-ink); z-index: 4; pointer-events: none;
+}
+.cir__agora[hidden] { display: none; }
+.cir__agora::before {
+  content: ""; position: absolute; left: 52px; top: -5px;
+  width: 8px; height: 8px; border-radius: 50%; background: var(--alert-ink);
+}
+.cir__agora span {
+  position: absolute; left: 0; top: -9px; width: 48px; text-align: right;
+  font-family: var(--mono); font-size: 11px; font-weight: 500;
+  color: var(--alert-ink); background: var(--surface);
+}
+
+.cir-bloco {
+  margin: 1px 0; padding: 5px 8px; border-radius: 6px;
+  border: 1px solid transparent;
+  display: flex; flex-direction: column; gap: 1px;
+  overflow: hidden; font: inherit; font-size: 12px; line-height: 1.3;
+  text-align: left; cursor: pointer; z-index: 1; min-width: 0;
+}
+.cir-bloco:hover { border-color: currentColor; }
+.cir-bloco:focus-visible { outline: none; box-shadow: var(--focus); }
+.cir-bloco.is-sel {
+  border: 2px solid currentColor; padding: 4px 7px;
+  box-shadow: 0 2px 8px rgba(20, 28, 38, .12); z-index: 2;
+}
+.cir-bloco__hora {
+  font-family: var(--mono); font-size: 11px;
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+}
+.cir-bloco__paciente {
+  font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cir-bloco__proc, .cir-bloco__medico {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Urgência e emergência: só a exceção ganha selo; eletiva é o normal. */
+.cir-nat {
+  font-family: var(--font, inherit); font-size: 10.5px; font-weight: 600;
+  padding: 0 5px; border-radius: 4px;
+  background: var(--alert-bg); color: var(--alert-ink);
+}
+
+/* Horário tirado da agenda cirúrgica (aviso sem hora no MV): borda tracejada,
+   para não se confundir com o horário gravado no próprio aviso. */
+.cir-bloco--agenda { border: 1px dashed currentColor; }
+.cir-bloco--agenda.is-sel { border-style: dashed; }
+.cir-encaixe {
+  font-family: var(--font, inherit); font-size: 10.5px; font-weight: 600;
+  padding: 0 5px; border-radius: 4px;
+  background: var(--surface); color: var(--ink-2); border: 1px solid var(--border-field);
+}
+.mc-legenda {
+  margin: 0; padding: 10px 16px 14px; border-top: 1px solid var(--divider);
+  font-size: 12px; color: var(--ink-3);
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.mc-legenda__amostra {
+  width: 22px; height: 12px; border-radius: 3px;
+  border: 1px dashed var(--info-ink); background: var(--info-bg);
+}
+
+/* Cores por situação — as mesmas dos chips e do painel. */
+.cir-bloco--G { background: var(--info-bg); color: var(--info-ink); }
+.cir-bloco--P { background: var(--warn-bg); color: var(--warn-ink); }
+.cir-bloco--R { background: oklch(0.94 0.04 155); color: var(--success-hover); }
+.cir-bloco--C { background: var(--divider); color: var(--ink-3); }
+.cir-bloco.cir-bloco--C .cir-bloco__paciente,
+.cir-bloco--solto.cir-bloco--C { text-decoration: line-through; text-decoration-thickness: 1px; }
+
+/* Avisos sem hora marcada (DT_AGENDAMENTO à meia-noite): ficam numa faixa
+   acima da grade, porque dentro dela apareceriam todos empilhados às 00:00. */
+.sem-hora {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 16px; border-bottom: 1px solid var(--divider);
+  background: var(--surface-2);
+}
+.sem-hora__rotulo {
+  flex: 0 0 auto; font-size: 11px; font-weight: 600; letter-spacing: .05em;
+  text-transform: uppercase; color: var(--label);
+}
+.sem-hora__lista { display: flex; flex-wrap: wrap; gap: 6px; }
+.cir-bloco--solto {
+  display: inline-block; margin: 0; padding: 4px 10px; max-width: 280px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cir-bloco--solto.is-sel { padding: 3px 9px; }
+.cir-bloco--solto strong { font-weight: 600; }
+
+/* Gaveta de detalhes: flutua à direita e só existe com algo selecionado. */
+.mc-det {
+  position: fixed; top: 16px; right: 16px; z-index: 50;
+  width: 320px; max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: 0 12px 32px rgba(20, 28, 38, .18); padding: 18px;
+  /* Fechada, fica fora da tela à direita (e fora do Tab, pelo visibility). */
+  transform: translateX(calc(100% + 24px)); visibility: hidden;
+  transition: transform .22s ease, visibility 0s linear .22s;
+}
+.mc-det.is-aberto {
+  transform: none; visibility: visible;
+  transition: transform .22s ease, visibility 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mc, .mc-det, .mc-det.is-aberto { transition: none; }
+}
+.mc-det__fechar {
+  position: absolute; top: 10px; right: 10px; width: 32px; height: 32px;
+  border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+  font-size: 20px; line-height: 1; color: var(--ink-3);
+}
+.mc-det__fechar:hover { background: var(--surface-2); color: var(--ink); }
+.mc-det__fechar:focus-visible { outline: none; box-shadow: var(--focus); }
+.mc-det__corpo { display: flex; flex-direction: column; gap: 6px; padding-right: 28px; }
+.mc-det__sit {
+  align-self: flex-start; font-size: 11px; font-weight: 600;
+  padding: 2px 8px; border-radius: 999px;
+}
+.mc-det__paciente { margin: 0; font-size: 17px; font-weight: 600; }
+.mc-det__quando { font-size: 13px; color: var(--ink-2); }
+.mc-det__lista {
+  margin: 10px 0 0; display: grid; grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px 10px; font-size: 13px;
+}
+.mc-det__lista dt { color: var(--label); }
+.mc-det__lista dd { margin: 0; overflow-wrap: anywhere; }
+.mc-det__lista dd.is-alerta { color: var(--alert-ink); font-weight: 600; }
+.mc-mono { font-family: var(--mono); }
+
+@media (max-width: 700px) {
+  .mc-det { left: 16px; width: auto; }
+  .mc--det-aberto { padding-right: 0; }   /* no celular a gaveta cobre o mapa */
+}
+
+/* Tesouraria: a baixa do crédito fica na própria linha da tabela. */
+.linha-acoes { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.field--sm { padding: 4px 6px; font-size: 11.5px; }
+.neg__vinculo { margin: 8px 0 4px; font-size: 12px; color: var(--ink-2); }
+.mini { font-size: 10.5px; margin: 0 0 4px; }
+
+/* =============================================================================
+   Mapa de agendamento da semana (central/mapa_semana.html)
+   Uma linha por HORA e, dentro dela, os horários do dia como etiquetas. O
+   layout antigo (.mapa / .cel, acima) fazia uma linha por horário exato e
+   passava de 160 linhas quando os dias tinham espaçamentos diferentes.
+============================================================================= */
+.cm-barra { display: flex; align-items: center; gap: 8px; padding: 14px 0 12px; flex-wrap: wrap; }
+.cm-barra__filtros { display: flex; gap: 8px; padding: 0; margin: 0; }
+.cm-barra__filtros .cm-recurso { width: 230px; font-weight: 600; }
+.cm-barra__filtros .cm-medico { width: 200px; }
+.cm-barra__sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+.cm-barra__espaco { flex: 1 1 0; }
+.cm-semana { display: flex; align-items: center; gap: 6px; }
+.cm-semana__btn {
+  min-width: 36px; height: 36px; box-sizing: border-box; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-field); border-radius: 8px; background: var(--surface);
+  color: var(--ink-2); text-decoration: none;
+}
+.cm-semana__btn:hover { background: var(--surface-2); color: var(--ink); }
+.cm-semana__btn:focus-visible { outline: none; box-shadow: var(--focus); }
+.cm-semana__btn--txt { padding: 0 14px; font-size: 13px; font-weight: 500; color: var(--ink); }
+.cm-semana__rotulo { margin-left: 4px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+
+.cm-busca { position: relative; display: flex; align-items: center; }
+.cm-busca svg { position: absolute; left: 10px; color: var(--label); pointer-events: none; }
+.cm-busca input {
+  width: 250px; height: 36px; box-sizing: border-box; padding: 0 12px 0 32px;
+  border: 1px solid var(--border-field); border-radius: 8px; font: inherit; font-size: 13px; background: var(--surface);
+}
+.cm-busca input:focus { outline: none; border-color: var(--primary-light); box-shadow: var(--focus); }
+
+.cm-livres {
+  height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 7px;
+  border: 1px dashed var(--border-field); border-radius: 999px; background: var(--surface);
+  font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer;
+}
+.cm-livres__ponto { width: 9px; height: 9px; border-radius: 3px; border: 1.5px solid #0f6e56; }
+.cm-livres[aria-pressed="true"] {
+  border-style: solid; border-color: #0f6e56; background: #e1f5ee; color: #0f6e56; font-weight: 600;
+}
+.cm-livres[aria-pressed="true"] .cm-livres__ponto { background: #0f6e56; }
+.cm-livres:focus-visible { outline: none; box-shadow: var(--focus); }
+
+/* Faixa de resultado da busca de paciente. */
+.cm-resultado {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 8px 12px; border-radius: 8px;
+  background: #fff8e1; border: 1px solid #f3d98b; font-size: 12.5px;
+}
+.cm-resultado[hidden] { display: none; }
+.cm-resultado__resumo { font-weight: 600; color: #633806; }
+.cm-resultado__item {
+  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px;
+  border: 1px solid #e6c46a; border-radius: 999px; background: var(--surface);
+  font-size: 12px; color: #633806; text-decoration: none; white-space: nowrap;
+}
+.cm-resultado__item strong { font-weight: 600; }
+.cm-resultado__item:hover { background: #fff3cd; color: #633806; }
+.cm-resultado__item.is-aqui { border-color: #b7791f; background: #ffe9a8; }
+
+/* Números da semana. */
+.cm-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding-bottom: 14px; }
+.cm-kpi { padding: 10px 14px; border-radius: 8px; background: var(--surface-2); display: flex; flex-direction: column; gap: 2px; }
+.cm-kpi span { font-size: 12px; color: var(--ink-3); }
+.cm-kpi strong { font-size: 20px; font-weight: 600; }
+.cm-kpi--livre strong { color: #0f6e56; }
+.cm-kpi--ocupado strong { color: var(--info-ink); }
+
+/* Grade + painel de detalhes. */
+.cm { display: flex; align-items: flex-start; gap: 16px; }
+.cm-grade {
+  flex: 1 1 auto; min-width: 0;
+  display: grid; grid-template-columns: 56px repeat(var(--dias), minmax(128px, 1fr));
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  overflow: auto; max-height: calc(100vh - 300px);
+}
+.cm-grade__canto, .cm-dia {
+  position: sticky; top: 0; z-index: 3;
+  background: var(--surface-2); border-bottom: 1px solid var(--border);
+}
+.cm-grade__canto { left: 0; z-index: 4; }
+.cm-dia {
+  padding: 10px 10px 9px; border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 5px; min-width: 0;
+}
+.cm-dia.is-hoje { background: #f2f8fe; box-shadow: inset 0 3px 0 var(--primary); }
+.cm-dia__topo { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.cm-dia__nome { font-size: 13px; font-weight: 600; }
+.cm-dia__nome span { font-weight: 400; color: var(--ink-3); }
+.cm-hoje { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--info-bg); color: var(--info-ink); }
+.cm-dia__barra { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.cm-dia__barra i { display: block; height: 100%; background: var(--primary); }
+.cm-dia__barra i.is-cheia { background: var(--warn-ink); }
+.cm-dia__livres { font-size: 11.5px; color: var(--ink-2); }
+.cm-dia__livres strong { font-weight: 600; color: #0f6e56; }
+.cm-dia__faixa { font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-mono { font-family: var(--mono); }
+
+.cm-hora {
+  position: sticky; left: 0; z-index: 2; background: var(--surface);
+  padding: 6px 8px 0 0; text-align: right;
+  font-family: var(--mono); font-size: 11px; color: var(--ink-3);
+  border-bottom: 1px solid var(--divider);
+}
+.cm-cel {
+  min-height: 30px; padding: 4px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 3px;
+  border-left: 1px solid var(--divider); border-bottom: 1px solid var(--divider);
+}
+.cm-cel.is-hoje { background: #fbfdff; }
+.cm-cel--sem, .cm-legenda__cor.cm-cel--sem {
+  background: repeating-linear-gradient(45deg, var(--surface-2) 0 4px, var(--surface) 4px 8px);
+}
+
+.cm-slot {
+  flex: 0 1 calc(50% - 2px); min-width: 0; height: 22px; padding: 0 5px;
+  display: flex; align-items: center; gap: 4px; overflow: hidden;
+  border: 1px solid transparent; border-radius: 5px;
+  font: inherit; font-size: 11px; text-align: left; cursor: pointer;
+}
+.cm-slot__hora { font-family: var(--mono); font-size: 10.5px; flex-shrink: 0; }
+.cm-slot__txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-slot--L { border-color: #0f6e56; background: var(--surface); color: #0f6e56; font-weight: 600; }
+.cm-slot--O { background: var(--info-bg); color: var(--info-ink); }
+.cm-slot--B { background: var(--divider); color: var(--label); text-decoration: line-through; }
+.cm-slot.is-encaixe { border-style: dashed; border-color: currentColor; }
+.cm-slot:hover { border-color: currentColor; }
+.cm-slot:focus-visible { outline: none; box-shadow: var(--focus); }
+.cm-slot.is-sel { box-shadow: 0 0 0 2px var(--ink); }
+
+/* Só livres e busca: tudo no navegador. */
+.cm-grade.so-livres .cm-slot:not(.cm-slot--L) { display: none; }
+.cm-grade.tem-busca .cm-slot:not(.is-achado) { background: var(--surface-2); color: #c3c9d0; border-color: transparent; font-weight: 400; }
+.cm-slot.is-achado { border-color: #b7791f; background: #ffe9a8; color: #633806; font-weight: 600; }
+
+/* Painel de detalhes. */
+.cm-det {
+  flex: 0 0 290px; position: sticky; top: 16px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 12px; padding: 18px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+}
+.cm-det__vazio { margin: 0; font-size: 13px; color: var(--ink-3); }
+.cm-det__corpo { display: flex; flex-direction: column; gap: 6px; }
+.cm-det__corpo[hidden] { display: none; }
+.cm-det__sit { align-self: flex-start; height: auto; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; text-decoration: none; }
+.cm-det__titulo { margin: 0; font-size: 17px; font-weight: 600; }
+.cm-det__quando { font-size: 13px; color: var(--ink-2); }
+.cm-det__lista { margin: 8px 0 0; display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px 10px; font-size: 13px; }
+.cm-det__lista dt { color: var(--label); }
+.cm-det__lista dd { margin: 0; overflow-wrap: anywhere; }
+.cm-det__agendar { margin-top: 8px; justify-content: center; }
+.cm-det__agendar[hidden] { display: none; }
+.cm-legenda {
+  display: flex; flex-wrap: wrap; gap: 10px 14px; padding-top: 12px;
+  border-top: 1px solid var(--divider); font-size: 12px; color: var(--ink-2);
+}
+.cm-legenda span { display: inline-flex; align-items: center; gap: 6px; }
+.cm-legenda__cor { width: 12px; height: 12px; border-radius: 3px; border: 1px solid transparent; }
+.cm-legenda__cor.cm-slot--L { border: 1.5px solid #0f6e56; }
+.cm-legenda__cor.cm-cel--sem { border-color: var(--divider); }
+
+@media (max-width: 1100px) {
+  .cm { flex-direction: column; align-items: stretch; }
+  .cm-det { position: static; flex-basis: auto; }
+}

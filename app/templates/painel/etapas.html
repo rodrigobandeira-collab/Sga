@@ -1,0 +1,167 @@
+{% extends "base_sga.html" %}
+{% set active = 'painel_etapas' %}
+{% block title %}Painel por etapa · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row">
+        <h1 class="page-title">Painel por etapa</h1>
+      </div>
+      <div class="page-counters">
+        <span><strong>{{ total_geral }}</strong> {{ escopo_label }} no período</span>
+        <span class="sep"></span>
+        <span class="is-alert">{{ total_atrasadas }} paradas há mais de 20 dias</span>
+        <span class="sep"></span>
+        <span>{{ periodo_label }}</span>
+      </div>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn" id="toggle-filtros">Ocultar filtros</button>
+      {# tela cheia: esconde menu, filtros e abas e mostra só os cards #}
+      <button type="button" class="btn" id="btn-fullscreen"
+              title="Exibir só os cards do painel em tela cheia">Tela cheia</button>
+      <a class="btn" href="{{ url_for('painel.etapas_csv', **query) }}">Exportar</a>
+    </div>
+  </div>
+
+</header>
+{% endblock %}
+
+{% block content %}
+<form class="filtros-card" id="filtros" method="get" action="{{ url_for('painel.etapas') }}">
+  <input type="hidden" name="escopo" value="{{ escopo }}">
+  <div class="filtros-card__grid">
+    <label class="fld">
+      <span class="fld__label">Médico</span>
+      <select class="field" name="medico">
+        <option value="">Todos</option>
+        {% for m in medicos %}<option value="{{ m.id }}" {% if query.medico == m.id %}selected{% endif %}>{{ m.nome }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="fld">
+      <span class="fld__label">Convênio</span>
+      <select class="field" name="convenio">
+        <option value="">Todos</option>
+        {% for c in convenios %}<option value="{{ c.id }}" {% if query.convenio == c.id %}selected{% endif %}>{{ c.nome }}</option>{% endfor %}
+      </select>
+    </label>
+    {% if empresas %}
+    <label class="fld">
+      <span class="fld__label">Empresa</span>
+      <select class="field" name="empresa">
+        <option value="">Todas</option>
+        {% for e in empresas %}<option value="{{ e.id }}" {% if query.empresa == e.id %}selected{% endif %}>{{ e.nome }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <label class="fld">
+      <span class="fld__label">Marca</span>
+      <select class="field" name="marca">
+        <option value="">Todas</option>
+        {% for m in marcas %}<option value="{{ m.id }}" {% if query.marca == m.id %}selected{% endif %}>{{ m.nome }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="fld">
+      <span class="fld__label">Período por</span>
+      <select class="field" name="campo_data">
+        {# O padrão é a movimentação: o card conta o que ENTROU na etapa no período. #}
+        <option value="movimentacao" {% if query.campo_data in (None, '', 'movimentacao') %}selected{% endif %}>Data da movimentação</option>
+        <option value="inclusao" {% if query.campo_data == 'inclusao' %}selected{% endif %}>Data de inclusão</option>
+        {% if escopo != 'exames' %}
+        <option value="cirurgia" {% if query.campo_data == 'cirurgia' %}selected{% endif %}>Data da cirurgia</option>
+        {% endif %}
+      </select>
+    </label>
+    <label class="fld">
+      <span class="fld__label">Período</span>
+      <span class="fld__pair">
+        <input class="field" type="date" name="de" value="{{ query.de or '' }}">
+        <input class="field" type="date" name="ate" value="{{ query.ate or '' }}">
+      </span>
+    </label>
+  </div>
+
+  <div class="filtros-card__bar">
+    {# Atalhos de período. São botões de submit com o mesmo name: só o clicado
+       viaja, e o servidor faz o atalho vencer os campos de data (resolver_periodo). #}
+    <div class="periodo-atalhos" role="group" aria-label="Período">
+      <span class="periodo-atalhos__label">Atalhos</span>
+      {% for slug, label in presets %}
+        <button type="submit" name="preset" value="{{ slug }}"
+                class="periodo-atalhos__btn {% if preset == slug %}is-active{% endif %}"
+                {% if preset == slug %}aria-current="true"{% endif %}>{{ label }}</button>
+      {% endfor %}
+    </div>
+    <a class="link-btn" href="{{ url_for('painel.etapas') }}">Limpar filtros</a>
+    <button type="submit" class="btn btn--primary">Filtrar</button>
+  </div>
+</form>
+
+<section class="etapas" id="etapas">
+  <div class="etapas__fsbar">
+    <div>
+      <div class="etapas__fstitle">Painel por etapa</div>
+      <div class="etapas__fssub">{{ periodo_label }} · {{ total_geral }} {{ escopo_label }} · {{ total_atrasadas }} paradas há mais de 20 dias</div>
+    </div>
+    <button type="button" class="btn" id="btn-sair-fullscreen">Sair da tela cheia</button>
+  </div>
+
+  {% if not etapas %}
+  <div class="painel__vazio">Nenhuma etapa configurada para este escopo.</div>
+  {% endif %}
+
+  {% for e in etapas %}
+  <article class="etapa">
+    <div class="etapa__head">
+      <div class="etapa__id">
+        <div class="etapa__nome">{{ e.nome }}</div>
+        <div class="etapa__pct">{{ e.pct }} do total</div>
+      </div>
+      <div class="etapa__total">{{ e.total }}</div>
+    </div>
+
+    <div class="etapa__seg">
+      {% for b in e.buckets %}
+      <span class="etapa__segpart etapa__segpart--{{ b.slug }}" style="width: {{ b.pct }}%"></span>
+      {% endfor %}
+    </div>
+
+    <div class="etapa__buckets">
+      {% for b in e.buckets %}
+      <a class="bucket bucket--{{ b.slug }} {% if b.total == 0 %}is-empty{% endif %}"
+         href="{{ e.url }}{% if '?' in e.url %}&{% else %}?{% endif %}faixa={{ b.slug }}">
+        <span class="bucket__n">{{ b.total }}</span>
+        <span class="bucket__label">{{ b.label }}</span>
+      </a>
+      {% endfor %}
+    </div>
+
+    <div class="etapa__foot">
+      <div>
+        <div class="etapa__foot-label">Tempo médio</div>
+        <div class="etapa__foot-row">
+          <span class="etapa__tempo">{{ e.tempo_medio }}</span>
+          {% if e.delta %}
+            <span class="etapa__delta {% if e.melhor %}is-up{% else %}is-down{% endif %}">{{ e.delta }}</span>
+          {% endif %}
+        </div>
+      </div>
+      <div>
+        <div class="etapa__foot-label">Média histórica</div>
+        <div class="etapa__historica">{{ e.media_historica }}</div>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/painel.js') }}" defer></script>
+{% endblock %}

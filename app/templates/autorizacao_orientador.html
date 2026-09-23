@@ -1,0 +1,8 @@
+{# Este arquivo existe só para a ponte.
+
+   A rota antiga (a que fica em memória até o serviço reiniciar) chama
+   render_template com este nome. Em vez de manter aqui a tela velha, ele
+   redireciona para o layout novo, que traz defaults para o contexto que a rota
+   antiga não envia. Depois do restart a rota passa a renderizar
+   'autorizacao/index.html' direto e este arquivo pode ser apagado. #}
+{% include 'autorizacao/index.html' %}

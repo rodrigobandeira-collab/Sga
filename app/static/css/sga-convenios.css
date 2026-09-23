@@ -1,0 +1,94 @@
+/* =============================================================================
+   SGA — Configuração de convênios
+   -----------------------------------------------------------------------------
+   Carregue depois de sga.css e de sga-exames.css: reaproveita .dense, .tag,
+   .filters e .page-counters, e acrescenta só a chave liga/desliga e as duas
+   cores de estado.
+
+   Cada oklch() vem depois de um hex equivalente: Chrome abaixo do 111 descarta
+   a declaração inteira ao ver oklch, e a chave ficaria sem cor nenhuma.
+============================================================================= */
+
+.dense--convenios .dense__head,
+.dense--convenios .dense__row {
+    grid-template-columns: 58px 74px minmax(220px, 2fr) 110px 92px 84px;
+    align-items: center;
+}
+
+.field--busca { min-width: 260px; flex: 1 1 260px; }
+
+.cv-on  { color: #1a7f4b; color: oklch(0.55 0.13 155); }
+.cv-off { color: var(--ink-3); }
+
+/* A linha desligada fica apagada, não riscada: ela continua editável, e
+   tachado sugeriria registro excluído. */
+.cv-linha--off { background: #fafafa; background: oklch(0.985 0 0); }
+.cv-linha--off .truncate,
+.cv-linha--off .mono { color: var(--ink-3); }
+
+.tag--ok  { background: #e4f6ec; background: oklch(0.95 0.05 155); color: #1e7a4c; color: oklch(0.42 0.11 155); }
+.tag--off { background: var(--surface-2); color: var(--ink-3); }
+
+/* ---------- ações em massa ---------- */
+.cv-massa {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--divider);
+    border-radius: 8px;
+    background: var(--surface-2);
+}
+.cv-massa__texto { font-size: 12.5px; color: var(--ink-2); }
+
+/* ---------- chave liga/desliga ---------- */
+.switch { display: inline-flex; cursor: pointer; }
+.switch input {
+    position: absolute;
+    opacity: 0;
+    width: 34px;
+    height: 20px;
+    margin: 0;
+    cursor: pointer;
+}
+.switch__trilho {
+    display: inline-flex;
+    align-items: center;
+    width: 34px;
+    height: 20px;
+    padding: 2px;
+    border-radius: 999px;
+    background: #cfd4dc;
+    background: oklch(0.85 0.01 250);
+    transition: background .15s ease;
+}
+.switch__bola {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .25);
+    transition: transform .15s ease;
+}
+.switch input:checked + .switch__trilho {
+    background: #1a7f4b;
+    background: oklch(0.55 0.13 155);
+}
+.switch input:checked + .switch__trilho .switch__bola { transform: translateX(14px); }
+.switch input:focus-visible + .switch__trilho { box-shadow: var(--focus); }
+.switch input:disabled + .switch__trilho { opacity: .5; cursor: progress; }
+
+@media (prefers-reduced-motion: reduce) {
+    .switch__trilho, .switch__bola { transition: none; }
+}
+
+@media (max-width: 760px) {
+    .dense--convenios .dense__head,
+    .dense--convenios .dense__row { grid-template-columns: 58px 64px minmax(0, 1fr) 92px; }
+    .dense--convenios .dense__head > :nth-child(4),
+    .dense--convenios .dense__row  > :nth-child(4),
+    .dense--convenios .dense__head > :nth-child(6),
+    .dense--convenios .dense__row  > :nth-child(6) { display: none; }
+}

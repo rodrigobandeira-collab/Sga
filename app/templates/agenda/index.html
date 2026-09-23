@@ -1,0 +1,129 @@
+{% extends "base_sga.html" %}
+{% set active = 'agenda' %}
+{% block title %}Agenda de orientação{% endblock %}
+
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-agenda.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-agendar.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div>
+      <h1 class="page-title">Agenda de orientação</h1>
+      <div class="page-counters">
+        <strong>{{ data_longa }}</strong>
+        <span class="sep"></span>
+        <span><strong>{{ total }}</strong> atendimentos</span>
+        <span class="sep"></span>
+        <span><strong>{{ contagens.negociacao }}</strong> em negociação</span>
+        <span class="sep"></span>
+        <span class="is-alert">{{ contagens.sem_confirmacao }} sem confirmação</span>
+      </div>
+    </div>
+    <div class="page-actions">
+      <a class="btn" href="{{ url_for('agenda.imprimir_lista', data=data_iso) }}">Imprimir lista</a>
+      <a class="btn btn--outline-primary" href="{{ url_for('orcamento.novo') }}">Novo orçamento</a>
+    </div>
+  </div>
+
+  <form class="filters" method="get" action="{{ url_for('agenda.agenda') }}">
+    <input type="hidden" name="data" value="{{ data_iso }}">
+    <input class="field field--grow" type="search" name="q" value="{{ filtros.q or '' }}"
+           placeholder="Buscar paciente, código ou telefone">
+    <select class="field" name="orientador">
+      <option value="">Todos os orientadores</option>
+      {% for o in orientadores %}
+        <option value="{{ o.codigo }}" {% if filtros.orientador == o.codigo|string %}selected{% endif %}>{{ o.nome }}</option>
+      {% endfor %}
+    </select>
+    <select class="field" name="convenio">
+      <option value="">Todos os convênios</option>
+      {% for c in convenios %}
+        <option value="{{ c.codigo }}" {% if filtros.convenio == c.codigo|string %}selected{% endif %}>{{ c.nome }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn--sm" type="submit">Filtrar</button>
+    <a class="link-btn" href="{{ url_for('agenda.agenda', data=data_iso) }}">Limpar filtros</a>
+  </form>
+
+  <nav class="tabs">
+    {% for t in abas %}
+      <a class="tab {% if t.chave == filtros.status %}is-active{% endif %}"
+         href="{{ url_for('agenda.agenda', data=data_iso, status=t.chave, q=filtros.q, orientador=filtros.orientador, convenio=filtros.convenio) }}">
+        {{ t.label }} <span class="tab__count">{{ t.n }}</span>
+      </a>
+    {% endfor %}
+  </nav>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="agenda">
+
+  <div class="agenda__side">
+    {% include "agenda/_calendario.html" %}
+
+    <section class="panel">
+      <h2 class="panel__label">Resumo do dia</h2>
+      <ul class="resumo">
+        {% for r in resumo %}
+          <li class="resumo__item">
+            <span class="dot dot--{{ r.tom }}"></span>
+            <span class="resumo__label">{{ r.label }}</span>
+            <span class="resumo__n">{{ r.n }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+      <hr class="panel__rule">
+      <h2 class="panel__label">Negociação</h2>
+      <p class="resumo__valor"><span class="mono">{{ propostas.total_fmt }}</span> <span>em propostas</span></p>
+      <p class="resumo__nota">{{ propostas.aceitas }} aceitas · {{ propostas.recusadas }} recusada(s) · {{ propostas.aguardando }} aguardando</p>
+    </section>
+  </div>
+
+  <div class="agenda__timeline">
+    {% if agendamentos %}
+      <div id="lista" class="timeline">
+        {% include "agenda/_lista.html" %}
+      </div>
+
+      <div id="scroll-sentinel"
+           class="scroll-sentinel"
+           data-next-url="{{ proxima_url or '' }}"
+           data-total="{{ total }}">
+        {% if proxima_url %}<span class="scroll-sentinel__spin"></span> Carregando…{% else %}Fim do dia · {{ agendamentos|length }} de {{ total }} atendimentos{% endif %}
+      </div>
+
+      <div class="slot-livre">
+        <span class="timeline__hora mono">{{ proximo_livre or '--:--' }}</span>
+        <a class="slot-livre__btn" href="{{ url_for('agenda.nova_agenda', data=data_iso, hora=proximo_livre) }}">
+          Horário livre — agendar orientação
+        </a>
+      </div>
+    {% else %}
+      <div class="empty">
+        <div class="empty__mark"></div>
+        <div class="empty__title">Nenhum atendimento neste filtro</div>
+        <p class="empty__text">Escolha outra data no calendário ou limpe os filtros.</p>
+        <a class="btn" href="{{ url_for('agenda.agenda', data=data_iso) }}">Limpar filtros</a>
+      </div>
+    {% endif %}
+  </div>
+
+  <aside class="agenda__detalhe" id="detalhe">
+    {% include "agenda/_detalhe.html" %}
+  </aside>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+  {% include 'componentes/modal_anexos.html' %}
+  {% include 'partials/modal_agendar.html' %}
+  <script src="{{ url_for('static', filename='js/sga-agenda.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/modal_anexos.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/modal-agendar.js') }}" defer></script>
+{% endblock %}

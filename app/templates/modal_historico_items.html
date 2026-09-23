@@ -1,0 +1,64 @@
+{# Conteúdo do "Ver histórico": os comentários de todas as etapas da solicitação.
+
+   É um FRAGMENTO, não uma página. Antes este arquivo era um documento HTML
+   completo — com <head>, 200 linhas de <style> e um <script> que trazia uma
+   cópia antiga de openComentarioModal, além de dois <div id="comentarioModal">
+   e <div id="historicoModal"> que duplicavam IDs já existentes na tela. Como o
+   arquivo é injetado com innerHTML, o <style> era recolado a cada abertura e o
+   <script> nunca chegava a rodar. Agora sai daqui só a lista; o estilo está em
+   sgc.css e o comportamento em comentarios.js.
+
+   Ganchos usados por comentarios.js (editar/excluir), não renomear:
+     .comentario-item[data-comentario-id]  .comentario-texto  .comentario-actions
+     .btn-editar-comentario  .btn-excluir-comentario  .comentario-edit
+     .comentario-edit-textarea  .btn-salvar-comentario  .btn-cancelar-comentario #}
+
+{% if historico %}
+<div class="hist-linha">
+    {% for item in historico %}
+    <section class="hist-etapa">
+        <header class="hist-etapa-head">
+            <span class="hist-marco" aria-hidden="true"></span>
+            <h4 class="hist-etapa-nome">{{ item.StatusNome }}</h4>
+            <span class="hist-etapa-qtd">
+                {{ item.Comentarios|length }}
+                {{ 'comentário' if item.Comentarios|length == 1 else 'comentários' }}
+            </span>
+        </header>
+
+        <div class="hist-comentarios">
+            {% for c in item.Comentarios %}
+            <article class="comentario-item cmt-item" data-comentario-id="{{ c.ComentarioID }}">
+                <div class="cmt-item-head">
+                    <span class="cmt-avatar" style="background: {{ c.CorAvatar }}">{{ c.Iniciais }}</span>
+                    <b class="cmt-autor">{{ c.UsuarioNome }}</b>
+                    <small class="cmt-quando">{{ c.QuandoFmt }}</small>
+                </div>
+
+                <p class="comentario-texto cmt-texto">{{ c.ComentarioTexto }}</p>
+
+                {% if usuario_id and c.UsuarioID == usuario_id %}
+                <div class="comentario-actions cmt-acoes">
+                    <button type="button" class="btn-comentario btn-editar-comentario">Editar</button>
+                    <button type="button" class="btn-comentario btn-excluir-comentario">Excluir</button>
+                </div>
+                <div class="comentario-edit">
+                    <textarea class="comentario-edit-textarea field" rows="3"></textarea>
+                    <div class="comentario-edit-actions">
+                        <button type="button" class="btn btn-primary btn-sm btn-salvar-comentario">Salvar</button>
+                        <button type="button" class="btn btn-secondary btn-sm btn-cancelar-comentario">Cancelar</button>
+                    </div>
+                </div>
+                {% endif %}
+            </article>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+</div>
+{% else %}
+<div class="cmt-vazio">
+    <div class="cmt-vazio-titulo">Nenhum comentário nesta solicitação</div>
+    <div class="cmt-vazio-dica">Os recados escritos em cada etapa aparecem aqui.</div>
+</div>
+{% endif %}

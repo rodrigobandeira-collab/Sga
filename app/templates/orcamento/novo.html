@@ -1,0 +1,220 @@
+{% extends "base_sga.html" %}
+{% set active = 'agenda' %}
+{% block title %}Novo orçamento{% endblock %}
+
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento.css') }}">
+{% endblock %}
+
+{% block content %}
+<form class="orc" method="post" action="{{ url_for('orcamento.salvar') }}" id="form-orcamento" novalidate>
+  <input type="hidden" name="cd_paciente" id="cd_paciente" value="{{ form.cd_paciente or '' }}">
+  <input type="hidden" name="cd_agendamento" value="{{ form.cd_agendamento or '' }}">
+
+  <header class="orc__head">
+    <div>
+      <nav class="orc__crumbs">
+        <a href="{{ url_for('agenda.agenda') }}">Agenda</a><span>/</span><span>Orçamentos</span>
+      </nav>
+      <h1 class="page-title">Novo orçamento</h1>
+      <div class="page-counters">
+        <span>Nº <strong class="mono muted">{{ numero or 'gerado ao salvar' }}</strong></span>
+        <span class="sep"></span>
+        <span>Data de referência <strong>{{ dt_referencia }}</strong></span>
+        <span class="sep"></span>
+        <span>Empresa <strong>1 · Max Day</strong></span>
+      </div>
+    </div>
+    <div class="page-actions">
+      <a class="btn" href="{{ url_for('agenda.agenda') }}">Cancelar</a>
+      <button class="btn" type="submit" name="acao" value="pdf">Gerar PDF</button>
+      <button class="btn btn--primary" type="submit" name="acao" value="salvar" id="btn-salvar">Salvar orçamento</button>
+    </div>
+  </header>
+
+  {% if erros %}
+    <div class="alerta">
+      <strong>Não foi possível salvar.</strong>
+      {{ erros|join(' ') }}
+    </div>
+  {% endif %}
+
+  <section class="bloco">
+    <header class="bloco__head">
+      <span class="bloco__n">1</span>
+      <h2 class="bloco__titulo">Paciente</h2>
+      <span class="bloco__nota">Busque no MV pelo CPF ou informe apenas o nome</span>
+    </header>
+    <div class="bloco__grid">
+      <label class="campo">
+        <span class="campo__label">CPF do paciente</span>
+        <span class="campo__linha">
+          <input class="field field--mono" type="text" name="cpf" id="cpf" value="{{ form.cpf or '' }}"
+                 inputmode="numeric" maxlength="14" placeholder="000.000.000-00">
+          <button class="btn" type="button" id="btn-buscar-paciente"
+                  data-url="{{ url_for('orcamento.paciente') }}">Buscar</button>
+        </span>
+        <span class="campo__ajuda" id="busca-nota">{{ busca_nota or '' }}</span>
+      </label>
+
+      <label class="campo">
+        <span class="campo__label">Nome do paciente <b class="req">*</b></span>
+        <input class="field" type="text" name="nm_paciente" id="nm_paciente" required
+               value="{{ form.nm_paciente or '' }}" placeholder="Nome completo">
+        <span class="campo__ajuda">NM_PACIENTE · aceita paciente sem cadastro</span>
+      </label>
+
+      <label class="campo">
+        <span class="campo__label">Código MV</span>
+        <input class="field field--mono field--ro" type="text" id="cd_paciente_view" readonly
+               value="{{ form.cd_paciente or '' }}" placeholder="preenchido pela busca">
+        <span class="campo__ajuda">CD_PACIENTE</span>
+      </label>
+
+      <label class="campo">
+        <span class="campo__label">Telefone</span>
+        <input class="field field--mono" type="text" name="nr_telefone" id="nr_telefone"
+               value="{{ form.nr_telefone or '' }}" placeholder="(00) 00000-0000">
+      </label>
+
+      <label class="campo">
+        <span class="campo__label">E-mail</span>
+        <input class="field" type="email" name="email" value="{{ form.email or '' }}" placeholder="paciente@email.com">
+      </label>
+    </div>
+  </section>
+
+  <section class="bloco">
+    <header class="bloco__head">
+      <span class="bloco__n">2</span>
+      <h2 class="bloco__titulo">Dados do orçamento</h2>
+    </header>
+    <div class="bloco__grid">
+      <label class="campo">
+        <span class="campo__label">Convênio</span>
+        <input class="field field--ro" type="text" value="PARTICULAR" readonly>
+        <input type="hidden" name="cd_convenio" value="{{ convenio_particular }}">
+        <span class="campo__ajuda">Orçamento é sempre particular</span>
+      </label>
+
+      <div class="campo">
+        <span class="campo__label">Tipo de atendimento <b class="req">*</b></span>
+        <div class="segmentado">
+          <label>
+            <input type="radio" name="tp_atendimento" value="I"
+                   {% if (form.tp_atendimento or 'I') == 'I' %}checked{% endif %}>
+            <span>Cirúrgico / Internação</span>
+          </label>
+          <label>
+            <input type="radio" name="tp_atendimento" value="A"
+                   {% if form.tp_atendimento == 'A' %}checked{% endif %}>
+            <span>Ambulatorial</span>
+          </label>
+        </div>
+        <span class="campo__ajuda">TP_ATENDIMENTO</span>
+      </div>
+
+      <label class="campo">
+        <span class="campo__label">Médico</span>
+        <div class="orc-ac" id="ac-medico" data-url="{{ url_for('orcamento.medico') }}">
+          <input class="field" type="text" id="prestador_busca" name="prestador_busca"
+                 autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list"
+                 value="{{ form.prestador_busca or form.prestador_nome or '' }}" placeholder="Buscar por nome ou código (MV)">
+        </div>
+        <input type="hidden" name="cd_prestador" id="cd_prestador" value="{{ form.cd_prestador or '' }}">
+        <span class="campo__ajuda">CD_PRESTADOR · opcional · busca no MV</span>
+      </label>
+
+      <label class="campo">
+        <span class="campo__label">Forma de pagamento</span>
+        <select class="field" name="forma_pagamento">
+          {% for fp in formas_pagamento %}
+            <option value="{{ fp }}" {% if form.forma_pagamento == fp %}selected{% endif %}>{{ fp }}</option>
+          {% endfor %}
+        </select>
+        <span class="campo__ajuda">FORMA_PAGAMENTO</span>
+      </label>
+
+      <label class="campo">
+        <span class="campo__label">Validade do orçamento</span>
+        <input class="field" type="date" name="dt_validade_orcamento"
+               value="{{ form.dt_validade_orcamento or validade_default }}">
+        <span class="campo__ajuda">DT_VALIDADE_ORCAMENTO · sugerido 30 dias</span>
+      </label>
+
+      <label class="campo campo--full">
+        <span class="campo__label">Observação <span class="muted" id="obs-contador">0/1000</span></span>
+        <textarea class="field" name="ds_especificacao" id="ds_especificacao" rows="3" maxlength="1000"
+                  placeholder="Condições combinadas com o paciente, inclusões e exclusões do orçamento…">{{ form.ds_especificacao or '' }}</textarea>
+        <span class="campo__ajuda">DS_ESPECIFICACAO · até 1000 caracteres</span>
+      </label>
+    </div>
+  </section>
+
+  <section class="bloco">
+    <header class="bloco__head">
+      <span class="bloco__n">3</span>
+      <h2 class="bloco__titulo">Itens do orçamento</h2>
+      <span class="bloco__nota" id="itens-contador">{{ itens|length }} item(ns)</span>
+      <button class="btn btn--sm bloco__head-fim" type="button" id="btn-precos"
+              data-url="{{ url_for('orcamento.preco') }}">Buscar preço do convênio</button>
+    </header>
+
+    <div class="itens">
+      <div class="itens__head">
+        <span>Tipo</span>
+        <span>Procedimento / OPME</span>
+        <span class="num">Qtde</span>
+        <span class="num">Valor unitário</span>
+        <span class="num">Porte / honorário</span>
+        <span class="num">Subtotal</span>
+        <span></span>
+      </div>
+
+      <div id="itens-corpo" data-url-proc="{{ url_for('orcamento.procedimento') }}">
+        {% for it in itens %}
+          {% set i = loop.index0 %}
+          {% include "orcamento/_item_linha.html" %}
+        {% else %}
+          {% set i = 0 %}
+          {% set it = none %}
+          {% include "orcamento/_item_linha.html" %}
+        {% endfor %}
+      </div>
+    </div>
+
+    <footer class="itens__foot">
+      <button class="btn btn--tracejado" type="button" id="btn-add-item">+ Adicionar item</button>
+      <div class="itens__total">
+        <span>Total geral</span>
+        <strong class="mono" id="total-geral">{{ total_fmt or 'R$ 0,00' }}</strong>
+      </div>
+    </footer>
+  </section>
+
+  <p class="orc__rodape-nota">
+    Cabeçalho → VAL_PROC_ORCAMENTO <span class="sep"></span>
+    Itens → ITVAL_PROC_ORCAMENTO (CD_VAL_PROC_ORCAMENTO) <span class="sep"></span>
+    Empresa 1 fixa na gravação
+  </p>
+
+  <div class="orc__barra">
+    <span id="status-validacao" class="orc__barra-status">Informe nome do paciente e ao menos um item com valor.</span>
+    <div class="orc__barra-acoes">
+      <a class="btn" href="{{ url_for('agenda.agenda') }}">Cancelar</a>
+      <button class="btn" type="submit" name="acao" value="pdf">Gerar PDF</button>
+      <button class="btn btn--primary" type="submit" name="acao" value="salvar">Salvar orçamento</button>
+    </div>
+  </div>
+</form>
+
+<template id="tpl-item">
+  {% set i = '__IDX__' %}
+  {% set it = none %}
+  {% include "orcamento/_item_linha.html" %}
+</template>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/orcamento.js') }}" defer></script>
+{% endblock %}

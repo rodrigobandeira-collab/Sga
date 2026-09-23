@@ -1,0 +1,333 @@
+{# Tela de listagem de autorização, no padrão do handoff_autorizacao.
+
+   Serve às três telas (Autorização, Orientador e SUS Orientador): o que muda é
+   o título, as abas e a rota — tudo recebido no contexto. Era o ponto do
+   PADROES.md: uma listagem, parametrizada, em vez de três cópias divergentes. #}
+{% extends "base_sga.html" %}
+{% import '_macros/fmt.html' as fmt %}
+{% set active = active_menu|default('autorizacao') %}
+
+{% block title %}{{ titulo }} · SGA{% endblock %}
+
+{# Defaults defensivos.
+
+   Mudança em .py só vale depois de reiniciar o serviço, e o processo em
+   execução ainda chama render_template("autorizacao.html", ...) com o contexto
+   antigo. Com os defaults abaixo — e com os templates antigos reduzidos a um
+   include deste arquivo — a tela nova aparece de qualquer forma; quando o
+   serviço reiniciar, os valores reais da rota simplesmente prevalecem. #}
+{% set _ep = request.endpoint or 'autorizacao.autorizacao' %}
+{% set _mapa = {
+     'autorizacao.autorizacao':                {'t': 'Autorização de Pacientes',   'a': 'autorizacao',        'c': 'autorizacao.autorizacao_contadores'},
+     'autorizacao.autorizacao_orientador':     {'t': 'Autorização Orientador',     'a': 'autorizacao_orient', 'c': 'autorizacao.autorizacao_orientador_contadores'},
+     'autorizacao.autorizacao_sus_orientador': {'t': 'Autorização SUS Orientador', 'a': 'autorizacao_sus',    'c': 'autorizacao.autorizacao_sus_orientador_contadores'}
+   } %}
+{% set _cfg = _mapa.get(_ep, _mapa['autorizacao.autorizacao']) %}
+
+{% set titulo = titulo|default(_cfg.t, true) %}
+{% set active_menu = active_menu|default(_cfg.a, true) %}
+{% set rota_atual = rota_atual|default(_ep, true) %}
+{% set rota_contadores = rota_contadores|default(_cfg.c, true) %}
+{% set view = view if view is defined and view else request.args.get('view') %}
+{% if view not in ('cards', 'table') %}{% set view = 'cards' %}{% endif %}
+{% set busca = busca|default(request.args.get('busca', ''), true) %}
+{% set total_registros = total_registros|default(total_solicitacoes|default(autorizacoes|length, true), true) %}
+{% set urgent_hours = urgent_hours|default(20, true) %}
+{% set proxima_url = proxima_url|default(none, true) %}
+{% set status_counts = status_counts|default({}, true) %}
+
+{# Espera e urgência: a rota nova já manda prontos; com a antiga, derivam de
+   DuracaoAtualSegundos, que ela sempre envia. #}
+{% set _urg = [] %}
+{% set _exig = [] %}
+{% for a in autorizacoes %}
+  {% if a.IsUrgente is not defined %}
+    {% set _ = a.__setitem__('IsUrgente', (a.DuracaoAtualSegundos or 0) >= urgent_hours * 3600) %}
+    {% set _ = a.__setitem__('EsperaFmt', fmt.espera(a.DuracaoAtualSegundos)|trim) %}
+    {% set _ = a.__setitem__('StatusVariant', 'warn' if ('exig' in (a.StatusNome or '')|lower or 'pend' in (a.StatusNome or '')|lower or 'aguardando' in (a.StatusNome or '')|lower)
+                                      else ('alert' if ('negad' in (a.StatusNome or '')|lower or 'cancel' in (a.StatusNome or '')|lower)
+                                      else ('muted' if ('autorizad' in (a.StatusNome or '')|lower or 'liberad' in (a.StatusNome or '')|lower) else 'info'))) %}
+  {% endif %}
+  {% if a.IsUrgente %}{% set _ = _urg.append(1) %}{% endif %}
+  {% if 'exig' in (a.StatusNome or '')|lower %}{% set _ = _exig.append(1) %}{% endif %}
+{% endfor %}
+{% set total_urgentes = total_urgentes|default(_urg|length, true) %}
+{% set total_exigencia = total_exigencia|default(_exig|length, true) %}
+
+
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-comentarios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-desfazer.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_vincular.css') }}">
+{% endblock %}
+
+{% block header %}
+{% set base = url_for(rota_atual) ~ '?' %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div>
+      <h1 class="page-title">{{ titulo }}</h1>
+      <div class="page-counters">
+        <span><strong>{{ total_registros }}</strong> guias em andamento</span>
+        {% if total_exigencia %}
+        <span class="sep"></span>
+        <span><strong>{{ total_exigencia }}</strong> com exigência</span>
+        {% endif %}
+        {% if total_urgentes %}
+        <span class="sep"></span>
+        <span class="is-alert">{{ total_urgentes }} esperando +{{ urgent_hours }}h</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="page-actions">
+      <div class="viewtoggle">
+        <a class="viewtoggle__btn {% if view == 'cards' %}is-active{% endif %}"
+           href="{{ base }}status_id={{ status_id }}&view=cards">Cards</a>
+        <a class="viewtoggle__btn {% if view == 'table' %}is-active{% endif %}"
+           href="{{ base }}status_id={{ status_id }}&view=table">Tabela densa</a>
+      </div>
+    </div>
+  </div>
+
+  <form class="filters" method="get" id="formFiltros">
+    <input type="hidden" name="status_id" value="{{ status_id }}">
+    <input type="hidden" name="view" value="{{ view }}">
+    <input type="text" id="buscaInput" name="busca" class="field field--grow" value="{{ busca }}"
+           placeholder="Buscar paciente, código ou nº da guia">
+    <select id="medicoFiltro" class="field">
+      <option value="">Todos os médicos</option>
+      {% for m in medicos %}<option value="{{ m.MedicoNome }}">{{ m.MedicoNome }}</option>{% endfor %}
+    </select>
+    <select id="convenioFiltro" class="field">
+      <option value="">Todos os convênios</option>
+      {% for c in convenios %}<option value="{{ c.ConvenioNome }}">{{ c.ConvenioNome }}</option>{% endfor %}
+    </select>
+    <select id="empresaFiltro" class="field">
+      <option value="">Todas empresas</option>
+      {% for e in empresas %}<option value="{{ e.EmpresaNome }}">{{ e.EmpresaNome }}</option>{% endfor %}
+    </select>
+    {# Filtro de marca só faz sentido com mais de uma. Hoje todos são MAX DAY
+       OFTALMO, então some — evita "escolher" algo que é sempre o mesmo. #}
+    {% if marcas and marcas|length > 1 %}
+    <select id="marcaFiltro" class="field">
+      <option value="">Todas as marcas</option>
+      {% for m in marcas %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <a class="link-btn" id="btnLimparFiltros" href="{{ url_for(rota_atual) }}">Limpar filtros</a>
+  </form>
+
+  <div class="tabs-wrap">
+    <button type="button" class="tabs-nav tabs-nav--prev" aria-label="Etapas anteriores">&#8249;</button>
+    <button type="button" class="tabs-nav tabs-nav--next" aria-label="Próximas etapas">&#8250;</button>
+    <nav class="tabs">
+    {% for s in status_list %}
+    <a class="tab {% if s.StatusID == status_id %}is-active{% endif %}"
+       href="{{ base }}status_id={{ s.StatusID }}&view={{ view }}"
+       data-status="{{ s.StatusID }}" data-status-name="{{ s.StatusNome }}">
+      {{ s.StatusNome }} <span class="tab__n">{{ status_counts.get(s.StatusID, 0) }}</span>
+    </a>
+    {% endfor %}
+    </nav>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<div id="lista" class="{% if view == 'cards' %}cards-grid{% else %}dense{% endif %}">
+  {% if view == 'table' and autorizacoes %}{% include 'autorizacao/_cabecalho_tabela.html' %}{% endif %}
+  {% include 'autorizacao/_lista.html' %}
+</div>
+
+{% if not autorizacoes %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhuma guia nesta etapa</div>
+  <p class="empty__text">Ajuste a busca, os filtros ou escolha outra etapa acima.</p>
+  <a class="link-btn" href="{{ url_for(rota_atual) }}">Limpar filtros</a>
+</div>
+{% else %}
+{# O sentinel guarda a próxima URL; o observer a consome e lê X-Next-Url. #}
+<div id="scroll-sentinel" class="scroll-status"
+     data-next-url="{{ proxima_url or '' }}"
+     data-loaded="{{ autorizacoes|length }}"
+     data-total="{{ total_registros }}">
+  <span class="spinner" hidden></span>
+  <span class="scroll-status__label"></span>
+</div>
+{% endif %}
+
+{% include 'componentes/modal_anexos.html' %}
+{% include 'modal-edicao.html' %}
+{% include 'modal_auditoria.html' %}
+{% include 'componentes/modal_lembrete.html' %}
+{% include 'partials/modal_pendencia.html' %}
+{% include 'partials/modal_vincular.html' %}
+<div id="comentarioModal" class="modal"></div>
+
+{# Mesma moldura dos demais: título à esquerda, corpo, rodapé com a ação
+   principal à direita. Os ids são contrato do autorizacao.js — não renomear. #}
+<div id="modalStatus" class="modal-status" role="dialog" aria-modal="true"
+     aria-labelledby="tituloModalStatus">
+    <div class="modal-content">
+        <header class="mst-topo">
+            <div>
+                <h3 id="tituloModalStatus">Enviar para outra etapa</h3>
+                <p class="mst-sub" id="mst-sub"></p>
+            </div>
+            <button type="button" class="mst-fechar" id="btnFecharStatus"
+                    title="Fechar" aria-label="Fechar">&times;</button>
+        </header>
+
+        <div class="mst-corpo">
+            <label class="mst-rotulo" for="selectStatus">Próxima etapa</label>
+            <select id="selectStatus" class="mst-select">
+                {% for s in status_list %}<option value="{{ s.StatusID }}">{{ s.StatusNome }}</option>{% endfor %}
+            </select>
+            <p class="mst-nota">A guia sai da etapa atual e passa a contar o tempo na nova.</p>
+        </div>
+
+        <footer class="mst-rodape">
+            <button type="button" id="btnCancelStatus" class="mst-btn">Cancelar</button>
+            <button type="button" id="btnConfirmStatus" class="mst-btn mst-btn--ok">Confirmar</button>
+        </footer>
+    </div>
+</div>
+
+<div id="modalDesfazer" class="modal-desfazer" role="dialog" aria-modal="true">
+    <div class="modal-content">
+        <h3>Confirmar Desfazer</h3>
+        <p>Digite sua senha para confirmar:</p>
+        <form id="formDesfazer" autocomplete="off" onsubmit="return false;">
+            <input type="password" id="senhaDesfazer" name="senhaDesfazer" placeholder="Senha"
+                   autocomplete="new-password" class="field">
+        </form>
+        <div id="feedbackDesfazer" style="margin-top:10px;font-weight:bold;"></div>
+        <div class="modal-actions">
+            <button class="confirmar btn btn--primary" id="confirmarDesfazer">Confirmar</button>
+            <button class="cancelar btn" id="cancelarDesfazer">Cancelar</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    window.SERVER_TABS = true;
+    window.ORIENTADOR_BASE_URL = "{{ url_for(rota_atual) }}";
+    window.ORIENTADOR_CONTADORES_URL = "{{ url_for(rota_contadores) }}";
+</script>
+{# autorizacao.js traz abrirModalStatus (botão "Enviar para") e o tratamento do
+   Desfazer. Ele já respeita window.SERVER_TABS, definido acima, e por isso não
+   tenta reinstalar os filtros e as abas que esta tela resolve no servidor. #}
+<script src="{{ url_for('static', filename='js/autorizacao.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-edicao.js') }}"></script>
+<script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-status-orientacao.js') }}"></script>
+<script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
+<script src="{{ url_for('static', filename='js/lembretes.js') }}"></script>
+<script src="{{ url_for('static', filename='js/infinite-scroll.js') }}"></script>
+
+<script>
+/* Abas roláveis: esmaecimento nas pontas, setas sob demanda e a aba ativa
+   sempre visível ao abrir a tela. A barra de rolagem nativa está escondida no
+   CSS — sem isto, não haveria como perceber que existem mais etapas. */
+(function () {
+    const wrap = document.querySelector('.tabs-wrap');
+    const tabs = wrap && wrap.querySelector('.tabs');
+    if (!tabs) { return; }
+
+    function atualizar() {
+        const max = tabs.scrollWidth - tabs.clientWidth;
+        // 1px de folga: navegador arredonda a posição e o fade ficaria preso.
+        wrap.classList.toggle('has-left', tabs.scrollLeft > 1);
+        wrap.classList.toggle('has-right', tabs.scrollLeft < max - 1);
+    }
+
+    function rolar(sentido) {
+        tabs.scrollBy({ left: sentido * Math.max(tabs.clientWidth * 0.7, 160),
+                        behavior: 'smooth' });
+    }
+
+    wrap.querySelector('.tabs-nav--prev').addEventListener('click', function () { rolar(-1); });
+    wrap.querySelector('.tabs-nav--next').addEventListener('click', function () { rolar(1); });
+    tabs.addEventListener('scroll', atualizar, { passive: true });
+    window.addEventListener('resize', atualizar);
+
+    // Roda do mouse na horizontal: quem usa mouse comum não tem eixo X.
+    tabs.addEventListener('wheel', function (ev) {
+        if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
+            ev.preventDefault();
+            tabs.scrollLeft += ev.deltaY;
+        }
+    }, { passive: false });
+
+    // A etapa ativa pode estar fora de vista quando a tela abre.
+    const ativa = tabs.querySelector('.tab.is-active');
+    if (ativa) {
+        const anterior = tabs.style.scrollBehavior;
+        tabs.style.scrollBehavior = 'auto';   // sem animação no carregamento
+        ativa.scrollIntoView({ block: 'nearest', inline: 'center' });
+        tabs.style.scrollBehavior = anterior;
+    }
+    atualizar();
+})();
+</script>
+
+<script>
+/* Filtros de tela: médico, convênio, empresa e marca escondem o que já está
+   renderizado; busca também. Etapa e visualização vão pelo servidor, na URL. */
+(function () {
+    const campos = { medicoFiltro: 'medico', convenioFiltro: 'convenio',
+                     empresaFiltro: 'empresa', marcaFiltro: 'marca' };
+    const seletores = Object.keys(campos)
+        .map(function (id) { return document.getElementById(id); }).filter(Boolean);
+    const busca = document.getElementById('buscaInput');
+
+    function normalizar(t) {
+        return (t || '').toString().toLowerCase()
+            .normalize('NFD').replace(/[̀-ͯ]/g, '');
+    }
+
+    function aplicar() {
+        const termo = normalizar(busca ? busca.value.trim() : '');
+        document.querySelectorAll('.card, .dense__row').forEach(function (el) {
+            let ok = seletores.every(function (s) {
+                return !s.value || (el.dataset[campos[s.id]] || '') === s.value;
+            });
+            if (ok && termo) {
+                ok = normalizar((el.dataset.paciente || '') + ' ' +
+                                (el.dataset.cod || '') + ' ' +
+                                (el.dataset.solicitacao || '')).indexOf(termo) !== -1;
+            }
+            el.style.display = ok ? '' : 'none';
+        });
+    }
+
+    seletores.forEach(function (s) { s.addEventListener('change', aplicar); });
+    if (busca) { busca.addEventListener('input', aplicar); }
+
+    document.getElementById('btnLimparFiltros').addEventListener('click', function (ev) {
+        if (new URLSearchParams(location.search).get('status_id')) { return; }
+        ev.preventDefault();
+        seletores.forEach(function (s) { s.value = ''; });
+        if (busca) { busca.value = ''; }
+        aplicar();
+    });
+
+    // O scroll infinito injeta itens novos; eles precisam entrar no filtro atual.
+    document.addEventListener('sga:itens-carregados', aplicar);
+    // Os cards vindos do scroll infinito não passaram pelo bind inicial.
+    document.addEventListener('sga:itens-carregados', function () {
+        if (typeof bindCardEvents === 'function') { bindCardEvents(); }
+    });
+    aplicar();
+})();
+</script>
+{% endblock %}

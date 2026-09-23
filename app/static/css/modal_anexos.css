@@ -1,0 +1,480 @@
+/* =============================================================================
+   SGC — Modal de anexos
+   -----------------------------------------------------------------------------
+   Duas colunas: envio + lista à esquerda, visualização à direita, com rodapé
+   fixo. Mesma linguagem do handoff (sga.css); os tokens têm fallback em hex
+   porque as telas antigas não carregam sga.css.
+
+   O botão do card (.btn-anexos) também mora aqui, no fim do arquivo.
+============================================================================= */
+
+/* =============================================================================
+   MOLDURA
+============================================================================= */
+.modal-anexos {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: none;               /* o JS troca para flex ao abrir */
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(20, 28, 38, .48);
+}
+
+.modal-anexos .modal-content {
+    display: flex;
+    flex-direction: column;
+    width: min(980px, 96vw);
+    max-height: 88vh;
+    overflow: hidden;
+    background: var(--surface, #fff);
+    border-radius: var(--r-10, 10px);
+    box-shadow: 0 18px 50px rgba(20, 28, 38, .22);
+    font-family: var(--font, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+}
+
+/* ---------- cabeçalho ---------- */
+.anx-topo {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 18px 14px;
+    border-bottom: 1px solid var(--border, #e2e5ea);
+}
+.anx-topo h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ink, #1c2126);
+}
+
+/* Quantos arquivos a guia tem, sem precisar contar a lista. */
+.anx-contador {
+    min-width: 20px;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+    color: var(--primary-ink, #2f4a86);
+    background: var(--primary-bg, #eef2fb);
+    border-radius: 999px;
+}
+.anx-contador[hidden] { display: none; }
+
+.anx-sub {
+    margin: 3px 0 0;
+    font-size: 12px;
+    color: var(--ink-3, #6b7480);
+}
+.anx-sub-nome { color: var(--ink-2, #4a535e); }
+.anx-sub-guia {
+    font-family: var(--mono, 'IBM Plex Mono', ui-monospace, monospace);
+    font-size: 11.5px;
+}
+
+.anx-fechar {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--border, #e2e5ea);
+    border-radius: var(--r-8, 8px);
+    background: var(--surface, #fff);
+    color: var(--ink-3, #6b7480);
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+}
+.anx-fechar:hover { background: var(--surface-2, #f7f8fa); color: var(--ink, #1c2126); }
+
+/* =============================================================================
+   CORPO — duas colunas
+============================================================================= */
+.anx-corpo {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+}
+
+.anx-coluna {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 16px 16px 18px;
+    border-right: 1px solid var(--border, #e2e5ea);
+    overflow: auto;
+}
+
+/* ---------- área de envio ---------- */
+.anx-solta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 18px 14px;
+    text-align: center;
+    background: var(--surface, #fff);
+    border: 1px dashed var(--border-field, #d7dbe1);
+    border-radius: var(--r-8, 8px);
+    cursor: pointer;
+    transition: border-color .12s, background .12s;
+}
+.anx-solta:hover { border-color: var(--primary-light, #6b8fd4); background: var(--surface-2, #f7f8fa); }
+/* Estado durante o arraste — sem ele não há sinal de que soltar ali funciona. */
+.anx-solta.is-sobre {
+    border-color: var(--primary, #3d5fa8);
+    border-style: solid;
+    background: var(--primary-bg, #eef2fb);
+}
+.anx-solta input[type="file"] { display: none; }
+
+.anx-solta-titulo { font-size: 12.5px; font-weight: 500; color: var(--ink-2, #4a535e); }
+.anx-solta-dica   { font-size: 11px; color: var(--ink-3, #6b7480); }
+
+.anx-envio {
+    margin-top: 8px;
+    padding: 7px 10px;
+    font-size: 12px;
+    color: var(--ink-2, #4a535e);
+    background: var(--surface-2, #f7f8fa);
+    border: 1px solid var(--border, #e2e5ea);
+    border-radius: var(--r-7, 7px);
+}
+.anx-envio[hidden] { display: none; }
+.anx-envio, .anx-stage, .anx-stage-item, .anx-stage-linha { max-width: 100%; box-sizing: border-box; }
+.anx-stage-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anx-envio--ok   { color: var(--ok-ink, #1e7a4c);  background: var(--ok-bg, #e7f5ee);  border-color: #b8e0cb; }
+.anx-envio--erro { color: var(--alert-ink, #b3261e); background: var(--alert-bg, #fdeceb); border-color: #f2c1bd; }
+
+.anx-rotulo {
+    margin: 16px 0 8px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--label, #8e969f);
+}
+
+/* ---------- lista ---------- */
+.anx-lista {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 6px;
+}
+
+.anx-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    background: var(--surface, #fff);
+    border: 1px solid var(--border, #e2e5ea);
+    border-radius: var(--r-8, 8px);
+    cursor: pointer;
+    transition: border-color .12s, background .12s;
+}
+.anx-item:hover { border-color: var(--border-field, #d7dbe1); background: var(--row-hover, #f9fafb); }
+.anx-item:focus-visible { outline: 2px solid var(--primary, #3d5fa8); outline-offset: 1px; }
+
+/* O arquivo aberto no painel ao lado. Borda azul e fundo claro, para a lista
+   dizer de onde veio o que está sendo mostrado. */
+.anx-item.is-aberto {
+    border-color: var(--primary, #3d5fa8);
+    background: var(--primary-bg, #eef2fb);
+}
+
+/* Registro existe, arquivo não. Melhor mostrar apagado do que fingir que abre. */
+.anx-item--ausente { opacity: .62; }
+.anx-ausente { font-style: normal; color: var(--alert-ink, #b3261e); }
+
+/* Extensão em cor: o tipo do arquivo é reconhecido antes de o nome ser lido. */
+.anx-ext {
+    flex: none;
+    min-width: 36px;
+    padding: 6px 4px;
+    text-align: center;
+    font-family: var(--mono, 'IBM Plex Mono', ui-monospace, monospace);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: .03em;
+    border-radius: 6px;
+    color: var(--ink-3, #6b7480);
+    background: var(--surface-2, #f7f8fa);
+}
+.anx-ext--pdf { color: #b3261e; background: #fdeceb; }   /* vermelho */
+.anx-ext--img { color: #2f4a86; background: #eef2fb; }   /* JPG e afins: azul */
+.anx-ext--png { color: #1e7a4c; background: #e7f5ee; }   /* PNG: verde */
+.anx-ext--doc { color: #2f4a86; background: #eef2fb; }
+.anx-ext--xls { color: #1e7a4c; background: #e7f5ee; }
+.anx-ext--zip,
+.anx-ext--txt { color: #7a5a00; background: #fdf5e6; }
+
+.anx-item-txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.anx-item-nome {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink, #1c2126);
+}
+.anx-item-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--ink-3, #6b7480);
+}
+
+.anx-item-acoes { flex: none; display: flex; gap: 4px; }
+.anx-acao {
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: var(--surface, #fff);
+    border: 1px solid var(--border, #e2e5ea);
+    border-radius: 6px;
+    color: var(--ink-3, #6b7480);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+}
+.anx-acao:hover { border-color: var(--border-field, #d7dbe1); color: var(--ink, #1c2126); }
+.anx-acao--remover:hover { border-color: var(--alert-ink, #b3261e); color: var(--alert-ink, #b3261e); }
+
+.anx-aviso {
+    padding: 22px 8px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--ink-3, #6b7480);
+}
+
+/* =============================================================================
+   VISUALIZAÇÃO
+============================================================================= */
+.anx-visualizacao {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface, #fff);
+}
+
+.anx-visu-topo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border, #e2e5ea);
+}
+.anx-visu-nome {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink, #1c2126);
+}
+.anx-visu-acoes { flex: none; display: flex; gap: 8px; }
+.anx-visu-acoes[hidden] { display: none; }
+
+.anx-btn {
+    padding: 7px 12px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: var(--ink-2, #4a535e);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-field, #d7dbe1);
+    border-radius: var(--r-8, 8px);
+    cursor: pointer;
+}
+.anx-btn:hover { background: var(--surface-2, #f7f8fa); color: var(--ink, #1c2126); }
+
+/* Fundo cinza com o documento "sobre" ele — a mesma leitura de um visualizador
+   de PDF, que separa a página do resto da tela. */
+.anx-visu-area {
+    flex: 1;
+    min-height: 320px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    overflow: auto;
+    background: var(--surface-2, #f7f8fa);
+}
+.anx-visu-area iframe {
+    width: 100%;
+    height: 100%;
+    min-height: 420px;
+    border: 0;
+    background: #fff;
+    border-radius: var(--r-8, 8px);
+    box-shadow: 0 1px 6px rgba(20, 28, 38, .10);
+}
+.anx-visu-area img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    background: #fff;
+    border-radius: var(--r-8, 8px);
+    box-shadow: 0 1px 6px rgba(20, 28, 38, .10);
+}
+
+.anx-visu-dica { margin: 0; font-size: 12.5px; color: var(--ink-3, #6b7480); }
+
+.anx-visu-msg {
+    padding: 28px 24px;
+    text-align: center;
+    background: var(--surface, #fff);
+    border-radius: var(--r-8, 8px);
+    box-shadow: 0 1px 6px rgba(20, 28, 38, .10);
+}
+.anx-visu-msg p { margin: 0; font-size: 12.5px; color: var(--ink-2, #4a535e); }
+.anx-visu-msg-dica { margin-top: 4px !important; color: var(--ink-3, #6b7480) !important; }
+
+/* =============================================================================
+   RODAPÉ
+============================================================================= */
+.anx-rodape {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border, #e2e5ea);
+}
+.anx-nota { font-size: 11.5px; color: var(--ink-3, #6b7480); }
+.anx-btn--fechar { padding: 8px 16px; }
+
+/* =============================================================================
+   TELAS ESTREITAS
+   Abaixo de 900px o painel não cabe ao lado da lista.
+============================================================================= */
+@media (max-width: 900px) {
+    .anx-corpo { grid-template-columns: minmax(0, 1fr); }
+    .anx-coluna { border-right: 0; border-bottom: 1px solid var(--border, #e2e5ea); }
+    .anx-visu-area { min-height: 220px; }
+    .anx-visu-area iframe { min-height: 260px; }
+    .anx-rodape { flex-direction: column-reverse; align-items: stretch; }
+    .anx-btn--fechar { width: 100%; }
+}
+
+/* =============================================================================
+   BOTÃO DE ANEXOS NO CARD
+   Era azul-cheio (#3498db) com sombra e translateY no hover. Ao lado de
+   "Enviar para" davam duas ações coloridas no mesmo card, e o azul do botão
+   não era o azul do sistema. Fica secundário; o número de anexos é a
+   informação, não a cor.
+============================================================================= */
+.btn-anexos {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    user-select: none;
+    cursor: pointer;
+}
+
+/* Só aplica a moldura própria fora das telas do handoff. Lá o botão já recebe
+   .btn/.icon-btn do sga.css, e uma segunda moldura brigaria com a grade. */
+.btn-anexos:not(.btn):not(.icon-btn) {
+    padding: 7px 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--ink-2, #4a535e);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-field, #d7dbe1);
+    border-radius: var(--r-8, 8px);
+    box-shadow: none;
+}
+.btn-anexos:not(.btn):not(.icon-btn):hover { background: var(--surface-2, #f7f8fa); }
+.btn-anexos:disabled { opacity: .5; cursor: not-allowed; }
+
+.badge-anexo {
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-3, #6b7480);
+}
+
+/* ---------- preparo do envio: tipo por arquivo ---------- */
+.anx-stage { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
+.anx-stage-item {
+  display: block; padding-bottom: 6px; border-bottom: 1px solid var(--border, #e2e5ea);
+}
+.anx-stage-item:last-of-type { border-bottom: 0; }
+.anx-stage-nome {
+  font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.anx-tipo {
+  padding: 6px 8px; font-size: 12.5px; border: 1px solid var(--cor-borda-forte, #d4d4d7);
+  border-radius: 7px; background: #fff; width: 100%; min-width: 0; box-sizing: border-box;
+}
+.anx-stage-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.anx-btn--ok { background: #1e7a4c; border-color: #1e7a4c; color: #fff; }
+.anx-btn--ok:hover { background: #17663f; }
+@media (max-width: 560px) { .anx-stage-item { grid-template-columns: 1fr; } }
+
+/* ---------- documentos obrigatórios (por convênio) ---------- */
+.anx-obrig { margin: 10px 0; padding: 10px 12px; border: 1px solid #efd9a8;
+  background: #fdf7ea; border-radius: 10px; }
+.anx-obrig[hidden] { display: none; }
+.anx-obrig-tit { font-size: 12px; font-weight: 700; color: #9a6300; margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; display: flex; align-items: center; gap: 8px; }
+.anx-obrig-cont { font-size: 10.5px; font-weight: 700; text-transform: none; letter-spacing: 0; background: #f6dfae; color: #7a4e00; padding: 1px 8px; border-radius: 999px; }
+.anx-obrig-cont--ok { background: #dcefe3; color: #1e7a4c; }
+/* Lista rolável: com muitos itens não empurra o modal — rola dentro de ~4 linhas. */
+.anx-obrig-lista { max-height: 168px; overflow-y: auto; padding-right: 2px; }
+.anx-obrig--ok { border-color: #b8e0cb; background: #f0f9f4; }
+.anx-obrig-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0; font-size: 12.5px; border-top: 1px solid rgba(154,99,0,.12); }
+.anx-obrig-item:first-child { border-top: 0; }
+.anx-obrig-nome { display: flex; align-items: center; gap: 8px; }
+.anx-obrig-badge { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
+.anx-obrig-badge--falta { background: #fdeceb; color: #b3261e; }
+.anx-obrig-badge--ok { background: #e7f5ee; color: #1e7a4c; }
+.anx-obrig-anexar { border: 1px solid #416180; background: #fff; color: #416180; border-radius: 7px;
+  font-size: 12px; font-weight: 600; padding: 4px 10px; cursor: pointer; }
+.anx-obrig-anexar:hover { background: #eef6ff; }
+
+/* ---------- preparo: separar PDF por página ---------- */
+.anx-stage-linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.anx-stage-linha .anx-stage-nome { flex: 1 1 100%; }
+.anx-stage-linha .anx-tipo { flex: 1 1 150px; min-width: 0; box-sizing: border-box; }
+.anx-sep-btn {
+  border: 1px solid #416180; background: #fff; color: #416180; border-radius: 7px;
+  font-size: 12px; font-weight: 600; padding: 5px 10px; cursor: pointer; white-space: nowrap;
+}
+.anx-sep-btn:hover { background: #eef6ff; }
+.anx-sep-btn.is-ativo { background: #416180; color: #fff; }
+.anx-sep-grid { margin: 8px 0 4px; padding: 8px 10px; border: 1px dashed #b5d9fd; border-radius: 8px; background: #fafcff; overflow: hidden; }
+.anx-sep-dica { font-size: 11.5px; color: #5d5d60; margin-bottom: 6px; }
+.anx-pg { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px; align-items: center; padding: 3px 0; }
+.anx-pg-rot { font-size: 12px; font-weight: 600; color: #5d5d60; }
+.anx-pg-tipo { width: 100%; min-width: 0; box-sizing: border-box; padding: 5px 8px; font-size: 12px; border: 1px solid #d4d4d7; border-radius: 6px; background: #fff; }
+.anx-stage-erro { color: #b3261e; font-size: 12.5px; margin: 6px 0 0; }
+.anx-stage-erro[hidden] { display: none; }
+@media (max-width: 560px) {
+  .anx-stage-linha { grid-template-columns: 1fr; }
+  .anx-pg { grid-template-columns: 70px 1fr; }
+}
+
+/* campo "Outro": digitar o nome do documento */
+.anx-tipo-outro { flex: 1 1 100%; padding: 6px 9px; font-size: 12.5px;
+  border: 1px solid #d4d4d7; border-radius: 7px; background: #fff; }
+.anx-tipo-outro[hidden] { display: none; }

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Completar Cadastro</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* Campo obrigatório em vermelho */
+        .required {
+            border: 2px solid #e74c3c;
+        }
+
+        .edit-icon {
+            position: absolute;
+            right: 10px;
+            top: 10px;
+            cursor: pointer;
+            color: #3498db;
+        }
+
+        .input-wrapper {
+            position: relative;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="login-container">
+        <h1>Complete seu cadastro</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        {% for category, message in messages %}
+        <p class="error">{{ message }}</p>
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+
+        <form method="post">
+            <!-- Nome -->
+            <div class="input-wrapper">
+                <input type="text" name="nome" placeholder="Nome" value="{{ user.Nome }}" {% if user.Nome %}disabled{%
+                    else %}class="required" {% endif %} required>
+                {% if user.Nome %}
+                <i class="fa-solid fa-pencil edit-icon" onclick="enableEdit(this)"></i>
+                {% endif %}
+            </div>
+
+            <!-- Email -->
+            <div class="input-wrapper">
+                <input type="email" name="email" placeholder="Email" value="{{ user.Email }}" {% if user.Email
+                    %}disabled{% else %}class="required" {% endif %} required>
+                {% if user.Email %}
+                <i class="fa-solid fa-pencil edit-icon" onclick="enableEdit(this)"></i>
+                {% endif %}
+            </div>
+
+            <!-- Telefone -->
+            <div class="input-wrapper">
+                <input type="tel" name="telefone" id="telefone" placeholder="Telefone" value="{{ user.Telefone }}" {% if
+                    user.Telefone %}disabled{% else %}class="required" {% endif %} required>
+                {% if user.Telefone %}
+                <i class="fa-solid fa-pencil edit-icon" onclick="enableEdit(this)"></i>
+                {% endif %}
+            </div>
+
+
+
+            <button type="submit">Salvar</button>
+        </form>
+    </div>
+
+    <script>
+        function enableEdit(icon) {
+            const input = icon.previousElementSibling;
+            input.disabled = false;        // habilita o input
+            input.classList.remove('required'); // remove borda vermelha
+            input.focus();
+        }
+
+        // Adiciona máscara para telefone
+        const telefoneInput = document.getElementById('telefone');
+        telefoneInput.addEventListener('input', function (e) {
+            let x = this.value.replace(/\D/g, '').slice(0, 11);
+            let formatted = '';
+            if (x.length > 0) formatted += '(' + x.substring(0, 2) + ') ';
+            if (x.length >= 7) formatted += x.substring(2, 7) + '-' + x.substring(7);
+            else if (x.length > 2) formatted += x.substring(2);
+            this.value = formatted;
+        });
+
+    </script>
+
+</body>
+
+</html>

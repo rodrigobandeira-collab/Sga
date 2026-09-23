@@ -1,0 +1,33 @@
+{# Header sticky com as quatro faixas na ordem fixa do handoff (§4.1):
+   título+contadores / ações / filtros / abas. Faixa que a tela não tem
+   simplesmente não aparece — a ordem nunca muda. #}
+
+{% macro view_toggle(view_atual, url_base) %}
+<div class="view-toggle" role="group" aria-label="Modo de visualização">
+    <a class="view-opt {% if view_atual == 'cards' %}is-active{% endif %}"
+       href="{{ url_base }}view=cards">Cards</a>
+    <a class="view-opt {% if view_atual == 'table' %}is-active{% endif %}"
+       href="{{ url_base }}view=table">Tabela densa</a>
+</div>
+{% endmacro %}
+
+{% macro tabs(abas, ativa, url_base) %}
+<div class="tabs" role="tablist">
+    {% for a in abas %}
+    <a class="tab {% if ativa == a.id %}is-active{% endif %}" role="tab"
+       href="{{ url_base }}aba={{ a.id }}">
+        {{ a.label }}{% if a.count is not none %}<span class="tab-count">{{ a.count }}</span>{% endif %}
+    </a>
+    {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro pagination(mostrando, total, rotulo) %}
+<div class="list-foot">
+    <span>Mostrando {{ mostrando }} de {{ total }} {{ rotulo }}</span>
+    <div class="list-foot-nav">
+        <button type="button" class="btn btn-secondary btn-sm" disabled>Anterior</button>
+        <button type="button" class="btn btn-secondary btn-sm" disabled>Próxima</button>
+    </div>
+</div>
+{% endmacro %}

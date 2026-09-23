@@ -1,0 +1,325 @@
+{% extends "base_sgc.html" %}
+{% set active = 'solicitacoes' %}
+{% import '_macros/layout.html' as layout %}
+{% import '_macros/ui.html' as ui %}
+{% import '_macros/cards.html' as cards %}
+{% import '_macros/table.html' as tabela %}
+
+{% block title %}Solicitações de Cirurgias — SGC{% endblock %}
+
+{% block head %}
+{# Só os CSS dos modais, que ainda não migraram. A tela é toda sgc.css. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-inserir-externo.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-duplicar.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/toast.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/duplicar.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/solicitacao_modais.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-agendar.css') }}">
+{% endblock %}
+
+{# Os links de visualização preservam os filtros, para a URL continuar
+   compartilhável (PADROES.md §6). #}
+{# Defaults defensivos: se o processo em execução ainda tiver a rota anterior
+   (mudança em .py só vale após reiniciar o serviço), o template continua
+   renderizando em vez de estourar UndefinedError e mandar o usuário ao login. #}
+{# view: se a rota não mandar (processo ainda com o código anterior), lê direto
+   da querystring. Sem isto o default fixaria 'cards' e o alternador
+   Cards/Tabela não faria nada, embora a URL mudasse. #}
+{% set view = view if view is defined and view else request.args.get('view') %}
+{% if view not in ('cards', 'table') %}{% set view = 'cards' %}{% endif %}
+{# As abas Pendentes/Agendadas/Encaixes/Todas saíram: esta tela só lista o
+   status inicial, então tudo caía em "Pendentes" e as outras três ficavam
+   permanentemente zeradas. #}
+{% set total_solicitacoes = total_solicitacoes|default(agrupadas|length, true) %}
+{% set total_procedimentos = total_procedimentos|default(
+       agrupadas.values()|map(attribute='Procedimentos')|map('length')|sum, true) %}
+{% set total_urgentes = total_urgentes|default(0, true) %}
+{% set urgent_hours = urgent_hours|default(20, true) %}
+{% set busca = busca|default('', true) %}
+
+{% set qs = [] %}
+{% if busca %}{% set _ = qs.append('busca=' ~ busca|urlencode) %}{% endif %}
+{% if data_inicio %}{% set _ = qs.append('data_inicio=' ~ data_inicio) %}{% endif %}
+{% if data_fim %}{% set _ = qs.append('data_fim=' ~ data_fim) %}{% endif %}
+{% set base_view = url_for('solicitacao.solicitacao') ~ '?' ~ qs|join('&') ~ '&' %}
+
+{% block header %}
+<header class="page-header">
+    <div class="page-header-top">
+        <div>
+            <h1 class="page-title">Solicitações de Cirurgias</h1>
+            {% if sync and sync.ultima_fmt %}
+            <p class="sync-line">Sincronizado com o MV às <strong>{{ sync.ultima_fmt }}</strong>
+              · próxima ~{{ sync.proxima_fmt }}</p>
+            {% endif %}
+            <div class="counters">
+                <span><b>{{ agrupadas|length }}</b> solicitações</span>
+                <span class="counter-sep"></span>
+                <span><b>{{ total_procedimentos }}</b> procedimentos</span>
+                {% if total_urgentes %}
+                <span class="counter-sep"></span>
+                <span class="counter-alert">{{ total_urgentes }} esperando +{{ urgent_hours }}h</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="page-actions">
+            {{ layout.view_toggle(view, base_view) }}
+            <button type="button" class="btn btn-primary" onclick="abrirModalInserirExterno()">
+                + Solicitação externa
+            </button>
+        </div>
+    </div>
+
+    <form class="filters" method="get" id="formFiltros">
+        <input type="hidden" name="view" value="{{ view }}">
+
+        <input type="text" id="buscaInput" name="busca" class="field filter-search"
+               value="{{ busca }}" placeholder="Buscar paciente, prontuário ou nº solicitação">
+
+        <input type="date" id="dataInicio" name="data_inicio" class="field" value="{{ data_inicio or '' }}">
+        <span class="filter-sep">até</span>
+        <input type="date" id="dataFim" name="data_fim" class="field" value="{{ data_fim or '' }}">
+
+        <select id="empresaFiltro" class="field">
+            <option value="">Todas as empresas</option>
+            {% for e in empresas %}<option value="{{ e }}">{{ e }}</option>{% endfor %}
+        </select>
+        <select id="medicoFiltro" class="field">
+            <option value="">Todos os médicos</option>
+            {% for m in medicos %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+        </select>
+        <select id="convenioFiltro" class="field">
+            <option value="">Todos os convênios</option>
+            {% for c in convenios %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+        </select>
+        <select id="marcaFiltro" class="field">
+            <option value="">Todas as marcas</option>
+            {% for marca in marcas %}<option value="{{ marca }}">{{ marca }}</option>{% endfor %}
+        </select>
+
+        <a class="link-btn" id="btnLimparFiltros"
+           href="{{ url_for('solicitacao.solicitacao') }}">Limpar filtros</a>
+    </form>
+
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not agrupadas %}
+    {{ ui.empty_state('Nenhuma solicitação com esses filtros',
+                      'Ajuste o período ou a busca.',
+                      url_for('solicitacao.solicitacao')) }}
+{% elif view == 'table' %}
+    {{ tabela.dense_table(agrupadas.values()) }}
+    {{ layout.pagination(agrupadas|length, total_solicitacoes, 'solicitações') }}
+{% else %}
+    <div class="cards-grid" id="cardsContainerDemais">
+        {% for c in agrupadas.values() %}{{ cards.record_card(c) }}{% endfor %}
+    </div>
+    {{ layout.pagination(agrupadas|length, total_solicitacoes, 'solicitações') }}
+{% endif %}
+
+{# Filtro de tela pode zerar a lista sem que a consulta tenha voltado vazia;
+   nesse caso o estado vazio do servidor não aparece, e sem isto a área ficaria
+   em branco sem explicação. Quem mostra/esconde é o script no fim da página. #}
+<div id="semResultado" hidden>
+    {{ ui.empty_state('Nenhuma solicitação com esses filtros',
+                      'Ajuste a busca ou os filtros de empresa, médico, convênio e marca.') }}
+</div>
+
+{% include 'modal-inserir-externo.html' %}
+
+<div id="comentarioModal" class="modal"><div class="modal-content"></div></div>
+
+{# O modal de encaixe foi removido junto com o botão que o abria. As funções
+   openEncaixeModal/confirmEncaixe seguem em solicitacao.js e nada mais as
+   chama — se o encaixe voltar, o modal precisa voltar com ele. #}
+
+{{ ui.confirm_dialog() }}
+
+{% include "modal-edicao.html" %}
+{% include 'modal_auditoria.html' %}
+{% include "partials/modal_duplicar.html" %}
+{% include "partials/modal_agendar.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/solicitacao.js') }}"></script>
+<script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
+<script src="{{ url_for('static', filename='js/agenda.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-inserir-externo.js') }}"></script>
+<script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-duplicar.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-agendar.js') }}"></script>
+
+<script>
+/* Filtros da tela.
+ *
+ * A busca filtra o que já está renderizado, sem recarregar. A primeira versão
+ * fazia submit do formulário após uma pausa na digitação: a página recarregava
+ * no meio da frase e o cursor saía do campo, deixando a busca inutilizável.
+ * Como a rota já traz a lista inteira e filtra em memória, não há o que buscar
+ * no servidor — filtrar aqui dá o mesmo resultado, na hora.
+ *
+ * O período continua no servidor: muda o conjunto consultado, e o usuário
+ * só termina de escolher uma data uma vez. */
+(function () {
+    const campos = { empresaFiltro: 'empresa', medicoFiltro: 'medico',
+                     convenioFiltro: 'convenio', marcaFiltro: 'marca' };
+    const seletores = Object.keys(campos)
+        .map(function (id) { return document.getElementById(id); })
+        .filter(Boolean);
+    const busca = document.getElementById('buscaInput');
+    const dataInicio = document.getElementById('dataInicio');
+    const dataFim = document.getElementById('dataFim');
+    const total = {{ total_solicitacoes|default(agrupadas|length, true) }};
+
+    function normalizar(txt) {
+        return (txt || '').toString().toLowerCase()
+            .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function aplicar() {
+        const termo = normalizar(busca ? busca.value.trim() : '');
+        const de = dataInicio ? dataInicio.value : '';
+        const ate = dataFim ? dataFim.value : '';
+        let visiveis = 0;
+
+        document.querySelectorAll('.rec-card, .dense-row').forEach(function (el) {
+            let ok = seletores.every(function (s) {
+                return !s.value || (el.dataset[campos[s.id]] || '') === s.value;
+            });
+
+            // Período. Compara a data que o card MOSTRA (data da solicitação),
+            // não a de sincronização: filtrar por um campo e exibir outro fazia
+            // o usuário ver linhas fora do intervalo pedido.
+            if (ok && (de || ate)) {
+                const d = el.dataset.solicitacaoIso || '';
+                if (!d) {
+                    ok = false;                 // sem data não entra num período
+                } else {
+                    if (de && d < de) { ok = false; }
+                    if (ate && d > ate) { ok = false; }
+                }
+            }
+
+            // Busca única: paciente, prontuário ou nº da solicitação.
+            if (ok && termo) {
+                const alvo = normalizar(
+                    (el.dataset.paciente || '') + ' ' +
+                    (el.dataset.cod || '') + ' ' +
+                    (el.dataset.solicitacao || ''));
+                ok = alvo.indexOf(termo) !== -1;
+            }
+
+            // String vazia devolve o elemento ao display do CSS (grid/flex);
+            // forçar "block" quebraria o layout interno do card.
+            el.style.display = ok ? '' : 'none';
+            if (ok) { visiveis++; }
+        });
+
+        const foot = document.querySelector('.list-foot span');
+        if (foot) {
+            foot.textContent = 'Mostrando ' + visiveis + ' de ' + total + ' solicitações';
+        }
+
+        const vazio = document.getElementById('semResultado');
+        if (vazio) { vazio.hidden = visiveis !== 0; }
+    }
+
+    seletores.forEach(function (s) { s.addEventListener('change', aplicar); });
+    if (busca) { busca.addEventListener('input', aplicar); }
+
+    // Período filtra aqui, junto com o resto. Não vai ao servidor porque a rota
+    // nunca usou data_inicio/data_fim na consulta — só os devolvia ao template.
+    // Recarregar a página, portanto, trazia exatamente a mesma lista.
+    [dataInicio, dataFim].forEach(function (el) {
+        if (el) { el.addEventListener('change', aplicar); }
+    });
+
+    // "Limpar filtros" volta ao estado inicial sem ida ao servidor quando só há
+    // filtros de tela aplicados — assim não pisca a página à toa.
+    const limpar = document.getElementById('btnLimparFiltros');
+    if (limpar) {
+        limpar.addEventListener('click', function (ev) {
+            // Só navega de verdade se houver filtro de servidor na URL (período
+            // ou busca); o resto é de tela e limpa na hora, sem piscar a página.
+            const url = new URLSearchParams(location.search);
+            if (url.get('data_inicio') || url.get('data_fim') || url.get('busca')) { return; }
+            ev.preventDefault();
+            seletores.forEach(function (s) { s.value = ''; });
+            if (busca) { busca.value = ''; }
+            if (dataInicio) { dataInicio.value = ''; }
+            if (dataFim) { dataFim.value = ''; }
+            aplicar();
+            if (busca) { busca.focus(); }
+        });
+    }
+
+    aplicar();
+})();
+</script>
+
+<script>
+/* Confirmação de "Autorizar agora".
+ *
+ * O envio muda o estado da solicitação e não tem desfazer na própria tela, então
+ * intercepta o submit e pergunta antes. A interceptação é no evento 'submit' do
+ * form, e não no clique do botão, para valer também quando o envio vier do teclado. */
+(function () {
+    const dlg = document.getElementById('dlgConfirmar');
+    if (!dlg) { return; }
+
+    const elNome = document.getElementById('dlgNome');
+    const elCod = document.getElementById('dlgCod');
+    const btnOk = document.getElementById('dlgConfirmar');
+    const btnCancelar = document.getElementById('dlgCancelar');
+    let formPendente = null;
+    let origemFoco = null;
+
+    function abrir(form) {
+        formPendente = form;
+        origemFoco = document.activeElement;
+        elNome.textContent = form.dataset.nome || '';
+        elCod.textContent = form.dataset.cod || '';
+        dlg.hidden = false;
+        btnOk.focus();
+    }
+
+    function fechar() {
+        dlg.hidden = true;
+        formPendente = null;
+        // Devolve o foco ao botão que abriu: sem isto, quem navega por teclado
+        // volta para o começo da página.
+        if (origemFoco && origemFoco.focus) { origemFoco.focus(); }
+        origemFoco = null;
+    }
+
+    document.querySelectorAll('form.form-autorizar').forEach(function (form) {
+        form.addEventListener('submit', function (ev) {
+            if (form.dataset.confirmado === '1') { return; }   // já passou pelo diálogo
+            ev.preventDefault();
+            abrir(form);
+        });
+    });
+
+    btnOk.addEventListener('click', function () {
+        if (!formPendente) { return; }
+        const form = formPendente;
+        form.dataset.confirmado = '1';
+        // Trava o botão para não haver duplo envio enquanto a página recarrega.
+        btnOk.disabled = true;
+        btnOk.textContent = 'Enviando…';
+        form.submit();
+    });
+
+    btnCancelar.addEventListener('click', fechar);
+    dlg.addEventListener('click', function (ev) { if (ev.target === dlg) { fechar(); } });
+    document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && !dlg.hidden) { fechar(); }
+    });
+})();
+</script>
+{% endblock %}

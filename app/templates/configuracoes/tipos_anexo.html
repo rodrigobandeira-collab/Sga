@@ -1,0 +1,119 @@
+{% extends "base_sga.html" %}
+{% set active = 'tipos_anexo' %}
+{% block title %}Tipos de anexo · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-convenios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-tipos-anexo.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Tipos de anexo</h1>
+      <p class="page-lead">Os documentos que podem ser anexados a uma solicitação. Marque quais
+        são obrigatórios — a solicitação só passa de Documentação para Pré-autorização quando
+        todos os obrigatórios estiverem anexados.</p>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn btn--primary" id="ta-novo">+ Novo tipo</button>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="dense dense--tipos" id="tipos-anexo">
+  <div class="dense__head">
+    <span>Nome</span><span>Descrição</span><span>Cód. integração</span>
+    <span class="right">Obrigatório</span><span class="right">Obrig. médico</span>
+    <span class="right">Gera pendência</span><span class="right">Ativo</span><span></span>
+  </div>
+
+  {% for t in itens %}
+  <div class="dense__row ta-linha{% if not t.Ativo %} cv-linha--off{% endif %}"
+       data-id="{{ t.TipoAnexoID }}"
+       data-json='{{ {"id": t.TipoAnexoID, "nome": t.Nome, "descricao": t.Descricao or "",
+                      "codigo_integracao": t.CodigoIntegracao or "", "carater": t.Carater or "",
+                      "obrigatorio": t.Obrigatorio, "obrigatorio_medico": t.ObrigatorioMedico,
+                      "gera_pendencia": t.GeraPendencia, "ativo": t.Ativo, "convenios": t.Convenios} | tojson }}'>
+    <span class="truncate" title="{{ t.Nome }}"><strong>{{ t.Nome }}</strong></span>
+    <span class="truncate" title="{{ t.Descricao or '' }}">{{ t.Descricao or '—' }}</span>
+    <span class="mono">{{ t.CodigoIntegracao or '—' }}</span>
+    <span class="right">{% if t.Obrigatorio %}<span class="tag tag--ok">Sim</span>{% else %}<span class="tag tag--off">Não</span>{% endif %}</span>
+    <span class="right">{% if t.ObrigatorioMedico %}<span class="tag tag--ok">Sim</span>{% else %}<span class="tag tag--off">Não</span>{% endif %}</span>
+    <span class="right">{% if t.GeraPendencia %}<span class="tag tag--ok">Sim</span>{% else %}<span class="tag tag--off">Não</span>{% endif %}</span>
+    <span class="right">
+      <label class="switch" title="Ativo">
+        <input type="checkbox" class="ta-ativo" {% if t.Ativo %}checked{% endif %}>
+        <span class="switch__trilho"><span class="switch__bola"></span></span>
+      </label>
+    </span>
+    <span class="right"><button type="button" class="btn btn--sm ta-editar">Editar</button></span>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Modal criar/editar -->
+<div id="ta-modal" class="ta-modal" hidden>
+  <div class="ta-card">
+    <header class="ta-modal-head">
+      <h3 id="ta-modal-titulo">Novo tipo de anexo</h3>
+      <button type="button" class="ta-fechar" id="ta-cancelar">&times;</button>
+    </header>
+    <div class="ta-modal-body">
+      <input type="hidden" id="ta-id">
+      <label class="ta-label" for="ta-nome">Nome *</label>
+      <input class="ta-input" id="ta-nome" placeholder="Ex.: LAUDO MÉDICO">
+
+      <label class="ta-label" for="ta-descricao">Descrição</label>
+      <input class="ta-input" id="ta-descricao" placeholder="Opcional">
+
+      <div class="ta-grid2">
+        <div>
+          <label class="ta-label" for="ta-codigo">Cód. integração</label>
+          <input class="ta-input" id="ta-codigo" placeholder="Opcional">
+        </div>
+        <div>
+          <label class="ta-label" for="ta-carater">Caráter</label>
+          <input class="ta-input" id="ta-carater" placeholder="Opcional">
+        </div>
+      </div>
+
+      <label class="ta-check"><input type="checkbox" id="ta-obrigatorio"> Obrigatório (trava a passagem para Pré-autorização)</label>
+      <label class="ta-check"><input type="checkbox" id="ta-obrigatorio-medico"> Obrigatório para médico(a)</label>
+      <label class="ta-check"><input type="checkbox" id="ta-gera-pendencia"> Gera pendência</label>
+      <label class="ta-check"><input type="checkbox" id="ta-ativo" checked> Ativo</label>
+
+      <label class="ta-label">Obrigatório para convênios específicos</label>
+      <p class="ta-conv-dica">Marque os convênios que exigem este anexo. Deixe em branco para não
+        exigir por convênio (o "Obrigatório" acima já vale para todos).</p>
+      <input class="ta-input" id="ta-conv-busca" placeholder="Filtrar convênios…">
+      <div class="ta-conv-acoes">
+        <button type="button" class="btn btn--sm" id="ta-conv-todos">Marcar todos</button>
+        <button type="button" class="btn btn--sm" id="ta-conv-nenhum">Desmarcar todos</button>
+        <span class="ta-conv-contagem" id="ta-conv-contagem"></span>
+      </div>
+      <div class="ta-convenios" id="ta-convenios">
+        {% for c in convenios %}
+        <label class="ta-conv-item" data-nome="{{ c.ConvenioNome|lower }}">
+          <input type="checkbox" class="ta-conv" value="{{ c.ConvenioCod }}"> {{ c.ConvenioNome }}
+        </label>
+        {% endfor %}
+      </div>
+
+      <p class="ext-hint" id="ta-estado"></p>
+    </div>
+    <footer class="ta-modal-foot">
+      <button type="button" class="btn" id="ta-cancelar2">Cancelar</button>
+      <button type="button" class="btn btn--primary" id="ta-salvar">Salvar</button>
+    </footer>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/config-tipos-anexo.js') }}" defer></script>
+{% endblock %}

@@ -1,0 +1,8 @@
+{
+  "admin": {
+    "nome": "Administrador",
+    "cd_usuario_mv": "TT00035",
+    "perfil": "admin",
+    "senha": "scrypt:32768:8:1$4Nj58YPFkuzDfhMV$8f4bce33886d7c2ec166370dbd76e55cf85b10e778de2dd1903c9b796fe7bfd1560204987c96addb64c9bcf2d3f40871b27ccbe549a905e99b3c0f1bfa8bf97b"
+  }
+}

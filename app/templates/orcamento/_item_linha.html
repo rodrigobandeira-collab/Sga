@@ -1,0 +1,24 @@
+<div class="item" data-indice="{{ i }}">
+  {# O tipo recorta a busca no catálogo do MV: PCT só traz pacote, OPME só
+     material especial. Sem isso, "lente" trazia 145 mil descartáveis junto. #}
+  <select class="field js-tipo-item" name="item_tipo[]" title="Tipo do item">
+    <option value="procedimento" {% if (it.tipo or 'procedimento') == 'procedimento' %}selected{% endif %}>Procedimento</option>
+    <option value="pacote" {% if it and it.tipo == 'pacote' %}selected{% endif %}>PCT (pacote)</option>
+    <option value="honorario" {% if it and it.tipo == 'honorario' %}selected{% endif %}>Honorário</option>
+    <option value="opme" {% if it and it.tipo == 'opme' %}selected{% endif %}>OPME / material</option>
+  </select>
+  <div class="item__proc">
+    <input class="field" type="text" name="item_pro_fat[]" required
+           value="{{ it.descricao if it else '' }}" placeholder="Clique e digite o código ou o nome">
+    <input type="hidden" name="item_cd_pro_fat[]" value="{{ it.cd_pro_fat if it else '' }}">
+    <button class="icon-btn js-buscar-proc" type="button" title="Buscar procedimento">&#8981;</button>
+  </div>
+  <input class="field field--mono num" type="number" name="item_qtde[]" min="1" step="1"
+         value="{{ it.qtde if it else 1 }}" required>
+  <input class="field field--mono num js-valor" type="text" name="item_vl_pro_fat[]" inputmode="decimal"
+         value="{{ it.vl_pro_fat_fmt if it else '' }}" placeholder="0,00" required>
+  <input class="field field--mono num js-porte" type="text" name="item_vl_porte[]" inputmode="decimal"
+         value="{{ it.vl_porte_fmt if it else '' }}" placeholder="0,00">
+  <output class="item__subtotal mono">{{ it.subtotal_fmt if it else 'R$ 0,00' }}</output>
+  <button class="icon-btn icon-btn--danger js-remover-item" type="button" title="Remover item">&times;</button>
+</div>

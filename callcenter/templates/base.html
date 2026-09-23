@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titulo %}Agenda — Call Center{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗓️</text></svg>">
+</head>
+<body>
+<header class="topo">
+  <div class="marca">Agenda <span>Call Center</span></div>
+  {% if usuario %}
+  <nav>
+    <a href="{{ url_for('tela_mapa') }}" class="{{ 'ativo' if request.endpoint == 'tela_mapa' }}">Mapa do dia</a>
+    <a href="{{ url_for('tela_escalas') }}" class="{{ 'ativo' if request.endpoint in ('tela_escalas','tela_escala','tela_agenda') }}">Escalas</a>
+    <a href="{{ url_for('tela_pacientes') }}" class="{{ 'ativo' if request.endpoint == 'tela_pacientes' }}">Pacientes</a>
+    <a href="{{ url_for('tela_auditoria') }}" class="{{ 'ativo' if request.endpoint == 'tela_auditoria' }}">Auditoria</a>
+  </nav>
+  {% endif %}
+  <div class="direita">
+    {% if escrita_liberada %}
+      <span class="selo escrita" title="As ações gravam no MV">● grava no MV</span>
+    {% else %}
+      <span class="selo leitura" title="CC_ESCRITA=0: ações são validadas mas não gravam">● somente leitura</span>
+    {% endif %}
+    {% if usuario %}
+      <span class="selo neutro">{{ usuario.nome }} · {{ usuario.perfil }}</span>
+      <a class="btn pequeno" href="{{ url_for('logout') }}">Sair</a>
+    {% endif %}
+    <button class="btn pequeno" id="btn-tema" title="Alternar tema">◐</button>
+  </div>
+</header>
+<main>{% block conteudo %}{% endblock %}</main>
+<div id="notificacoes"></div>
+<script>window.HOJE = "{{ hoje }}"; window.PERFIL = "{{ usuario.perfil if usuario else '' }}";
+        window.ESCRITA = {{ 'true' if escrita_liberada else 'false' }};</script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

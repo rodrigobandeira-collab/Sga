@@ -1,0 +1,303 @@
+/* =============================================================================
+   SGC — Modal "Enviar para outra etapa"
+   -----------------------------------------------------------------------------
+   Reescrito na linguagem dos demais modais (anexos, comentários, diálogo):
+   título à esquerda, corpo com o campo rotulado, rodapé com Cancelar à esquerda
+   e a ação principal azul à direita.
+
+   O que saiu e por quê:
+   - Botão verde #4CAF50 e cinza #aaa, ambos de 45% de largura e centralizados.
+     Verde não é a cor de ação deste sistema (é a de status "autorizado"), e
+     dois botões do mesmo tamanho não dizem qual é a ação principal.
+   - `display: none !important` no #modalStatus. O JS abre com
+     `style.display = 'flex'`, que perde para !important; só funcionava porque
+     a classe .show trazia outro !important por cima. Sem os dois, o inline do
+     JS basta — e os dois caminhos de abertura seguem valendo.
+
+   Tokens com fallback em hex: este arquivo também é lido por telas que não
+   carregam sga.css.
+============================================================================= */
+.modal-status {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: none;                /* o JS troca para flex, ou adiciona .show */
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(20, 28, 38, .48);
+}
+.modal-status.show { display: flex; }
+
+.modal-status .modal-content {
+    display: flex;
+    flex-direction: column;
+    width: min(420px, 100%);
+    max-height: 88vh;
+    overflow: hidden;
+    background: var(--surface, #fff);
+    border-radius: var(--r-10, 10px);
+    box-shadow: 0 18px 50px rgba(20, 28, 38, .22);
+    font-family: var(--font, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+    text-align: left;
+}
+
+/* ---------- cabeçalho ---------- */
+.mst-topo {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 18px 14px;
+    border-bottom: 1px solid var(--border, #e2e5ea);
+}
+.modal-status .mst-topo h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ink, #1c2126);
+}
+.mst-sub {
+    margin: 3px 0 0;
+    font-size: 12px;
+    color: var(--ink-3, #6b7480);
+}
+.mst-sub:empty { display: none; }
+.mst-sub-guia {
+    font-family: var(--mono, 'IBM Plex Mono', ui-monospace, monospace);
+    font-size: 11.5px;
+}
+
+.mst-fechar {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--border, #e2e5ea);
+    border-radius: var(--r-8, 8px);
+    background: var(--surface, #fff);
+    color: var(--ink-3, #6b7480);
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+}
+.mst-fechar:hover { background: var(--surface-2, #f7f8fa); color: var(--ink, #1c2126); }
+
+/* ---------- corpo ---------- */
+.mst-corpo { padding: 16px 18px 4px; }
+
+.mst-rotulo {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--label, #8e969f);
+}
+
+.modal-status .mst-select {
+    width: 100%;
+    height: 38px;
+    padding: 0 34px 0 10px;
+    margin: 0;
+    font: inherit;
+    font-size: 13px;
+    color: var(--ink, #1c2126);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-field, #d7dbe1);
+    border-radius: var(--r-8, 8px);
+    /* A seta padrão do sistema operacional destoa dos demais campos. */
+    appearance: none;
+    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%236b7480' stroke-width='1.5' d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    cursor: pointer;
+}
+.modal-status .mst-select:focus {
+    outline: none;
+    border-color: var(--primary-light, #6b8fd4);
+    box-shadow: var(--focus, 0 0 0 3px rgba(107, 143, 212, .16));
+}
+
+.mst-nota {
+    margin: 10px 0 0;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--ink-3, #6b7480);
+}
+
+/* ---------- rodapé ---------- */
+.mst-rodape {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 16px 18px;
+}
+
+.modal-status .mst-btn {
+    width: auto;                  /* o antigo travava em 45% */
+    margin: 0;
+    padding: 8px 14px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--ink, #1c2126);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-field, #d7dbe1);
+    border-radius: var(--r-8, 8px);
+    cursor: pointer;
+}
+.modal-status .mst-btn:hover { background: var(--surface-2, #f7f8fa); opacity: 1; }
+
+.modal-status .mst-btn--ok {
+    border-color: transparent;
+    background: var(--primary, #3d5fa8);
+    color: #fff;
+    font-weight: 600;
+    padding: 9px 16px;
+}
+.modal-status .mst-btn--ok:hover { background: var(--primary-hover, #32508f); }
+
+.modal-status .mst-btn:focus-visible {
+    outline: 2px solid var(--primary, #3d5fa8);
+    outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+    .mst-rodape { flex-direction: column-reverse; }
+    .modal-status .mst-btn { width: 100%; }
+}
+
+/* =============================================================================
+   LEMBRETE E PENDÊNCIA
+   -----------------------------------------------------------------------------
+   Os dois tinham <style> próprio dentro do template, cada um com sua moldura,
+   botão de fechar em ✖, ações centralizadas e cores de ação diferentes — três
+   modais com três caras na mesma tela. Agora usam a moldura daqui; só a largura
+   muda, porque ambos têm campo de texto.
+============================================================================= */
+.modal-lembrete,
+.modal-pendencia {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: none;                /* o JS troca para flex ao abrir */
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(20, 28, 38, .48);
+}
+.modal-lembrete.show,
+.modal-pendencia.show { display: flex; }
+
+.modal-lembrete .modal-content,
+.modal-pendencia .modal-content {
+    display: flex;
+    flex-direction: column;
+    width: min(460px, 100%);
+    max-height: 88vh;
+    overflow: hidden;
+    background: var(--surface, #fff);
+    border-radius: var(--r-10, 10px);
+    box-shadow: 0 18px 50px rgba(20, 28, 38, .22);
+    font-family: var(--font, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+    text-align: left;
+}
+
+/* Campos ------------------------------------------------------------------ */
+.mst-rotulo--espaco { margin-top: 14px; }
+
+.modal-lembrete .mst-campo,
+.modal-pendencia .mst-campo {
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--ink, #1c2126);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-field, #d7dbe1);
+    border-radius: var(--r-8, 8px);
+}
+.modal-lembrete .mst-area,
+.modal-pendencia .mst-area {
+    width: 100%;
+    min-height: 96px;
+    padding: 10px;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.5;
+    resize: vertical;
+    color: var(--ink, #1c2126);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-field, #d7dbe1);
+    border-radius: var(--r-8, 8px);
+}
+.modal-lembrete .mst-campo:focus,
+.modal-lembrete .mst-area:focus,
+.modal-pendencia .mst-campo:focus,
+.modal-pendencia .mst-area:focus {
+    outline: none;
+    border-color: var(--primary-light, #6b8fd4);
+    box-shadow: var(--focus, 0 0 0 3px rgba(107, 143, 212, .16));
+}
+
+/* As três barras de ação dividem o mesmo rodapé; só uma fica visível. */
+.modal-lembrete .mst-rodape,
+.modal-pendencia .mst-rodape { border-top: 1px solid var(--border, #e2e5ea); }
+
+.modal-lembrete .mst-btn,
+.modal-pendencia .mst-btn {
+    width: auto;
+    margin: 0;
+    padding: 8px 14px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--ink, #1c2126);
+    background: var(--surface, #fff);
+    border: 1px solid var(--border-field, #d7dbe1);
+    border-radius: var(--r-8, 8px);
+    cursor: pointer;
+}
+.modal-lembrete .mst-btn:hover,
+.modal-pendencia .mst-btn:hover { background: var(--surface-2, #f7f8fa); }
+
+.modal-lembrete .mst-btn--ok,
+.modal-pendencia .mst-btn--ok {
+    border-color: transparent;
+    background: var(--primary, #3d5fa8);
+    color: #fff;
+    font-weight: 600;
+    padding: 9px 16px;
+}
+.modal-lembrete .mst-btn--ok:hover,
+.modal-pendencia .mst-btn--ok:hover { background: var(--primary-hover, #32508f); }
+
+/* Vermelho só para o que desfaz ou devolve. */
+.mst-btn--perigo {
+    border-color: transparent;
+    background: var(--alert-ink, #b3261e);
+    color: #fff;
+    font-weight: 600;
+}
+.mst-btn--perigo:hover { background: var(--alert-ink, #b3261e); filter: brightness(.88); }
+/* "Devolver" fica à esquerda, separado das ações que concluem. */
+.modal-pendencia .mst-rodape .mst-btn--perigo { margin-right: auto; }
+
+/* =============================================================================
+   BOTÃO "ENVIAR PARA" NO CARD
+   Verde só nas telas antigas. Nas do handoff o mesmo botão recebe
+   .btn/.btn--primary do sga.css, e ali a regra é uma única ação colorida por
+   card — a azul de "Enviar para". Com o verde por cima, o card ficava com duas
+   cores disputando a atenção.
+============================================================================= */
+.btn-status:not(.btn) {
+    background-color: #4CAF50;
+    color: white;
+    border: none;
+}

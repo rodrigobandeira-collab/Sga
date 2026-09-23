@@ -1,0 +1,284 @@
+{% extends "base_sga.html" %}
+{% set active = 'central' %}
+{% block title %}Mapa de agendamento · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+{% endblock %}
+
+{% block header %}
+{% set _eixo = 'visao=' ~ visao ~ '&recurso=' ~ filtros.recurso ~ '&prestador=' ~ filtros.prestador %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Mapa de agendamento</h1>
+      <p class="page-sub">
+        {% if visao == 'medico' %}{{ prestador_nome or 'Sem médico selecionado' }}{% if recurso_nome %} · {{ recurso_nome }}{% endif %}
+        {% else %}{{ recurso_nome }}{% if prestador_nome %} · {{ prestador_nome }}{% endif %}{% endif %}
+        · {{ periodo }}
+      </p>
+    </div>
+    <div class="page-actions">
+      {# Recurso e médico são recortes do MESMO dado: a agenda do MV guarda os
+         dois campos. O alternador troca qual deles manda. #}
+      <div class="viewtoggle" role="group" aria-label="Visão">
+        <a class="viewtoggle__btn {% if visao != 'medico' %}is-active{% endif %}"
+           href="/central/mapa?visao=recurso&recurso={{ filtros.recurso }}&de={{ filtros.de }}&ate={{ filtros.ate }}">Por recurso</a>
+        <a class="viewtoggle__btn {% if visao == 'medico' %}is-active{% endif %}"
+           href="/central/mapa?visao=medico&prestador={{ filtros.prestador }}&de={{ filtros.de }}&ate={{ filtros.ate }}">Por médico</a>
+      </div>
+      <a class="btn" href="/central/escalas">Escalas</a>
+    </div>
+  </div>
+
+  <div class="cm-barra">
+    <form class="cm-barra__filtros filters" method="get" action="/central/mapa">
+      <input type="hidden" name="visao" value="{{ visao }}">
+      <input type="hidden" name="de" value="{{ filtros.de }}">
+      <input type="hidden" name="ate" value="{{ filtros.ate }}">
+      {# Na visão por médico o recurso vira filtro opcional ("todos"), e vice-versa:
+         o eixo da visão nunca pode ficar vazio, o outro pode. #}
+      <select class="field cm-recurso" name="recurso" aria-label="Recurso">
+        {% if visao == 'medico' %}<option value="">Todos os recursos</option>{% endif %}
+        {% for r in recursos %}
+          <option value="{{ r.COD }}" {% if filtros.recurso == r.COD|string %}selected{% endif %}>{{ r.NOME }}</option>
+        {% endfor %}
+      </select>
+      <select class="field cm-medico" name="prestador" aria-label="Médico" onchange="this.form.submit()">
+        {% if visao != 'medico' %}<option value="">Todos os médicos</option>{% endif %}
+        {% if not medicos and visao == 'medico' %}
+          <option value="" disabled selected>Nenhum médico neste recurso</option>
+        {% endif %}
+        {% for m in medicos|default([], true) %}
+          <option value="{{ m.COD }}" {% if filtros.prestador == m.COD|string %}selected{% endif %}>{{ m.NOME }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    <span class="cm-barra__sep" aria-hidden="true"></span>
+    <nav class="cm-semana" aria-label="Semana">
+      <a class="cm-semana__btn" href="/central/mapa?{{ _eixo }}&de={{ semana_ant }}" aria-label="Semana anterior">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a>
+      <a class="cm-semana__btn cm-semana__btn--txt" href="/central/mapa?{{ _eixo }}&de={{ semana_atual }}">Esta semana</a>
+      <a class="cm-semana__btn" href="/central/mapa?{{ _eixo }}&de={{ semana_pos }}" aria-label="Próxima semana">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+      <span class="cm-semana__rotulo">{{ periodo }}</span>
+    </nav>
+    <span class="cm-barra__espaco"></span>
+    <label class="cm-busca">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M21 21l-6 -6"/></svg>
+      <input type="search" id="cmBusca" value="{{ busca }}" autocomplete="off"
+             placeholder="Buscar paciente por nome ou código" aria-label="Buscar paciente por nome ou código">
+    </label>
+    <button type="button" class="cm-livres" id="cmLivres" aria-pressed="false">
+      <span class="cm-livres__ponto" aria-hidden="true"></span>Só livres</button>
+  </div>
+
+  {# Resultado da busca: preenchido pelo script com o que o servidor achou em
+     TODOS os recursos, não só neste mapa. #}
+  <div class="cm-resultado" id="cmResultado" hidden aria-live="polite"></div>
+
+  <div class="cm-kpis">
+    <div class="cm-kpi"><span>Posições no período</span><strong>{{ total_posicoes }}</strong></div>
+    <div class="cm-kpi cm-kpi--livre"><span>Livres</span><strong>{{ total_livres }}</strong></div>
+    <div class="cm-kpi cm-kpi--ocupado"><span>Ocupadas</span><strong>{{ total_ocupados }}</strong></div>
+    <div class="cm-kpi"><span>Ocupação</span><strong>{{ ocupacao }}%</strong></div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not colunas %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhuma agenda em {{ periodo }}</div>
+  <p class="empty__text">
+    {% if visao == 'medico' and not filtros.prestador %}
+      Escolha um médico acima.
+    {% else %}
+      A escala existe, mas a agenda desses dias ainda não foi gerada no MV. Confira em
+      <a href="/central/escalas?recurso={{ filtros.recurso }}&prestador={{ filtros.prestador }}">Escalas</a>
+      até quando cada faixa está gerada.
+    {% endif %}
+  </p>
+</div>
+{% else %}
+<div class="cm">
+  <section class="cm-grade" id="cmGrade" style="--dias: {{ colunas|length }}" aria-label="Horários da semana">
+    <div class="cm-grade__canto"></div>
+    {% for c in colunas %}
+    <div class="cm-dia {% if c.data == hoje %}is-hoje{% endif %}">
+      <div class="cm-dia__topo">
+        <span class="cm-dia__nome">{{ c.dia }} <span>{{ c.rotulo }}</span></span>
+        {% if c.data == hoje %}<span class="cm-hoje">Hoje</span>{% endif %}
+      </div>
+      <div class="cm-dia__barra"><i class="{% if c.ocupacao >= 80 %}is-cheia{% endif %}" style="width: {{ c.ocupacao }}%"></i></div>
+      <span class="cm-dia__livres"><strong>{{ c.livres }} livre{{ 's' if c.livres != 1 else '' }}</strong> de {{ c.posicoes }}</span>
+      {% for f in c.faixas %}
+      <span class="cm-dia__faixa" title="{{ f.hr }} · {{ f.quem }}"><span class="cm-mono">{{ f.hr }}</span> · {{ f.quem }}</span>
+      {% endfor %}
+    </div>
+    {% endfor %}
+
+    {% for h in horas %}
+    <div class="cm-hora">{{ '%02d'|format(h) }}:00</div>
+      {% for c in colunas %}
+      {% set pos = celulas.get((c.data, h)) %}
+      <div class="cm-cel {% if not pos %}cm-cel--sem{% endif %} {% if c.data == hoje %}is-hoje{% endif %}">
+        {% for s in pos or [] %}
+        <button type="button"
+                class="cm-slot cm-slot--{{ s.tipo }}{% if s.info.encaixe %} is-encaixe{% endif %}"
+                data-busca="{{ s.busca }}" data-info="{{ s.info|tojson|forceescape }}"
+                title="{{ s.hora }}{% if s.tipo == 'O' %} · {{ s.info.paciente }}{% if s.info.item %} — {{ s.info.item }}{% endif %}{% elif s.tipo == 'L' %} · livre{% else %} · bloqueado{% endif %}"
+                aria-label="{{ s.hora }}, {{ {'L': 'livre', 'O': 'ocupado por ' ~ s.info.paciente, 'B': 'bloqueado'}[s.tipo] }}">
+          <span class="cm-slot__hora">{{ s.hora }}</span>
+          <span class="cm-slot__txt">{% if s.tipo == 'L' %}livre{% elif s.tipo == 'O' %}{{ s.curto }}{% endif %}</span>
+        </button>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    {% endfor %}
+  </section>
+
+  <aside class="cm-det" id="cmDet" aria-label="Detalhes do horário" aria-live="polite">
+    <p class="cm-det__vazio" id="cmDetVazio">Selecione um horário para ver os detalhes.</p>
+    <div class="cm-det__corpo" id="cmDetCorpo" hidden>
+      <span class="cm-det__sit" id="cmDetSit"></span>
+      <h2 class="cm-det__titulo" id="cmDetTitulo"></h2>
+      <span class="cm-det__quando" id="cmDetQuando"></span>
+      <dl class="cm-det__lista">
+        <dt>Paciente</dt><dd data-k="cod" class="cm-mono"></dd>
+        <dt>Médico</dt><dd data-k="medico"></dd>
+        <dt>Recurso</dt><dd data-k="recurso"></dd>
+        <dt>Exame</dt><dd data-k="item"></dd>
+        <dt>Convênio</dt><dd data-k="convenio"></dd>
+        <dt>Atendimento</dt><dd data-k="atendimento" class="cm-mono"></dd>
+      </dl>
+      {# A fila de Agendar exames é por pedido e não recebe um horário pronto:
+         o botão leva até ela, e o horário escolhido fica anotado ao lado. #}
+      <a class="btn btn--primary cm-det__agendar" id="cmDetAgendar" hidden
+         href="{{ url_for('exames.fila_agendamento') }}">Ir para Agendar exames</a>
+    </div>
+    <div class="cm-legenda">
+      <span><i class="cm-legenda__cor cm-slot--L"></i>Livre</span>
+      <span><i class="cm-legenda__cor cm-slot--O"></i>Ocupado</span>
+      <span><i class="cm-legenda__cor cm-slot--B"></i>Bloqueado</span>
+      <span><i class="cm-legenda__cor cm-cel--sem"></i>Sem agenda</span>
+    </div>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{# Trocar o recurso limpa o médico e envia (a lista de médicos é do recurso). #}
+<script src="{{ url_for('static', filename='js/central-filtros.js') }}" defer></script>
+<script>
+(function () {
+  var grade = document.getElementById('cmGrade');
+  var det = document.getElementById('cmDet');
+  var SIT = {L: 'Livre', O: 'Ocupado', B: 'Bloqueado'};
+  var atual = null;
+
+  // Painel de detalhes: lê o JSON do horário clicado.
+  function mostrar(b) {
+    if (!b || !det) return;
+    var x = JSON.parse(b.dataset.info);
+    if (atual) atual.classList.remove('is-sel');
+    atual = b; b.classList.add('is-sel');
+    document.getElementById('cmDetVazio').hidden = true;
+    document.getElementById('cmDetCorpo').hidden = false;
+    var sit = document.getElementById('cmDetSit');
+    sit.textContent = SIT[x.tipo] + (x.encaixe ? ' · encaixe' : '');
+    sit.className = 'cm-det__sit cm-slot--' + x.tipo;
+    document.getElementById('cmDetTitulo').textContent =
+      x.tipo === 'O' ? x.paciente : x.tipo === 'L' ? 'Horário livre' : 'Horário bloqueado';
+    document.getElementById('cmDetQuando').textContent = x.quando;
+    det.querySelectorAll('dd[data-k]').forEach(function (dd) {
+      var v = x[dd.dataset.k];
+      dd.textContent = (x.tipo !== 'O' && ['cod', 'item', 'convenio', 'atendimento'].indexOf(dd.dataset.k) >= 0)
+        ? '—' : (v || '—');
+    });
+    document.getElementById('cmDetAgendar').hidden = x.tipo !== 'L';
+  }
+  if (grade) grade.addEventListener('click', function (ev) {
+    var b = ev.target.closest('.cm-slot');
+    if (b) mostrar(b);
+  });
+
+  // Só livres: esconde ocupados e bloqueados, sem ir ao servidor.
+  var livres = document.getElementById('cmLivres');
+  if (livres) livres.addEventListener('click', function () {
+    var on = livres.getAttribute('aria-pressed') !== 'true';
+    livres.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (grade) grade.classList.toggle('so-livres', on);
+  });
+
+  // Busca de paciente: destaca no mapa o que está aqui e pergunta ao servidor
+  // onde mais o paciente está agendado (qualquer recurso, um mês para trás e
+  // quatro para frente).
+  var campo = document.getElementById('cmBusca');
+  var faixa = document.getElementById('cmResultado');
+  var semanaAtual = '{{ filtros.de }}', recursoAtual = '{{ filtros.recurso }}';
+  var espera = null, pedido = 0;
+
+  function destacar(t) {
+    if (!grade) return 0;
+    var n = 0, primeiro = null;
+    grade.classList.toggle('tem-busca', !!t);
+    grade.querySelectorAll('.cm-slot').forEach(function (b) {
+      var ok = !!t && b.classList.contains('cm-slot--O') && b.dataset.busca.indexOf(t) >= 0;
+      b.classList.toggle('is-achado', ok);
+      if (ok) { n++; primeiro = primeiro || b; }
+    });
+    return primeiro;
+  }
+
+  function el(tag, cls, txt) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (txt != null) e.textContent = txt;
+    return e;
+  }
+
+  function buscar() {
+    var bruto = campo.value.trim(), t = bruto.toLowerCase();
+    var primeiro = destacar(t.length >= 3 ? t : '');
+    if (t.length < 3) { faixa.hidden = true; faixa.replaceChildren(); return; }
+    var meu = ++pedido;
+    fetch('/central/mapa/busca?q=' + encodeURIComponent(bruto), {headers: {'Accept': 'application/json'}})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (meu !== pedido) return;          // chegou uma busca mais nova
+        faixa.replaceChildren();
+        var itens = d.itens || [];
+        faixa.appendChild(el('span', 'cm-resultado__resumo', itens.length
+          ? itens.length + (d.limite ? '+' : '') + ' agendamento' + (itens.length > 1 ? 's' : '') + ' de “' + bruto + '”:'
+          : 'Nenhum agendamento de “' + bruto + '” de um mês atrás até quatro meses à frente.'));
+        itens.forEach(function (it) {
+          var aqui = String(it.recurso_cod) === recursoAtual && it.semana === semanaAtual;
+          var a = el('a', 'cm-resultado__item' + (aqui ? ' is-aqui' : ''));
+          a.href = '/central/mapa?visao=recurso&recurso=' + it.recurso_cod + '&de=' + it.semana +
+                   '&q=' + encodeURIComponent(bruto);
+          a.title = it.paciente + (it.item ? ' — ' + it.item : '') + (it.medico ? ' · ' + it.medico : '');
+          a.appendChild(el('strong', null, it.quando));
+          a.appendChild(document.createTextNode(' · ' + it.recurso + ' · '));
+          a.appendChild(el('span', 'cm-mono', String(it.cod)));
+          faixa.appendChild(a);
+        });
+        faixa.hidden = false;
+      })
+      .catch(function () {
+        if (meu !== pedido) return;
+        faixa.replaceChildren(el('span', 'cm-resultado__resumo', 'Não foi possível buscar agora. Tente de novo.'));
+        faixa.hidden = false;
+      });
+    if (primeiro) { primeiro.scrollIntoView({block: 'nearest', inline: 'nearest'}); mostrar(primeiro); }
+  }
+  if (campo) {
+    campo.addEventListener('input', function () { clearTimeout(espera); espera = setTimeout(buscar, 300); });
+    if (campo.value.trim()) buscar();        // chegou com ?q= de um resultado
+  }
+})();
+</script>
+{% endblock %}

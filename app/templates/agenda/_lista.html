@@ -1,0 +1,81 @@
+{% for a in agendamentos %}
+  <article class="slot {% if a.id == selecionado.id %}is-selected{% endif %}"
+           data-id="{{ a.id }}"
+           data-detalhe-url="{{ url_for('agenda.detalhe', id=a.id) }}">
+    <div class="slot__gutter">
+      <span class="timeline__hora mono">{{ a.hora }}</span>
+      <span class="timeline__dur">{{ a.duracao }}</span>
+    </div>
+
+    <div class="slot__card">
+      <div class="slot__body">
+        <div class="slot__id">
+          <div class="slot__titulo">
+            <span class="slot__nome">{{ a.paciente }}</span>
+            <span class="chip chip--{{ a.status_tom }}">{{ a.status }}</span>
+            {% if not a.confirmado %}<span class="chip chip--alert">sem confirmação</span>{% endif %}
+            {# Vínculo do orçamento com o paciente: o número é do MV, o vínculo
+               com este agendamento é o que o SGC guarda ao gerar. #}
+            {% if a.orcamento %}
+              <span class="chip chip--info">orçamento {{ a.orcamento.numero }} · {{ a.orcamento.valor_fmt }}</span>
+              {% if a.orcamento.credito_status %}
+                <span class="chip chip--{{ a.orcamento.credito_tom }}">
+                  crédito #{{ a.orcamento.credito_id }} {{ a.orcamento.credito_status|lower }}</span>
+              {% endif %}
+            {% endif %}
+          </div>
+          <div class="slot__meta mono">{{ a.codigo }} · {{ a.telefone }}</div>
+          <p class="slot__proc">{{ a.procedimento }}</p>
+          <div class="slot__sub">
+            <span>{{ a.medico }}</span><span class="sep"></span>
+            <span>{{ a.convenio }}</span><span class="sep"></span>
+            <span>{{ a.orientador }}</span>
+          </div>
+        </div>
+
+        {% if a.negociacao %}
+          <div class="slot__valores">
+            <div class="slot__valores-label">{{ 'Proposta' if a.negociacao.proposta_fmt else 'Valor de tabela' }}</div>
+            <div class="slot__valores-num mono">{{ a.negociacao.proposta_fmt or a.negociacao.tabela_fmt }}</div>
+            <div class="slot__valores-nota">
+              {% if a.negociacao.proposta_fmt %}tabela {{ a.negociacao.tabela_fmt }} · {{ a.negociacao.desconto_pct }}{% endif %}
+            </div>
+            <span class="chip chip--{{ a.negociacao.tom }}">{{ a.negociacao.situacao }}</span>
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="slot__acoes">
+        <form method="post" action="{{ url_for('agenda.acao_agenda', id=a.id) }}">
+          <input type="hidden" name="acao" value="{{ a.acao_primaria.chave }}">
+          <button class="btn btn--primary btn--sm" type="submit">{{ a.acao_primaria.label }}</button>
+        </form>
+        <button class="btn btn--sm js-contato" type="button" data-id="{{ a.id }}">Registrar contato</button>
+        <a class="btn btn--sm btn--outline-primary"
+           href="{{ url_for('orcamento.novo', agendamento=a.id) }}">Novo orçamento</a>
+        {% if a.orcamento %}
+          {# Abre o orçamento do MV pelo número que o SGC guardou ao gerar. #}
+          <a class="btn btn--sm" target="_blank"
+             href="/orcamento/{{ a.orcamento.numero }}/impressao">
+            Ver orçamento{% if a.orcamento.quantos > 1 %} ({{ a.orcamento.quantos }}){% endif %}</a>
+          {% if not a.orcamento.credito_id %}
+          <form method="post" action="/orcamento/{{ a.orcamento.numero }}/credito">
+            <input type="hidden" name="agendamento" value="{{ a.id }}">
+            <button class="btn btn--sm btn--ok" type="submit">Gerar crédito</button>
+          </form>
+          {% endif %}
+        {% endif %}
+        <button class="btn btn--sm js-reagendar" type="button"
+                data-id="{{ a.id }}" data-paciente="{{ a.paciente }}"
+                data-orientador="{{ a.orientador }}">Reagendar</button>
+        <button class="btn btn--sm js-anexos" type="button"
+                data-codigo="{{ a.codigo }}" data-paciente-id="{{ a.cd_paciente }}"
+                data-paciente="{{ a.paciente }}">Anexos <span class="muted">{{ a.anexos }}</span></button>
+        <form method="post" action="{{ url_for('agenda.acao_agenda', id=a.id) }}" class="slot__acoes-fim">
+          <input type="hidden" name="acao" value="falta">
+          <button class="btn btn--sm btn--danger" type="submit">Não compareceu</button>
+        </form>
+      </div>
+    </div>
+  </article>
+{% endfor %}

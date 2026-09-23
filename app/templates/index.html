@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+
+{% block title %}Painel - Sistema Cirúrgico{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+
+<div class="cards">
+
+    <!-- CARD DE ONTEM -->
+    <div class="card {{ 'ok' if sincronizadas_ontem == solicitadas_ontem else 'alerta' }}">
+        <i class="fa-solid fa-calendar-minus"></i>
+        <h3>Sincronização de Ontem</h3>
+        <p>Solicitadas: <strong>{{ solicitadas_ontem or 0 }}</strong></p>
+        <p>Sincronizadas: <strong>{{ sincronizadas_ontem or 0 }}</strong></p>
+
+        {% if solicitadas_ontem and sincronizadas_ontem %}
+        <p class="percentual">
+            {{ ((sincronizadas_ontem / solicitadas_ontem) * 100) | round(2) }}%
+        </p>
+        {% endif %}
+    </div>
+
+    <!-- CARD DE HOJE -->
+    <div class="card {{ 'ok' if sincronizadas_hoje == solicitadas_hoje else 'alerta' }}">
+        <i class="fa-solid fa-calendar-day"></i>
+        <h3>Sincronização de Hoje</h3>
+        <p>Solicitadas: <strong>{{ solicitadas_hoje or 0 }}</strong></p>
+        <p>Sincronizadas: <strong>{{ sincronizadas_hoje or 0 }}</strong></p>
+
+        {% if solicitadas_hoje and sincronizadas_hoje %}
+        <p class="percentual">
+            {{ ((sincronizadas_hoje / solicitadas_hoje) * 100) | round(2) }}%
+        </p>
+        {% endif %}
+    </div>
+
+    <!-- CARD DO MÊS -->
+    <div class="card {{ 'ok' if sincronizadas_mes == solicitadas_mes else 'alerta' }}">
+        <i class="fa-solid fa-calendar"></i>
+        <h3>Sincronização do Mês</h3>
+        <p>Solicitadas: <strong>{{ solicitadas_mes or 0 }}</strong></p>
+        <p>Sincronizadas: <strong>{{ sincronizadas_mes or 0 }}</strong></p>
+
+        {% if solicitadas_mes and sincronizadas_mes %}
+        <p class="percentual">
+            {{ ((sincronizadas_mes / solicitadas_mes) * 100) | round(2) }}%
+        </p>
+        {% endif %}
+    </div>
+
+</div>
+
+<div class="cards cards-secundarios">
+    <div class="card info">
+        <i class="fa-solid fa-calendar-check"></i>
+        <h3>Cirurgias de Hoje</h3>
+        <p>Agendadas/Confirmadas: <strong>{{ total_cirurgias_hoje or 0 }}</strong></p>
+    </div>
+
+    <div class="card neutral">
+        <i class="fa-solid fa-calendar-week"></i>
+        <h3>Cirurgias Realizadas no Mês</h3>
+        <p>Total: <strong>{{ total_cirurgias_realizadas_mes or 0 }}</strong></p>
+    </div>
+</div>
+
+
+<style>
+    .cards {
+        display: flex;
+        justify-content: center;
+        gap: 20px;
+        flex-wrap: wrap;
+        margin: 20px 0;
+    }
+
+    .cards-secundarios {
+        margin-top: 10px;
+    }
+
+    .card {
+        border-radius: 12px;
+        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.1);
+        padding: 20px;
+        width: 260px;
+        text-align: center;
+        transition: transform 0.2s ease;
+        color: #fff;
+    }
+
+    .card i {
+        font-size: 32px;
+        margin-bottom: 10px;
+    }
+
+    .card.ok {
+        background: #28a745;
+    }
+
+    .card.alerta {
+        background: #dc3545;
+    }
+
+    .card.info {
+        background: #2563eb;
+    }
+
+    .card.neutral {
+        background: #0f766e;
+    }
+
+    .card:hover {
+        transform: translateY(-5px);
+    }
+
+    .card h3 {
+        font-size: 18px;
+        margin-bottom: 10px;
+        color: #fff;
+    }
+
+    .card p {
+        font-size: 15px;
+        margin: 4px 0;
+        color: #fff;
+    }
+
+    .card .percentual {
+        font-size: 20px;
+        font-weight: bold;
+        margin-top: 8px;
+    }
+
+    .panel {
+        background: #fff;
+        border-radius: 12px;
+        padding: 20px;
+        margin-top: 20px;
+        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.1);
+    }
+
+    .panel h2 {
+        margin-bottom: 15px;
+        color: #333;
+    }
+
+    .panel table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .panel th,
+    .panel td {
+        padding: 10px;
+        border-bottom: 1px solid #ddd;
+        text-align: left;
+    }
+
+    .panel th {
+        background: #e0e0e0;
+        color: #333;
+        font-weight: 600;
+    }
+
+    .panel td {
+        color: #222;
+    }
+
+    /* Ícone de lixeira */
+    .btn-trash {
+        background: none;
+        border: none;
+        color: #dc3545;
+        font-size: 18px;
+        cursor: pointer;
+        transition: 0.2s ease;
+    }
+
+    .btn-trash:hover {
+        color: #a71d2a;
+        transform: scale(1.1);
+    }
+</style>
+{% endblock %}

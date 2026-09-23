@@ -1,0 +1,19 @@
+[Unit]
+Description=SGC - Sistema de Gestao de Cirurgias
+After=network.target mariadb.service
+Wants=mariadb.service
+
+[Service]
+Type=simple
+User=administrador
+WorkingDirectory=/home/administrador/www/Cirurgia
+# O modo thick do Oracle exige o Instant Client no linker ANTES do Python subir.
+Environment="LD_LIBRARY_PATH=/home/administrador/www/Repasse Médico/instantclient-basic-linux.x64-23.26.1.0.0/instantclient_23_26"
+ExecStart=/home/administrador/www/Cirurgia/.venv/bin/python -m waitress --listen=0.0.0.0:5051 --threads=16 run:app
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/home/administrador/www/Cirurgia/sgc.log
+StandardError=append:/home/administrador/www/Cirurgia/sgc.log
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,420 @@
+<style>
+    /* Modal genérico */
+    .modal {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.5);
+        display: none;
+        justify-content: center;
+        align-items: center;
+        z-index: 9999;
+    }
+
+    .modal>div {
+        background: #fff;
+        padding: 20px;
+        border-radius: 12px;
+        width: 450px;
+        max-width: 90%;
+        max-height: 80%;
+        overflow-y: auto;
+        box-shadow: 0 5px 20px rgba(0, 0, 0, 0.3);
+    }
+
+    /* Botões */
+    .btn {
+        padding: 6px 14px;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 14px;
+    }
+
+    .btn-finalizar {
+        background: #27ae60;
+        color: #fff;
+    }
+
+    .btn-disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+    /* Lista de arquivos estilizada */
+    .lista-anexos-personalizada {
+        list-style: none;
+        padding: 0;
+        margin: 15px 0 0 0;
+    }
+
+    .lista-anexos-personalizada li {
+        display: flex;
+        align-items: center;
+        padding: 8px 10px;
+        margin-bottom: 8px;
+        background: #f9f9f9;
+        border-radius: 6px;
+        transition: 0.2s;
+    }
+
+    .lista-anexos-personalizada li:hover {
+        background: #e8f0ff;
+    }
+
+    .lista-anexos-personalizada li i {
+        margin-right: 10px;
+        font-size: 18px;
+        color: #3498db;
+    }
+
+    .lista-anexos-personalizada li a {
+        text-decoration: none;
+        color: #2c3e50;
+        flex: 1;
+        word-break: break-word;
+    }
+
+    .lista-anexos-personalizada li a:hover {
+        text-decoration: underline;
+    }
+
+    /* ===============================
+   MODAL REAGENDAMENTO
+=============================== */
+    #modal-reagendamento .modal-content {
+        background: #ffffff;
+        padding: 25px 30px;
+        border-radius: 14px;
+        width: 460px;
+        max-width: 95%;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+        animation: fadeIn 0.25s ease-in-out;
+    }
+
+    #modal-reagendamento h3 {
+        margin-top: 0;
+        color: #2c3e50;
+        text-align: center;
+        font-size: 20px;
+        font-weight: 600;
+        margin-bottom: 20px;
+    }
+
+    #reagendamento-container {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    #reagendamento-container label {
+        font-weight: 600;
+        color: #34495e;
+        margin-bottom: 4px;
+        font-size: 14px;
+    }
+
+    #reagendamento-container input[type="date"],
+    #reagendamento-container select {
+        padding: 8px 10px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        font-size: 14px;
+        transition: 0.2s ease;
+        outline: none;
+    }
+
+    #reagendamento-container input[type="date"]:focus,
+    #reagendamento-container select:focus {
+        border-color: #3498db;
+        box-shadow: 0 0 4px rgba(52, 152, 219, 0.4);
+    }
+
+    #modal-reagendamento .btn {
+        padding: 8px 18px;
+        font-size: 14px;
+        border-radius: 6px;
+        font-weight: 500;
+        transition: 0.2s;
+    }
+
+    #modal-reagendamento .btn:hover {
+        opacity: 0.9;
+    }
+
+    #modal-reagendamento .btn-finalizar {
+        background: #27ae60;
+        color: #fff;
+    }
+
+    #modal-reagendamento .btn-cancelar {
+        background: #7f8c8d;
+        color: #fff;
+    }
+
+    #modal-reagendamento .modal-content>div:last-child {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+    }
+
+    /* Efeito suave ao abrir */
+    @keyframes fadeIn {
+        from {
+            transform: scale(0.95);
+            opacity: 0;
+        }
+
+        to {
+            transform: scale(1);
+            opacity: 1;
+        }
+    }
+</style>
+
+<!-- Modal Observações -->
+<div id="modal-obs" class="modal">
+    <div>
+        <h3 id="modal-obs-title">Adicionar/Editar Observação</h3>
+
+        <!-- Container do editor -->
+        <div id="editor-container" style="height:200px;"></div>
+
+        <div style="text-align:right;margin-top:10px;">
+            <button type="button" class="btn btn-finalizar" onclick="salvarObservacao()">Salvar</button>
+            <button type="button" class="btn" onclick="fecharModal('modal-obs')"
+                style="background:#7f8c8d;color:#fff">Cancelar</button>
+        </div>
+    </div>
+</div>
+
+<!-- Quill.js -->
+<link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
+<script src="https://cdn.quilljs.com/1.3.6/quill.min.js"></script>
+
+
+<!-- Modal Reagendamento -->
+<div id="modal-reagendamento" class="modal">
+    <div class="modal-content">
+        <h3>Reagendar Agendamento</h3>
+
+        <div id="reagendamento-container" style="margin-top:10px;">
+            <label>Data:</label>
+            <input type="date" id="nova-data" required onchange="carregarHorarios()">
+
+            <label>Orientador:</label>
+            <select id="novo-orientador" required onchange="carregarHorarios()">
+                {% for o in orientadores %}
+                <option value="{{ o.OrientadorID }}">{{ o.OrientadorNome }}</option>
+                {% endfor %}
+            </select>
+
+            <label>Horário:</label>
+            <select id="nova-hora" required>
+                <option value="">Selecione horário</option>
+            </select>
+        </div>
+
+        <div style="text-align:right; margin-top:15px;">
+            <button type="button" class="btn btn-finalizar" onclick="salvarReagendamento()">Salvar</button>
+            <button type="button" class="btn" onclick="fecharModal('modal-reagendamento')"
+                style="background:#7f8c8d;color:#fff;">Cancelar</button>
+        </div>
+    </div>
+</div>
+
+
+
+<script>
+
+
+    // ======================
+    // Toggle do container de reagendamento
+    // ======================
+    function toggleReagendamento() {
+        const status = document.getElementById('modal-status').value;
+        const container = document.getElementById('reagendamento-container');
+
+        if (status === 'reagendar') {
+            container.style.display = 'block';
+            if (!fpReagendar) {
+                fpReagendar = flatpickr("#nova-data", { dateFormat: "Y-m-d" });
+            }
+        } else {
+            container.style.display = 'none';
+            if (fpReagendar) {
+                fpReagendar.destroy();
+                fpReagendar = null;
+            }
+        }
+    }
+
+    // ======================
+    // Carrega horários disponíveis
+    // ======================
+    function carregarHorarios() {
+        const data = document.getElementById('nova-data').value;
+        const orientador = document.getElementById('novo-orientador').value;
+        const selectHora = document.getElementById('nova-hora');
+
+        if (!data || !orientador) {
+            selectHora.innerHTML = '<option value="">Selecione horário</option>';
+            return;
+        }
+
+        fetch(`/get_horarios/${orientador}/${data}`)
+            .then(res => res.json())
+            .then(horarios => {
+                selectHora.innerHTML = '<option value="">Selecione horário</option>';
+                horarios.forEach(h => {
+                    const opt = document.createElement('option');
+                    opt.value = h;
+                    opt.textContent = h;
+                    selectHora.appendChild(opt);
+                });
+            });
+    }
+
+    // ======================
+    // Abrir modal de finalizar/reagendar
+    // ======================
+    function abrirModalFinalizar(agendamentoId, statusAtual = '') {
+        modalAgendamentoId = agendamentoId;
+        const modal = document.getElementById('modal-finalizar');
+        modal.style.display = 'flex';
+
+        // Reset campos
+        document.getElementById('modal-status').value = statusAtual.toLowerCase();
+        document.getElementById('nova-data').value = '';
+        document.getElementById('nova-hora').innerHTML = '<option value="">Selecione horário</option>';
+
+        toggleReagendamento();
+    }
+
+    // ======================
+    // Fechar modal
+    // ======================
+    function fecharModal(id) {
+        document.getElementById(id).style.display = 'none';
+        if (id === 'modal-finalizar' && fpReagendar) {
+            fpReagendar.destroy();
+            fpReagendar = null;
+        }
+    }
+
+    // ======================
+    // Salva reagendamento ou finalização
+    // ======================
+    function salvarFinalizar() {
+        const status = document.getElementById('modal-status').value;
+        if (!status) { alert("Selecione um status!"); return; }
+
+        if (status === 'reagendar') {
+            const nova_data = document.getElementById('nova-data').value;
+            const novo_orientador = document.getElementById('novo-orientador').value;
+            const nova_hora = document.getElementById('nova-hora').value;
+
+            if (!nova_data || !novo_orientador || !nova_hora) {
+                alert("Escolha a nova data, orientador e horário!");
+                return;
+            }
+
+            fetch("/reagendar", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    agendamento_id: modalAgendamentoId,
+                    nova_data: nova_data,
+                    nova_hora: nova_hora,
+                    novo_orientador: novo_orientador
+                })
+            })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === "ok") {
+                        atualizarCardsReagendamento(data, nova_data + ' ' + nova_hora);
+                        fecharModal('modal-finalizar');
+                        alert("Agendamento reagendado com sucesso!");
+                    } else {
+                        alert("Erro no reagendamento: " + (data.msg || 'Erro desconhecido'));
+                    }
+                })
+                .catch(e => alert("Erro na requisição: " + e));
+
+        } else {
+            // Finalização de outros status
+            fetch("/finalizar_agendamento", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ agendamento_id: modalAgendamentoId, status: status })
+            })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === "ok") {
+                        const card = document.querySelector(`.card[data-agendamento="${modalAgendamentoId}"]`);
+                        if (card) {
+                            card.querySelector('.status').innerText = data.novo_status;
+                            card.classList.remove(...Array.from(card.classList).filter(c => c.startsWith('status-')));
+                            card.classList.add('status-' + data.novo_status.toLowerCase().replace(' ', '-'), 'bloqueado');
+                        }
+                        fecharModal('modal-finalizar');
+                    } else {
+                        alert("Erro ao finalizar: " + (data.msg || 'Erro desconhecido'));
+                    }
+                })
+                .catch(e => alert("Erro na requisição: " + e));
+        }
+    }
+
+    // ======================
+    // Atualiza os cards após reagendamento
+    // ======================
+    function atualizarCardsReagendamento(data, nova_data_hora) {
+        const oldCard = document.querySelector(`.card[data-agendamento="${modalAgendamentoId}"]`);
+        if (oldCard) {
+            oldCard.querySelector('.status').innerText = 'Reagendado';
+            oldCard.classList.remove(...Array.from(oldCard.classList).filter(c => c.startsWith('status-')));
+            oldCard.classList.add('status-reagendado', 'bloqueado');
+        }
+
+        const novo = data.novo_agendamento || {};
+        let pacienteID = '', pacienteNome = '', medicoNome = '', telefone = '', procedimentoNome = '';
+        if (oldCard) {
+            const strong = oldCard.querySelector('strong');
+            if (strong) {
+                const txt = strong.innerText.split(' - ');
+                pacienteID = txt[0] || '';
+                pacienteNome = txt[1] || '';
+            }
+            medicoNome = oldCard.innerHTML.includes('Médico:') ? oldCard.innerHTML.split('Médico:')[1].split('<br>')[0].trim() : '';
+            telefone = oldCard.innerHTML.includes('Telefone:') ? oldCard.innerHTML.split('Telefone:')[1].split('<br>')[0].trim() : '';
+            procedimentoNome = oldCard.innerHTML.includes('Procedimento:') ? oldCard.innerHTML.split('Procedimento:')[1].split('<br>')[0].trim() : '';
+        }
+
+        const novoCard = document.createElement('div');
+        novoCard.className = "card status-agendado bloqueado";
+        novoCard.dataset.paciente = (pacienteNome || '').toLowerCase();
+        novoCard.dataset.agendamento = novo.AgendamentoID || '';
+        novoCard.innerHTML = `
+        <strong>${pacienteID} - ${pacienteNome}</strong>
+        Médico: ${medicoNome || ''}<br>
+        Telefone: ${telefone || ''}<br>
+        Procedimento: ${procedimentoNome || ''}<br>
+        Orientador: ${novo.OrientadorNome || document.getElementById('novo-orientador').selectedOptions[0].text}<br>
+        <small>${novo.DataAgendamento || nova_data_hora}</small><br>
+        Status: <span class="status">${novo.StatusAgendamento || 'Agendado'}</span>
+        <div style="margin-top:10px;">
+            <button type="button" class="btn btn-anexo" onclick="visualizarAnexos('${novo.SolicitacaoID || ''}')">Anexos (${novo.qtd_anexos || 0})</button>
+            <button type="button" class="btn btn-obs" onclick="abrirModalObs('${novo.AgendamentoID || ''}')">Observações</button>
+            <button type="button" class="btn btn-finalizar" onclick="abrirModalFinalizar('${novo.AgendamentoID || ''}')">Finalizar / Reagendar</button>
+        </div>
+        <button type="button" class="btn-toggle" onclick="toggleObservacoes('${novo.AgendamentoID || ''}')">🔽 Ver/Esconder Observações</button>
+        <div class="observacoes" id="obs-${novo.AgendamentoID || ''}"><h5 style="color:#888">📝 Sem observações.</h5></div>
+        <div class="obs-data" style="display:none;"></div>
+    `;
+        document.querySelector('.agenda-cards').prepend(novoCard);
+    }
+
+</script>

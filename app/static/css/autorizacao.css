@@ -1,0 +1,1204 @@
+/* =======================================================
+    REDUÇÃO E OTIMIZAÇÃO: Padronização e Base Global
+======================================================== */
+* {
+    /* Adiciona box-sizing globalmente para facilitar o layout */
+    box-sizing: border-box; 
+}
+
+html,
+body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: Arial, sans-serif;
+}
+
+h1 {
+    color: #2c3e50;
+    text-align: center;
+    font-size: 22px;
+    margin-bottom: 10px;
+}
+
+.content {
+    flex: 1;
+    padding: 20px 0;
+}
+
+/* ===========================
+    Layout principal
+=========================== */
+.container-principal {
+    display: flex;
+    flex-direction: column;
+    /* Ajusta altura para compensar a margem externa de 10px */
+    height: calc(100vh - 20px); 
+    margin: 10px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+    overflow: hidden;
+}
+
+/* ===========================
+    Cabeçalho fixo (filtros + abas)
+=========================== */
+.container-header {
+    flex: 0 0 auto;
+    background: #fff;
+    padding: 10px 20px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid #ddd;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+.header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.header-row h1 {
+    margin: 0;
+    flex-shrink: 0;
+}
+
+/* ===========================
+    Filtros
+=========================== */
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+    justify-content: center;
+}
+
+.filters select,
+.filters input {
+    padding: 6px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 13px;
+}
+
+/* ===========================
+    Abas de status
+=========================== */
+.tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+    justify-content: center;
+    padding: 6px;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+}
+
+.tabs.tabs-loading {
+    pointer-events: none;
+    opacity: 0.85;
+}
+
+.tabs.tabs-loading .tab:not(.active) {
+    opacity: 0.7;
+}
+
+/* ===========================
+   Loading etapa
+=========================== */
+#loadingEtapa {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    color: #1f2937;
+    font-size: 13px;
+    padding: 10px 14px;
+    min-height: 24px;
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    box-shadow: 0 10px 20px rgba(15, 23, 42, 0.12);
+    z-index: 9999;
+}
+
+#loadingEtapa::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border: 2px solid #cbd5f5;
+    border-top-color: #64748b;
+    border-radius: 50%;
+    animation: loadingSpin 0.8s linear infinite;
+}
+
+#loadingEtapa.is-visible {
+    display: flex !important;
+}
+
+@keyframes loadingSpin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.tab {
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: transparent;
+    cursor: pointer;
+    transition: color 0.2s, background-color 0.2s, box-shadow 0.2s;
+    font-size: 13px;
+    color: #6b7280;
+    border: none;
+}
+
+.tab.active {
+    background: #2563eb;
+    color: #fff;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+}
+
+/* ===========================
+    Container de cards (rolagem interna)
+=========================== */
+.container-cards {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 10px 15px;
+    background: #fff;
+    margin-bottom: 10px;
+}
+
+/* Scrollbar discreta */
+.container-cards::-webkit-scrollbar {
+    width: 8px;
+}
+
+.container-cards::-webkit-scrollbar-thumb {
+    background-color: rgba(0, 0, 0, 0.25);
+    border-radius: 4px;
+}
+
+.container-cards::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(0, 0, 0, 0.4);
+}
+
+/* ===========================
+    Cards ajustados
+=========================== */
+.cards-container {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 10px;
+}
+
+.card {
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+    padding: 10px 12px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border: 1px solid #e0e0e0;
+    font-size: 13px;
+}
+
+.card h2 {
+    font-size: 16px;
+    margin: 0 0 5px 0;
+    color: #34495e;
+}
+
+.card p {
+    margin: 0;
+    color: #555;
+    line-height: 1.3;
+}
+
+.card ul {
+    padding-left: 18px;
+    margin: 2px 0;
+}
+
+.badge-proc {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    background: #2c3e50;
+    color: #fff;
+    font-weight: bold;
+    font-size: 11px;
+    padding: 3px 6px;
+    border-radius: 50%;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+}
+
+/* ======================================================
+    Botões — Estilos Base, Gerais e de Card (UNIFICADOS)
+======================================================== */
+.btn {
+    margin: 4px 0 0 0;
+    display: block;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    background: #3498db; /* Cor base padrão para .btn genérico */
+    color: #fff;
+    text-align: center;
+    width: 100%;
+    font-size: 13px;
+    padding: 6px 10px;
+    text-decoration: none;
+    transition: opacity 0.2s, transform 0.2s;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15); /* Adicionado o box-shadow base aqui */
+    font-weight: 600; /* Unificado de L664 */
+}
+
+.btn:hover {
+    opacity: 0.9;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25); /* Unificado de L794 */
+}
+
+/* Estado desabilitado (base) */
+a.btn.disabled,
+button.btn:disabled,
+.btn.disabled,
+.card-buttons .disabled {
+    pointer-events: none;
+    opacity: .7;
+    cursor: not-allowed;
+    background: #d5d8dc !important; /* Cor cinza unificada */
+    color: #7f8c8d !important;
+    transform: none !important;
+    box-shadow: none !important;
+    border-color: #aaa !important; /* Adicionado border-color para consistência */
+}
+
+/* Container de botões dentro do card (Base de Layout) */
+.card-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px; /* Unificado de L255 e L654 */
+    justify-content: flex-start; /* Unificado de L655 */
+}
+
+/* Estilo de item dentro do card-buttons (sobrescreve o .btn base para flex) */
+.card-buttons .btn,
+.card-buttons button,
+.card-buttons a {
+    /* Flexbox unificado para 2 colunas */
+    flex: 1 1 calc(50% - 6px); /* Ajustado de L661 */
+    min-width: 90px; /* Mantido o min-width para evitar botões minúsculos */
+    
+    padding: 8px 10px; /* Unificado de L662 */
+    border-radius: 8px; /* Unificado de L663 */
+    font-size: 13px;
+    
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    text-decoration: none; /* Garante que <a> pareça botão */
+}
+
+/* -------------------------------------------
+    Cores e Gradientes (UNIFICADOS)
+    * AS CORES ESPECÍFICAS AGORA USAM GRADIENTES
+------------------------------------------- */
+
+/* Azul (Ação primária, ex: Status) */
+.btn-status {
+    background: linear-gradient(180deg, #3498db, #2980b9);
+    color: #fff;
+}
+.btn-status:hover {
+    background: linear-gradient(180deg, #5dade2, #2e86c1);
+}
+
+/* Verde (Anexos, Confirmação) */
+.btn-anexar, /* Alterado de .btn-anexos para .btn-anexar */
+.btn.confirmar {
+    background: linear-gradient(180deg, #2ecc71, #27ae60);
+    color: #fff;
+}
+.btn-anexar:hover,
+.btn.confirmar:hover {
+    background: linear-gradient(180deg, #58d68d, #229954);
+}
+
+/* Laranja (Comentários, Lembretes) */
+.btn-comentar,
+.btn-lembrete:not(.ativo) {
+    background: linear-gradient(180deg, #f39c12, #e67e22);
+    color: #fff;
+}
+.btn-comentar:hover,
+.btn-lembrete:not(.ativo):hover {
+    background: linear-gradient(180deg, #f1c40f, #e67e22);
+    transform: scale(1.03);
+}
+
+/* Cinza (Pendência, Cancelar) */
+.btn-pendencia,
+.btn.cancelar {
+    background: linear-gradient(180deg, #bdc3c7, #95a5a6);
+    color: #2c3e50;
+}
+.btn-pendencia:hover,
+.btn.cancelar:hover {
+    background: linear-gradient(180deg, #d5dbdb, #7f8c8d);
+}
+
+/* Vermelho (Desfazer, Alerta) */
+.btn-desfazer {
+    background: linear-gradient(180deg, #e74c3c, #c0392b);
+    color: #fff;
+}
+.btn-desfazer:hover {
+    background: linear-gradient(180deg, #ec7063, #922b21);
+}
+
+/* -------------------------------------------
+    Ícones nos Botões (UNIFICADOS)
+------------------------------------------- */
+.btn-status::before { content: "📤 "; }
+.btn-anexar::before { content: "📎 "; }
+.btn-comentar::before { content: "💬 "; }
+.btn-pendencia::before { content: "⚠️ "; }
+.btn-desfazer::before { content: ""; }
+.btn-lembrete::before { content: "⏰ "; }
+
+.btn-lembrete.ativo::before { content: "🔔 "; }
+
+/* -------------------------------------------
+    Lembrete Ativo (Ícone e Animação)
+------------------------------------------- */
+.btn-lembrete.ativo {
+    background: linear-gradient(180deg, #f1c40f, #f39c12);
+    color: #2c3e50;
+    border: 1px solid #e67e22;
+    box-shadow: 0 0 12px 3px rgba(243, 156, 18, 0.6);
+    animation: brilhoSuave 2s infinite alternate;
+}
+
+.btn-lembrete.ativo:hover {
+    background: linear-gradient(180deg, #f39c12, #e67e22);
+    color: #fff;
+    transform: scale(1.05);
+}
+
+/* Animações */
+@keyframes brilhoSuave {
+    from { box-shadow: 0 0 10px 2px rgba(243, 156, 18, 0.5); }
+    to { box-shadow: 0 0 20px 6px rgba(243, 156, 18, 0.9); }
+}
+@keyframes girar {
+    0% { transform: rotate(0deg); }
+    25% { transform: rotate(-15deg); }
+    75% { transform: rotate(15deg); }
+    100% { transform: rotate(0deg); }
+}
+
+/* ===========================
+    Rodapé fixo visível
+=========================== */
+footer {
+    flex-shrink: 0;
+    background: #2c3e50;
+    color: #fff;
+    text-align: center;
+    padding: 10px;
+    font-size: 13px;
+    border-top: 2px solid #34495e;
+}
+
+/* ======================================================
+    Modais (UNIFICADOS - removemos duplicatas de fundo)
+======================================================== */
+.modal,
+.modal-anexos {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.5);
+    justify-content: center;
+    align-items: center;
+    z-index: 9999;
+    padding: 10px;
+}
+
+.modal .modal-content {
+    background: #fff;
+    padding: 20px;
+    border-radius: 8px;
+    width: 500px;
+    max-width: 90%;
+}
+
+/* Modal Status */
+#modalStatus .modal-content {
+    width: 300px;
+    text-align: center;
+    padding: 20px; /* Mantém a consistência */
+}
+
+#modalStatus select {
+    width: 100%;
+    padding: 5px;
+    margin: 10px 0;
+}
+
+#modalStatus .btn {
+    flex: 1;
+    margin: 5px 5px 0 0;
+    display: inline-block;
+}
+
+/* Modal Anexos (apenas o conteúdo, já que o overlay foi unificado) */
+.modal-anexos.active {
+    display: flex;
+}
+
+.modal-anexos .modal-content {
+    padding: 15px;
+    border-radius: 10px;
+    width: 420px;
+    max-height: 80%;
+    overflow-y: auto;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* Cabeçalho do modal */
+.modal-anexos .modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.modal-anexos .modal-header h3 {
+    margin: 0;
+    font-size: 1.1rem;
+    color: #2c3e50;
+}
+
+.modal-anexos .modal-header .close-btn {
+    cursor: pointer;
+    font-size: 1.3rem;
+    font-weight: bold;
+    color: #333;
+    transition: color 0.2s;
+}
+
+.modal-anexos .modal-header .close-btn:hover {
+    color: #e74c3c;
+}
+
+/* Corpo do modal */
+.modal-anexos .modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* Container de anexos */
+#anexosContainer {
+    max-height: 200px;
+    overflow-y: auto;
+    border: 1px solid #ccc;
+    padding: 8px;
+    border-radius: 5px;
+    background: #f9f9f9;
+}
+
+/* Links dentro do container como botões */
+/* Unificado com .card-buttons .btn */
+#anexosContainer a {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    padding: 8px;
+    border-radius: 5px;
+    margin-bottom: 5px;
+    width: 100%;
+    font-size: 13px;
+    text-decoration: none;
+    color: #fff; /* Precisa de cor aqui para funcionar com o gradiente */
+    
+    /* Cores (usando uma cor neutra base para links de anexo) */
+    background: linear-gradient(180deg, #3498db, #2980b9); 
+}
+
+#anexosContainer a:hover {
+    background: linear-gradient(180deg, #5dade2, #2e86c1);
+    color: #fff; /* Mantenha branco, o vermelho de antes estava estranho */
+}
+
+/* ===========================
+    Responsividade mínima
+=========================== */
+@media (max-width: 768px) {
+
+    .filters input,
+    .filters select {
+        width: 80%;
+    }
+
+    .cards-container {
+        grid-template-columns: 1fr;
+    }
+
+    /* Redefine flex do botão para mobile */
+    .card-buttons .btn,
+    .card-buttons button,
+    .card-buttons a {
+        flex: 1 1 48%;
+    }
+
+    h1 {
+        font-size: 18px;
+    }
+}
+
+/* ===========================
+    Ícone de Edição
+=========================== */
+.btn-editar-icon {
+    position: absolute;
+    top: 32px;
+    right: 10px;
+    background: transparent;
+    border: none;
+    font-size: 16px;
+    cursor: pointer;
+    color: #2c3e50;
+    opacity: 0.7;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.btn-editar-icon:hover {
+    opacity: 1;
+    transform: scale(1.1);
+}
+
+.btn-editar-icon:active {
+    transform: scale(0.95);
+}
+
+/* ===========================
+    Multiselect (Filtro)
+=========================== */
+.multiselect {
+    position: relative;
+    display: inline-block;
+    margin-right: 10px;
+    vertical-align: middle;
+}
+
+.selectBox {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    padding: 6px 10px;
+    min-width: 200px;
+    cursor: pointer;
+    background-color: #fff;
+}
+
+.selectBox:hover {
+    background-color: #f2f2f2;
+}
+
+.arrow {
+    font-size: 12px;
+}
+
+/* ===== Dropdown de opções ===== */
+.checkboxes {
+    display: none;
+    border: 1px solid #ccc;
+    border-top: none;
+    position: absolute;
+    background: #fff;
+    z-index: 100;
+    max-height: 200px;
+    overflow-y: auto;
+    width: 100%;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+    padding: 4px 0;
+}
+
+/* ===== Itens internos (alinhados à esquerda) ===== */
+.checkboxes label {
+    display: flex;
+    align-items: center;
+    gap: 6px;              /* pequeno espaço entre checkbox e texto */
+    padding: 4px 10px;
+    margin: 0;
+    cursor: pointer;
+    font-size: 13px;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.checkboxes label:hover {
+    background-color: #f0f0f0;
+}
+
+/* Remove margens e ajusta posição dos checkboxes */
+.checkboxes input[type="checkbox"] {
+    margin: 0;
+    transform: scale(1.1);
+}
+
+.multiselect.active .checkboxes {
+    display: block;
+}
+
+
+/* ===========================
+    Cards Finalizados (Bloqueados)
+=========================== */
+/* Bloco de destaque: convênio não informado */
+.bloco-alerta-convenio {
+    background: linear-gradient(135deg, #fff8e6 0%, #ffecd2 100%);
+    border: 2px solid #e67e22;
+    border-left: 5px solid #e67e22;
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin: 10px 0;
+    box-shadow: 0 2px 8px rgba(230, 126, 34, 0.2);
+}
+
+.bloco-alerta-convenio .convenio-nao-informado {
+    color: #c0392b;
+    font-weight: 700;
+    font-size: 1.05em;
+}
+
+/* Alerta: convênio obrigatório */
+.alerta-convenio {
+    background: #fff3cd;
+    color: #856404;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid #ffc107;
+    margin: 8px 0;
+    font-size: 12px;
+}
+
+.bloco-alerta-convenio .alerta-convenio {
+    background: rgba(230, 126, 34, 0.15);
+    color: #a04000;
+    border-color: #e67e22;
+    margin: 8px 0 0 0;
+    font-size: 13px;
+}
+.card.sem-convenio .card-buttons button[disabled],
+.card.sem-convenio .card-buttons a.disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.card.bloqueado {
+    opacity: 0.7;
+    pointer-events: none;
+    position: relative;
+    filter: grayscale(60%);
+    background: #f5f5f5;
+    border: 2px solid #27ae60;
+    transition: all 0.3s ease-in-out;
+}
+
+.card.bloqueado::after {
+    content: "✔️ Finalizado";
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: #2ecc71;
+    color: white;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+    letter-spacing: 0.3px;
+}
+
+.card.bloqueado button,
+.card.bloqueado a {
+    cursor: not-allowed !important;
+}
+
+.card.bloqueado:hover {
+    transform: none !important;
+    box-shadow: none !important;
+}
+/* ======================================================
+   🔹 TOOLTIP DE VÍNCULOS (fora do card)
+   ====================================================== */
+.tooltip-vinculo {
+  position: absolute;
+  background: rgba(44, 62, 80, 0.96);
+  color: #ecf0f1;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.3em;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+  transition: all 0.25s ease;
+  z-index: 9999;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.tooltip-vinculo::after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-width: 6px;
+  border-style: solid;
+  border-color: rgba(44, 62, 80, 0.96) transparent transparent transparent;
+}
+
+.tooltip-vinculo b {
+  color: #fff;
+  font-weight: 600;
+}
+
+.tooltip-vinculo.visivel {
+  opacity: 1;
+  transform: translateY(-14px);
+}
+#loadingOverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.96);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  z-index: 99999;
+  transition: opacity 0.6s ease, visibility 0.6s ease;
+}
+#loadingOverlay.hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+.spinner {
+  border: 6px solid #dfe6e9;
+  border-top-color: #3498db;
+  border-radius: 50%;
+  width: 70px;
+  height: 70px;
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.loading-text {
+  margin-top: 15px;
+  font-size: 15px;
+  color: #2c3e50;
+  font-weight: 500;
+}
+body.loading {
+  overflow: hidden; /* evita rolagem durante o load */
+}
+/* 🔹 Corrige dropdown sobreposto e clicável */
+.multiselect {
+  position: relative;
+  z-index: 10;
+}
+
+.multiselect .checkboxes {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: max-content;
+  background: #fff;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  box-shadow: 0 3px 10px rgba(0,0,0,0.15);
+  max-height: 250px;
+  overflow-y: auto;
+  padding: 8px;
+  z-index: 9999; /* 🔹 Garante que fica acima do overlay ou header */
+}
+
+.multiselect.active .checkboxes {
+  display: block;
+}
+
+/* 🔹 Garante que o container volte a aceitar cliques */
+.container-principal {
+  pointer-events: auto !important;
+  opacity: 1;
+}
+
+/* Estilos para o Botão de Limpar Filtros */
+
+.btn-limpar-filtros {
+    /* Layout */
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 15px; /* Tamanho interno do botão */
+    margin-left: 15px; /* Espaçamento do filtro à esquerda */
+    height: 40px; /* Alinha com a altura dos outros filtros */
+
+    /* Aparência */
+    background-color: #f7f7f7; /* Fundo claro ou cinza suave */
+    color: #6a6a6a; /* Texto em cinza escuro */
+    border: 1px solid #ccc; /* Borda sutil */
+    border-radius: 6px; /* Cantos arredondados */
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+    white-space: nowrap; /* Evita quebra de linha */
+}
+
+/* Efeito de Hover: Destaca ao passar o mouse */
+.btn-limpar-filtros:hover {
+    background-color: #e9e9e9; /* Fundo levemente mais escuro */
+    color: #333; /* Texto mais escuro */
+    border-color: #aaa; /* Borda mais escura */
+}
+
+/* Efeito de Ativo/Clique */
+.btn-limpar-filtros:active {
+    background-color: #dfdfdf;
+    transform: translateY(1px);
+}
+
+/* Garante que o ícone 🧹 e o texto estejam bem alinhados e espaçados */
+.btn-limpar-filtros::before {
+    content: " "; /* Ícone 🧹 já está no HTML, mas você pode usar o ::before se preferir um ícone CSS */
+    margin-right: 5px; /* Espaço entre o ícone e o texto */
+}
+
+/* Se precisar de alinhamento fino com os dropdowns */
+.filters {
+    display: flex;
+    align-items: center; /* Garante que todos os elementos (inputs, dropdowns e botão) estejam na mesma linha vertical */
+    gap: 10px; /* Adiciona um pequeno espaço padrão entre os elementos */
+    flex-wrap: wrap; /* Permite que os filtros quebrem linha em telas pequenas */
+}
+
+.btn-modo-tratamento, .btn-config-tratamento {
+  background: #007bff;
+  color: #fff;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-left: 10px;
+  transition: 0.3s;
+}
+
+.btn-modo-tratamento.ativo {
+  background: #28a745;
+}
+
+.modo-tratamento-ativo .card.tratado {
+  display: none !important;
+}
+.btn-tratar {
+  background: #0d6efd;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+.btn-tratar:hover {
+  background: #084298;
+}
+
+.modal-tratamento {
+  display: none;
+  position: fixed;
+  z-index: 3000;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: rgba(0,0,0,0.6);
+  justify-content: center;
+  align-items: center;
+}
+
+.modal-tratamento .modal-content {
+  background: #fff;
+  border-radius: 10px;
+  width: 420px;
+  padding: 20px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+}
+
+.modal-tratamento textarea {
+  width: 100%;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  padding: 10px;
+  resize: vertical;
+}
+
+.btn-salvar {
+  background: #28a745;
+  color: #fff;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-cancelar {
+  background: #aaa;
+  color: #fff;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 6px;
+  margin-left: 5px;
+  cursor: pointer;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.modal-header h2 {
+  margin: 0;
+}
+
+.close-modal {
+  background: none;
+  border: none;
+  font-size: 20px;
+  cursor: pointer;
+}
+/* ====================================================== */
+/* 🔹 Modo Tratamento - Estilos Gerais */
+/* ====================================================== */
+.modo-tratamento-bar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.btn-modo,
+.btn-config {
+  background: #005bbb;
+  color: #fff;
+  border: none;
+  padding: 8px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: bold;
+}
+.btn-modo.ativo { background: #b32d00; }
+.btn-config { background: #007b55; }
+
+/* ====================================================== */
+/* 🔹 Modais Tratamento e Configuração */
+/* ====================================================== */
+.modal-tratamento,
+.modal-config-tratamento {
+  display: none;
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: rgba(0,0,0,0.55);
+  justify-content: center;
+  align-items: center;
+  z-index: 2000;
+}
+
+.modal-content {
+  background: #fff;
+  border-radius: 12px;
+  padding: 20px;
+  width: 400px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.25);
+  animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.modal-content h3 { margin-bottom: 10px; }
+.modal-content textarea { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #ccc; }
+.feedback { font-size: 0.9em; margin-top: 5px; }
+.actions { display: flex; justify-content: end; gap: 8px; margin-top: 10px; }
+.btn-secundario { background: #999; color: #fff; }
+
+/* Ocultar cards tratados */
+.card.tratado {
+  opacity: 0.4;
+  pointer-events: none;
+  filter: grayscale(0.8);
+}
+.historico-tratamento {
+  max-height: 200px;
+  overflow-y: auto;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  padding: 8px;
+  background: #f9f9f9;
+  margin-bottom: 10px;
+}
+
+.mensagem-item {
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #e6f0ff;
+}
+
+.mensagem-item.own {
+  background: #d0ffd8;
+  text-align: right;
+}
+
+.mensagem-item .data {
+  font-size: 0.8em;
+  color: #666;
+  display: block;
+}
+.card.tratado {
+  position: relative;
+  opacity: 0.75;
+  filter: grayscale(0.5);
+}
+
+.card .check-tratado {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  background: #28a745;
+  color: white;
+  font-weight: bold;
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0 0 4px rgba(0,0,0,0.3);
+}
+.btn-buscar-container {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    align-items: stretch;
+}
+
+.btn-buscar-container .btn,
+.btn-buscar-container a.btn {
+    flex: 1 1 0;
+    min-width: 160px;
+    white-space: nowrap;
+    max-width: none;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    padding: 9px 16px;
+    font-size: 13px !important;
+    border-radius: 8px;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.btn-visualizar-requisicoes {
+    padding: 9px 16px !important;
+    font-size: 13px !important;
+    background: #2563eb !important;
+    color: #fff !important;
+    border: 1px solid #1d4ed8 !important;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25);
+}
+
+.btn-visualizar-requisicoes:hover {
+    background: #1d4ed8 !important;
+    box-shadow: 0 8px 18px rgba(37, 99, 235, 0.3);
+    transform: translateY(-1px);
+}
+
+.btn-buscar-solicitacao {
+    background: #2563eb;
+    color: #fff !important;
+    border: 1px solid #1d4ed8;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25);
+}
+
+.btn-buscar-solicitacao:hover {
+    background: #1d4ed8;
+    box-shadow: 0 8px 18px rgba(37, 99, 235, 0.3);
+    transform: translateY(-1px);
+}
+
+.btn-buscar-solicitacao:active {
+    transform: translateY(0);
+    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.2);
+}
+
+.btn-buscar-modal {
+    border-radius: 8px;
+    padding: 8px 14px;
+    background: #2563eb;
+    border: 1px solid #1d4ed8;
+    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.2);
+}
+
+.btn-buscar-modal:hover {
+    background: #1d4ed8;
+}
+
+.btn-req-vincular {
+    padding: 6px 12px !important;
+    font-size: 13px !important;
+    border-radius: 6px !important;
+    background: #f8f9fa !important;
+    color: #495057 !important;
+    border: 1px solid #dee2e6 !important;
+    white-space: nowrap;
+}
+.btn-req-vincular:hover {
+    background: #e9ecef !important;
+    border-color: #adb5bd !important;
+    color: #212529 !important;
+}

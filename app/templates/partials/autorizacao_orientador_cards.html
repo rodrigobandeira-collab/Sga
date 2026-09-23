@@ -1,0 +1,117 @@
+{% for a in autorizacoes %}
+{% set bloqueado = a.StatusID in [14, 15, 20] %}
+{% set sem_convenio = not (a.ConvenioCod and a.ConvenioCod != 0) %}
+<div class="card {% if bloqueado %}bloqueado{% endif %} {% if sem_convenio %}sem-convenio{% endif %}" data-status="{{ a.StatusID }}"
+    data-duracao="{{ a.DuracaoAtualSegundos or 0 }}"
+    data-empresa="{{ a.EmpresaNome }}" data-medico="{{ a.MedicoNome }}" data-convenio="{{ a.ConvenioNome }}"
+    data-marca="{{ a.Marca }}" data-prontuario="{{ a.PacienteID }}"
+    data-paciente="{{ a.PacienteNome|lower }}" data-solicitacao="{{ a.SolicitacaoID }}">
+
+    <span class="badge-proc">{{ a.Procedimentos|length }}</span>
+
+    <button class="btn-auditoria" title="Ver histórico de auditoria"
+        onclick="abrirModalAuditoria('{{ a.SolicitacaoID }}')">🧾</button>
+
+    <button class="btn-editar-icon" title="Editar dados do paciente"
+        onclick="abrirModalEdicao('{{ a.SolicitacaoID }}')">✏️</button>
+
+    <h2>{{ a.PacienteNome }}</h2>
+    <p><strong>Solicitação:</strong> {{ a.SolicitacaoID }}</p>
+    <p><strong>Prontuário:</strong> {{ a.PacienteID }}</p>
+    <p><strong>Procedimentos:</strong></p>
+    <ul>{% for p in a.Procedimentos %}<li>{{ p }}</li>{% endfor %}</ul>
+    <p><strong>Lateralidade:</strong> {{ a.Lateralidade }}</p>
+    <p><strong>Data:</strong> {{ a.DataRegistro }}</p>
+    <p><strong>Médico:</strong> {{ a.MedicoNome }}</p>
+    {% if sem_convenio %}
+    <div class="bloco-alerta-convenio">
+        <p><strong>Convênio:</strong> <span class="convenio-nao-informado">— Não informado —</span></p>
+        <p class="alerta-convenio"><strong>⚠️ Obrigatório informar o convênio para enviar o paciente para qualquer etapa. Use Editar para incluir.</strong></p>
+    </div>
+    {% else %}
+    <p><strong>Convênio:</strong> {{ a.ConvenioNome }}</p>
+    {% endif %}
+    <p><strong>Empresa:</strong> {{ a.EmpresaNome }}</p>
+    <p><strong>Marca:</strong> {{ a.Marca }}</p>
+    <p><strong>Status:</strong> {{ a.StatusNome }}</p>
+    {% if a.DataCirurgia != "-" %}
+    <p><strong>Data:</strong> {{ a.DataCirurgia }}</p>
+    <p><strong>Início:</strong> {{ a.HoraInicio }}</p>
+    <p><strong>Fim:</strong> {{ a.HoraFim }}</p>
+    {% endif %}
+
+    <p>⏱️ <b>Duração:</b> {{ a.DuracaoAtual or '-' }}</p>
+
+    <div class="card-buttons">
+        <button class="btn-status {% if a.StatusID in [7, 8, 21] or sem_convenio %}disabled{% endif %}"
+            data-autorizacao="{{ a.AutorizacaoID }}" data-solicitacao="{{ a.SolicitacaoID or '' }}"
+            data-status="{{ a.StatusID }}" {% if a.StatusID in [7,8,21] %}disabled
+            title="Ação indisponível neste status" {% elif sem_convenio %}disabled
+            title="Informe o convênio na solicitação para habilitar" {% endif %}>
+            Enviar para
+        </button>
+
+        <button class="btn-anexos" {% if sem_convenio %}disabled title="Informe o convênio na solicitação"{% endif %}
+            onclick="{% if not sem_convenio %}abrirModalAnexos('{{ a.SolicitacaoID or '' }}', '{{ a.PacienteID or '' }}'){% endif %}">
+            Anexos
+        </button>
+
+        <a href="javascript:void(0)" class="btn-comentar {% if sem_convenio %}disabled{% endif %}" data-status="{{ a.StatusHistoricoID }}"
+            data-solicitacao="{{ a.SolicitacaoID }}"
+            onclick="{% if sem_convenio %}return false;{% else %}openComentarioModal('{{ a.StatusHistoricoID }}'){% endif %}">
+            Comentar (<span class="qtd-comentarios">{{ a.ComentariosCount or 0 }}</span>)
+        </a>
+
+        {% set pode_desfazer = a.StatusID not in [7, 21] and not sem_convenio %}
+        {% set perfil_permite = session.get('perfil_id') in [1, 2] %}
+        <button class="btn-desfazer {% if perfil_permite and not sem_convenio %}ativo{% else %}desativado{% endif %}"
+            data-solicitacao="{{ a.SolicitacaoID }}" data-duracao="{{ a.DuracaoAtualSegundos or 0 }}" {% if
+            not pode_desfazer or not perfil_permite or sem_convenio %} disabled title="{% if sem_convenio %}Informe o convênio na solicitação{% else %}Desfazer indisponível em Pendência{% endif %}"
+            {% endif %}>
+            ↩️ Desfazer
+        </button>
+
+        <a href="#" class="btn btn-pendencia
+                    {% if a.StatusID not in [7, 8, 21] or sem_convenio %}disabled{% endif %}
+                    {% if a.StatusID == 7 and not sem_convenio %}ativa{% endif %}" data-solicitacao="{{ a.SolicitacaoID }}"
+            data-status="{{ a.StatusID }}"
+            onclick="if(this.classList.contains('disabled')) return false; abrirModalPendencia('{{ a.SolicitacaoID }}', '{{ a.StatusID }}'); return false;">
+            {% if a.StatusID == 8 %}
+            Registrar Pendência
+            {% elif a.StatusID == 7 %}
+            Resolver Pendência
+            {% elif a.StatusID == 21 %}
+            Pendência Resolvida
+            {% else %}
+            Pendência
+            {% endif %}
+        </a>
+
+        <button class="btn-lembrete 
+        {% if a.LembreteID %}definido{% endif %}" data-solicitacao="{{ a.SolicitacaoID }}"
+            data-lembreteid="{{ a.LembreteID or '' }}" data-lembrete="{{ a.LembreteDataHora or '' }}"
+            data-mensagem="{{ a.LembreteMensagem or '' }}" {% if sem_convenio %}disabled title="Informe o convênio na solicitação"{% endif %}>
+            {% if a.LembreteID %}
+            Lembrete agendado
+            {% else %}
+            Lembrar-me
+            {% endif %}
+        </button>
+        {% if a.StatusID == 12 and not sem_convenio %}
+        <a href="{{ url_for('cirurgia.agendar_cirurgia', solicitacao_id=a.SolicitacaoID, autorizacao=a.AutorizacaoID, origem='autorizacao_orientador') }}"
+           class="btn btn-sm btn-primary">🗓️ Agendar Cirurgia</a>
+        <button class="btn btn-sm btn-secundario" onclick="abrirModalVincular('{{ a.SolicitacaoID }}')">
+            Vincular Cirurgia
+        </button>
+        {% elif a.StatusID == 12 and sem_convenio %}
+        <button class="btn btn-sm btn-primary" disabled title="Informe o convênio na solicitação">🗓️ Agendar Cirurgia</button>
+        {% endif %}
+        {% if mostrar_requisicao|default(false) %}
+        <button class="btn btn-sm btn-req-vincular" {% if sem_convenio %}disabled title="Informe o convênio na solicitação"{% endif %}
+            onclick="{% if not sem_convenio %}abrirModalVincularRequisicao('{{ a.SolicitacaoID }}'){% endif %}" title="Vincular requisição">
+            📋 Vincular Requisição
+        </button>
+        {% endif %}
+    </div>
+</div>
+{% endfor %}

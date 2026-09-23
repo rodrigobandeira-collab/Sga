@@ -1,0 +1,159 @@
+{% extends "base_sga.html" %}
+{% set active = 'painel' %}
+{% block title %}Painel · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row">
+        <h1 class="page-title">Painel</h1>
+      </div>
+      <div class="page-counters"><span>{{ hoje_extenso }} · atualizado às {{ atualizado_em }}</span></div>
+    </div>
+    <div class="page-actions">
+      <div class="viewtoggle" role="group" aria-label="Período">
+        {% for slug, label in periodos %}
+          <a class="viewtoggle__btn {% if periodo == slug %}is-active{% endif %}"
+             href="{{ url_for('painel.index', periodo=slug) }}">{{ label }}</a>
+        {% endfor %}
+      </div>
+      <a class="btn" href="{{ url_for('painel.exportar', periodo=periodo) }}">Exportar</a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="dash">
+
+  <section class="kpis">
+    {% for k in kpis %}
+    <div class="kpi">
+      <div class="kpi__label">{{ k.label }}</div>
+      <div class="kpi__value-row">
+        <span class="kpi__value">{{ k.valor }}</span>
+        {% if k.delta %}<span class="kpi__delta {% if k.melhor %}is-up{% else %}is-down{% endif %}">{{ k.delta }}</span>{% endif %}
+      </div>
+      <div class="kpi__hint">{{ k.hint }}</div>
+    </div>
+    {% endfor %}
+  </section>
+
+  <section class="dash__row">
+    <div class="panel">
+      <div class="panel__head">
+        <h2 class="panel__title">Precisa de você</h2>
+        <span class="panel__note">ordenado por urgência</span>
+      </div>
+      <div class="panel__rows">
+        {% if not alertas %}
+        <div class="painel__vazio">Nada exigindo atenção agora.</div>
+        {% endif %}
+        {% for a in alertas %}
+        <a class="alert-row" href="{{ a.url }}">
+          <span class="dot dot--{{ a.tom }}"></span>
+          <span class="alert-row__body">
+            <span class="alert-row__title">{{ a.titulo }}</span>
+            <span class="alert-row__hint">{{ a.hint }}</span>
+          </span>
+          <span class="chip chip--{{ a.tom }}">{{ a.total }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel__head">
+        <h2 class="panel__title">Funil do mês</h2>
+        <span class="panel__note">da solicitação à cirurgia</span>
+      </div>
+      <div class="panel__pad bars">
+        {% if not funil %}<div class="painel__vazio">Sem solicitações nas etapas.</div>{% endif %}
+        {% for f in funil %}
+        <div class="bar">
+          <div class="bar__head">
+            <span class="bar__label">{{ f.label }}</span>
+            <span class="bar__value">{{ f.total }}</span>
+            <span class="bar__pct">{{ f.pct }}%</span>
+          </div>
+          {# a largura é dado, não estilo: por isso vai inline #}
+          <div class="bar__track"><div class="bar__fill" style="width: {{ f.pct }}%"></div></div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="dash__row">
+    <div class="panel">
+      <div class="panel__head">
+        <h2 class="panel__title">{{ titulo_hoje }}</h2>
+        <span class="panel__note">{{ agenda_hoje|length }} {{ agendadas_label }}</span>
+      </div>
+      <div class="panel__rows panel__rows--scroll">
+        {% if not agenda_hoje %}<div class="painel__vazio">Nada marcado para hoje.</div>{% endif %}
+        {% for c in agenda_hoje %}
+        <div class="today-row">
+          <span class="today-row__time mono">{{ c.hora }}</span>
+          <span class="today-row__body">
+            <span class="today-row__name">{{ c.paciente }}</span>
+            <span class="today-row__sub">{{ c.procedimento }} · {{ c.medico }}</span>
+          </span>
+          <span class="chip chip--{{ c.tom }}">{{ c.status }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel__head">
+        <h2 class="panel__title">Autorizações por convênio</h2>
+        <span class="panel__note">tempo médio de resposta</span>
+      </div>
+      <div class="panel__pad conv-bars">
+        {% if not convenios %}
+        <div class="painel__vazio">Ainda não há autorizações concluídas para medir o tempo de resposta.</div>
+        {% endif %}
+        {% for c in convenios %}
+        <div class="conv-bar">
+          <span class="conv-bar__name">{{ c.nome }}</span>
+          <span class="bar__track"><span class="bar__fill {% if c.lento %}is-slow{% endif %}" style="width: {{ c.pct }}%"></span></span>
+          <span class="conv-bar__time {% if c.lento %}is-slow{% endif %}">{{ c.tempo }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="dash__row">
+    <div class="panel">
+      <div class="panel__head">
+        <h2 class="panel__title">{{ titulo_serie }}</h2>
+        <span class="panel__note">últimos 14 dias</span>
+      </div>
+      <div class="panel__pad">
+        <div class="spark">
+          {% for d in serie %}
+          <span class="spark__bar {% if loop.last %}is-last{% endif %}"
+                style="height: {{ d.pct }}%" title="{{ d.data }} · {{ d.total }}"></span>
+          {% endfor %}
+        </div>
+        {% if serie %}
+        <div class="spark__axis"><span>{{ serie[0].data }}</span><span>{{ serie[-1].data }}</span></div>
+        {% endif %}
+        <div class="spark__foot">
+          <span class="spark__total">{{ realizados_mes }}</span>
+          <span class="spark__unit">no mês</span>
+          <span class="spark__delta">{{ realizados_delta }}</span>
+        </div>
+      </div>
+    </div>
+
+  </section>
+</div>
+{% endblock %}

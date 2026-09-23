@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}Classificar Solicitações{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/solicitacao.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_classificar_marca.css') }}">
+
+<div class="container solicitacoes-page page-classificar">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
+        <h1>Classificar Solicitações</h1>
+        <a href="{{ url_for('solicitacao.solicitacao') }}" class="btn" style="background:#6c757d;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;">
+            ← Voltar para Solicitações
+        </a>
+    </div>
+
+    <p class="modal-classificar-subtitle" style="margin-bottom:20px;">
+        Solicitações com marca diferente de OFTA, VC, SEOP, IRIS ou CEOP. Selecione a marca correta para cada uma.
+    </p>
+
+    {% if solicitacoes|length == 0 %}
+    <p class="empty-state" style="text-align:center;padding:40px;color:#666;">
+        Nenhuma solicitação pendente de classificação.
+    </p>
+    {% else %}
+    <p style="margin-bottom:15px;"><strong>{{ solicitacoes|length }}</strong> solicitação(ões) para classificar</p>
+    <div class="cards-container scroll-cards-solicitacoes" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:15px;">
+        {% for c in solicitacoes %}
+        <div class="card" data-solicitacao="{{ c.SolicitacaoID }}"
+            style="position:relative;padding:15px;border:1px solid #e0e0e0;border-radius:8px;background:#fff;">
+            <div class="card-header-classificar" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:8px;">
+                <h2 style="margin:0;flex:1;">{{ c.PacienteNome }}</h2>
+                <span class="badge-proc">{{ c.Procedimentos|length }}</span>
+            </div>
+            <p><span class="highlight">Solicitação:</span> {{ c.SolicitacaoID }}</p>
+            <p><span class="highlight">Prontuário:</span> {{ c.PacienteID }}</p>
+            <p><span class="highlight">Lateralidade:</span> {{ c.Lateralidade }}</p>
+            <p><span class="highlight">Procedimentos:</span></p>
+            <ul><small>{% for p in c.Procedimentos %}<li>{{ p }}</li>{% endfor %}</small></ul>
+            <p><span class="highlight">Data:</span> {{ c.DataSolicitacao_str }}</p>
+            <p><span class="highlight">Médico:</span> {{ c.MedicoNome }}</p>
+            <p><span class="highlight">Convênio:</span> {{ c.ConvenioNome or '—' }}</p>
+            <p><span class="highlight">Marca atual:</span> <strong>{{ c.Marca or '— Não informada —' }}</strong></p>
+            <p><span class="highlight">Empresa:</span> {{ c.EmpresaNome }}</p>
+            <p><span class="highlight">Status:</span> {{ c.StatusNome }}</p>
+            <p><span class="highlight">⏱️ Duração:</span> {{ c.DuracaoAtual or '-' }}</p>
+            <div class="card-actions card-actions-bottom" style="margin-top:15px;padding-top:12px;border-top:1px solid #eee;position:static !important;">
+                <button class="btn-classificar" title="Classificar marca"
+                    onclick="abrirModalClassificarMarca('{{ c.SolicitacaoID }}', '{{ c.PacienteNome|e }}')">
+                    🏷️ Classificar
+                </button>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+{% include "componentes/modal_classificar_marca.html" %}
+
+<script src="{{ url_for('static', filename='js/modal_classificar_marca.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,18 @@
+[Unit]
+Description=SGC - Sincronizador de solicitacoes de exame do MV
+After=network.target mariadb.service
+Wants=mariadb.service
+
+[Service]
+Type=simple
+User=administrador
+WorkingDirectory=/home/administrador/www/Cirurgia
+Environment="LD_LIBRARY_PATH=/home/administrador/www/Repasse Médico/instantclient-basic-linux.x64-23.26.1.0.0/instantclient_23_26"
+ExecStart=/home/administrador/www/Cirurgia/.venv/bin/python sincronizar_exames_mv.py --daemon
+Restart=on-failure
+RestartSec=30
+StandardOutput=append:/home/administrador/www/Cirurgia/sincronizacao_exames.log
+StandardError=append:/home/administrador/www/Cirurgia/sincronizacao_exames.log
+
+[Install]
+WantedBy=multi-user.target

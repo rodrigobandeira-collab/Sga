@@ -1,0 +1,159 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cfg_aba = (request.args.get('aba') or 'usuarios') %}
+{% block title %}Configurações · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/config_usuarios.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Configurações do Sistema</h1>
+      <p class="page-lead">Gerencie usuários, orientadores, convênios e tipos de anexo.</p>
+    </div>
+  </div>
+  {% include 'partials/config_subtabs.html' %}
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="config-container">
+
+  <div id="usuarios" class="aba {% if cfg_aba == 'usuarios' %}active{% endif %}"
+       role="tabpanel" tabindex="0" {% if cfg_aba != 'usuarios' %}hidden{% endif %}>
+    <div class="card">
+      <div class="card-header">
+        <h2>👤 Usuários</h2>
+        <button class="btn-primary" type="button" onclick="abrirModalUsuario()">➕ Novo Usuário</button>
+      </div>
+
+      <div class="table-wrapper">
+        <table id="tabelaUsuarios">
+          <caption class="sr-only">Lista de usuários cadastrados</caption>
+          <thead>
+            <tr>
+              <th>Nome</th><th>Email</th><th>Telefone</th><th>Perfil</th><th>Marcas</th><th>Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in usuarios %}
+            <tr data-id="{{ u.UsuarioID }}">
+              <td>{{ u.Nome }}</td>
+              <td>{{ u.Email or '-' }}</td>
+              <td>{{ u.Telefone or '-' }}</td>
+              <td>{{ u.PerfilNome or '-' }}</td>
+              <td>{{ u.Marcas or '-' }}</td>
+              <td>
+                <button class="btn-icon edit" type="button" aria-label="Editar usuário"
+                  onclick="editarUsuario('{{ u.UsuarioID }}')"><i class="fa-solid fa-pen-to-square"></i></button>
+                <button class="btn-icon delete" type="button" aria-label="Remover usuário"
+                  onclick="removerUsuario('{{ u.UsuarioID }}')"><i class="fa-solid fa-trash"></i></button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="orientadores" class="aba {% if cfg_aba == 'orientadores' %}active{% endif %}"
+       role="tabpanel" tabindex="0" {% if cfg_aba != 'orientadores' %}hidden{% endif %}>
+    <div class="card">
+      <div class="card-header">
+        <h2>🧑‍⚕️ Orientadores</h2>
+        <button class="btn-primary" id="btnNovoOrientador" type="button" onclick="abrirModalOrientador()">➕ Novo Orientador</button>
+      </div>
+
+      <div class="table-wrapper">
+        <table id="tabelaOrientadores">
+          <caption class="sr-only">Lista de orientadores cadastrados</caption>
+          <thead>
+            <tr><th>Nome</th><th>Marcas</th><th>Ações</th></tr>
+          </thead>
+          <tbody>
+            {% for o in orientadores %}
+            <tr data-id="{{ o.OrientadorID }}">
+              <td>{{ o.OrientadorNome }}</td>
+              <td>{{ o.Marcas or '-' }}</td>
+              <td>
+                <button class="btn-icon edit" type="button" aria-label="Editar orientador"
+                  onclick="editarOrientador('{{ o.OrientadorID }}')"><i class="fa-solid fa-pen-to-square"></i></button>
+                <button class="btn-icon delete" type="button" aria-label="Remover orientador"
+                  onclick="removerOrientador('{{ o.OrientadorID }}')"><i class="fa-solid fa-trash"></i></button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div id="modalUsuario" class="modal" role="dialog" aria-modal="true" aria-labelledby="tituloModalUsuario">
+  <div class="modal-content">
+    <button class="close" type="button" aria-label="Fechar" onclick="fecharModalUsuario()">&times;</button>
+    <h2 id="tituloModalUsuario">Novo Usuário</h2>
+    <form id="formUsuario" onsubmit="salvarUsuario(event)">
+      <input type="hidden" id="usuarioId">
+      <div class="form-grid">
+        <div class="form-group"><label for="nomeUsuario">Nome:</label><input type="text" id="nomeUsuario" required></div>
+        <div class="form-group"><label for="emailUsuario">Email:</label><input type="email" id="emailUsuario" autocomplete="email"></div>
+        <div class="form-group"><label for="telefoneUsuario">Telefone:</label><input type="text" id="telefoneUsuario" autocomplete="tel"></div>
+        <div class="form-group">
+          <label for="perfilUsuario">Perfil:</label>
+          <select id="perfilUsuario" required>
+            <option value="">Selecione...</option>
+            {% for p in perfis %}<option value="{{ p.PerfilID }}">{{ p.PerfilNome }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="form-group full">
+          <label>Marcas:</label>
+          <div class="checkbox-group">
+            {% for marca in ['OFTA', 'VC', 'IRIS', 'SEOP', 'CEOP'] %}
+            <label class="checkbox-item" for="marcaUsuario-{{ marca }}">
+              <input type="checkbox" id="marcaUsuario-{{ marca }}" name="marcasUsuario" value="{{ marca }}"> {{ marca }}
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <div class="form-actions"><button type="submit" class="btn-primary">💾 Salvar</button></div>
+    </form>
+  </div>
+</div>
+
+<div id="modalOrientador" class="modal" role="dialog" aria-modal="true" aria-labelledby="tituloModalOrientador">
+  <div class="modal-content">
+    <button class="close" type="button" aria-label="Fechar" onclick="fecharModalOrientador()">&times;</button>
+    <h2 id="tituloModalOrientador">Novo Orientador</h2>
+    <p class="modal-subtitle">Cadastre o orientador e selecione as marcas de acesso.</p>
+    <form id="formOrientador" onsubmit="salvarOrientador(event)">
+      <input type="hidden" id="orientadorId">
+      <div class="form-grid">
+        <div class="form-group full"><label for="nomeOrientador">Nome do Orientador:</label><input type="text" id="nomeOrientador" required></div>
+        <div class="form-group full">
+          <label>Marcas:</label>
+          <div class="checkbox-group">
+            {% for marca in ['OFTA', 'VC', 'IRIS', 'SEOP', 'CEOP'] %}
+            <label class="checkbox-item" for="marcaOrientador-{{ marca }}">
+              <input type="checkbox" id="marcaOrientador-{{ marca }}" name="marcasOrientador" value="{{ marca }}"> {{ marca }}
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <div class="form-actions"><button type="submit" class="btn-primary">💾 Salvar</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script defer src="{{ url_for('static', filename='js/config_usuarios.js') }}"></script>
+{% endblock %}

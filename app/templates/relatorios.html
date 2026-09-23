@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{% block title %}Relatórios — SGC{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/relatorios.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="relatorios-page">
+    <header class="relatorios-header">
+        <h2><i class="fa-solid fa-chart-line"></i> Relatórios</h2>
+        <p>Selecione o relatório, defina os filtros e execute. O resultado pode ser exportado em Excel ou PDF.</p>
+    </header>
+
+    <script type="application/json" id="relatorios-config">{{ reports | tojson }}</script>
+    <script type="application/json" id="relatorios-opcoes">{{ opcoes_filtros | tojson }}</script>
+    <section class="relatorios-config">
+        <div class="config-bar">
+            <div class="config-group">
+                <label for="relatorio">Relatório</label>
+                <select id="relatorio" name="relatorio">
+                    <option value="">— Selecione —</option>
+                    {% for r in reports %}
+                    <option value="{{ r.slug }}">{{ r.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div id="filtros-container" class="filtros-container"></div>
+            <div class="config-actions">
+                <button type="button" id="btn-executar" class="btn btn-executar">
+                    <i class="fa-solid fa-play"></i> Executar
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <section id="resultado-section" class="resultado-section" hidden>
+        <div class="resultado-header">
+            <h3>Resultado</h3>
+            <div class="resultado-export">
+                <button type="button" id="btn-export-excel" class="btn btn-export btn-excel">
+                    <i class="fa-solid fa-file-excel"></i> Excel
+                </button>
+                <button type="button" id="btn-export-pdf" class="btn btn-export btn-pdf">
+                    <i class="fa-solid fa-file-pdf"></i> PDF
+                </button>
+            </div>
+        </div>
+        <div class="resultado-table-wrap">
+            <table id="resultado-table" class="resultado-table">
+                <thead id="resultado-thead"></thead>
+                <tbody id="resultado-tbody"></tbody>
+            </table>
+        </div>
+        <p id="resultado-info" class="resultado-info"></p>
+    </section>
+
+    <div id="toast" class="toast" role="alert" aria-live="polite"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const relatorioSelect = document.getElementById("relatorio");
+    const filtrosContainer = document.getElementById("filtros-container");
+    const btnExecutar = document.getElementById("btn-executar");
+    const resultadoSection = document.getElementById("resultado-section");
+    const resultadoThead = document.getElementById("resultado-thead");
+    const resultadoTbody = document.getElementById("resultado-tbody");
+    const resultadoInfo = document.getElementById("resultado-info");
+    const btnExportExcel = document.getElementById("btn-export-excel");
+    const btnExportPdf = document.getElementById("btn-export-pdf");
+    const toastEl = document.getElementById("toast");
+
+    let currentSlug = "";
+    let currentFilters = {};
+
+    function getReportsData() {
+        const el = document.getElementById("relatorios-config");
+        if (!el || !el.textContent) return {};
+        try {
+            const list = JSON.parse(el.textContent);
+            const map = {};
+            (list || []).forEach(r => { map[r.slug] = r.filters || []; });
+            return map;
+        } catch (_) { return {}; }
+    }
+
+    function getOpcoesFiltros() {
+        const el = document.getElementById("relatorios-opcoes");
+        if (!el || !el.textContent) return {};
+        try { return JSON.parse(el.textContent); } catch (_) { return {}; }
+    }
+
+    function renderFiltros() {
+        const slug = relatorioSelect.value;
+        const reportsData = getReportsData();
+        const opcoes = getOpcoesFiltros();
+        const filters = reportsData[slug] || [];
+        filtrosContainer.innerHTML = "";
+        filters.forEach(f => {
+            const wrap = document.createElement("div");
+            wrap.className = "config-group";
+            const lbl = document.createElement("label");
+            lbl.htmlFor = "filtro-" + f.name;
+            lbl.textContent = f.label + (f.required ? " *" : "");
+            wrap.appendChild(lbl);
+            if (f.type === "select" && f.optionsKey) {
+                const sel = document.createElement("select");
+                sel.id = "filtro-" + f.name;
+                sel.name = f.name;
+                sel.dataset.required = f.required ? "1" : "0";
+                const opts = opcoes[f.optionsKey] || [];
+                const opt0 = document.createElement("option");
+                opt0.value = "";
+                opt0.textContent = "— Todos —";
+                sel.appendChild(opt0);
+                opts.forEach(v => {
+                    const o = document.createElement("option");
+                    o.value = v;
+                    o.textContent = v;
+                    sel.appendChild(o);
+                });
+                wrap.appendChild(sel);
+            } else {
+                const input = document.createElement("input");
+                input.type = f.type === "date" ? "date" : "text";
+                input.id = "filtro-" + f.name;
+                input.name = f.name;
+                input.dataset.required = f.required ? "1" : "0";
+                wrap.appendChild(input);
+            }
+            filtrosContainer.appendChild(wrap);
+        });
+    }
+
+    function collectFilters() {
+        const reportsData = getReportsData();
+        const filters = reportsData[currentSlug] || [];
+        const out = {};
+        filters.forEach(f => {
+            const el = document.getElementById("filtro-" + f.name);
+            if (el) out[f.name] = el.value ? String(el.value).trim() : "";
+        });
+        return out;
+    }
+
+    function showToast(msg, isError) {
+        toastEl.textContent = msg;
+        toastEl.className = "toast " + (isError ? "toast-error" : "toast-ok");
+        toastEl.hidden = false;
+        clearTimeout(toastEl._t);
+        toastEl._t = setTimeout(() => { toastEl.hidden = true; }, 4000);
+    }
+
+    function buildExportUrl(format) {
+        const base = "/relatorios/exportar/" + format;
+        const params = new URLSearchParams({ slug: currentSlug });
+        Object.entries(currentFilters).forEach(([k, v]) => { if (v) params.set(k, v); });
+        return base + "?" + params.toString();
+    }
+
+    function triggerDownload(url, format) {
+        fetch(url, { credentials: "same-origin" })
+            .then(r => {
+                if (!r.ok) return r.json().then(j => Promise.reject(new Error(j.msg || "Erro ao exportar")));
+                return r.blob();
+            })
+            .then(blob => {
+                const ext = format === "excel" ? "xlsx" : "pdf";
+                const today = new Date().toISOString().slice(0, 10);
+                const name = "relatorio_" + (currentSlug || "geral") + "_" + today + "." + ext;
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = name;
+                a.click();
+                URL.revokeObjectURL(a.href);
+                showToast("Exportação concluída.");
+            })
+            .catch(e => showToast(e.message || "Erro ao exportar.", true));
+    }
+
+    relatorioSelect.addEventListener("change", () => {
+        currentSlug = relatorioSelect.value;
+        renderFiltros();
+        resultadoSection.hidden = true;
+    });
+
+    btnExecutar.addEventListener("click", () => {
+        currentSlug = relatorioSelect.value;
+        if (!currentSlug) {
+            showToast("Selecione um relatório.", true);
+            return;
+        }
+        currentFilters = collectFilters();
+        const reportsData = getReportsData();
+        const filters = reportsData[currentSlug] || [];
+        const missing = filters.filter(f => f.required && !(currentFilters[f.name] || "").trim());
+        if (missing.length) {
+            showToast("Preencha os filtros obrigatórios: " + missing.map(m => m.label).join(", "), true);
+            return;
+        }
+
+        btnExecutar.disabled = true;
+        fetch("/relatorios/executar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({ slug: currentSlug, filters: currentFilters })
+        })
+            .then(r => r.json())
+            .then(data => {
+                btnExecutar.disabled = false;
+                if (!data.ok) {
+                    showToast(data.msg || "Erro ao executar.", true);
+                    return;
+                }
+                const headers = data.headers || [];
+                const rows = data.rows || [];
+                resultadoThead.innerHTML = "<tr></tr>";
+                headers.forEach(h => {
+                    const th = document.createElement("th");
+                    th.textContent = h;
+                    resultadoThead.querySelector("tr").appendChild(th);
+                });
+                resultadoTbody.innerHTML = "";
+                rows.forEach(row => {
+                    const tr = document.createElement("tr");
+                    row.forEach(cell => {
+                        const td = document.createElement("td");
+                        td.textContent = cell;
+                        tr.appendChild(td);
+                    });
+                    resultadoTbody.appendChild(tr);
+                });
+                resultadoInfo.textContent = rows.length + " registro(s).";
+                resultadoSection.hidden = false;
+                showToast("Relatório executado.");
+            })
+            .catch(() => {
+                btnExecutar.disabled = false;
+                showToast("Erro ao executar o relatório.", true);
+            });
+    });
+
+    btnExportExcel.addEventListener("click", () => {
+        if (!currentSlug) { showToast("Execute um relatório antes de exportar.", true); return; }
+        triggerDownload(buildExportUrl("excel"), "excel");
+    });
+
+    btnExportPdf.addEventListener("click", () => {
+        if (!currentSlug) { showToast("Execute um relatório antes de exportar.", true); return; }
+        triggerDownload(buildExportUrl("pdf"), "pdf");
+    });
+
+    renderFiltros();
+})();
+</script>
+{% endblock %}

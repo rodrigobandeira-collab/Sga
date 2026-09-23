@@ -1,0 +1,201 @@
+{% import '_macros/fmt.html' as fmt %}
+{% extends "base.html" %}
+
+{% block title %}Agenda de Consultas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/agenda.css') }}">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-duplicar.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/duplicar.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/toast.css') }}">
+
+<div class="container-principal">
+    <!-- LADO ESQUERDO: calendário fixo -->
+    <div class="container-agenda">
+        <h1>Agenda Orientação</h1>
+        <p class="agenda-subtitle">Selecione uma data para filtrar os agendamentos.</p>
+        <div class="agenda-wrapper">
+            <div class="calendar-container">
+                <input type="text" id="calendar" placeholder="Escolha a data" value="{{ filtro_data }}">
+                <div class="calendar-actions">
+                    <button type="button" id="btn-ontem" class="btn-calendario">Ontem</button>
+                    <button type="button" id="btn-hoje" class="btn-calendario btn-hoje">Hoje</button>
+                    <button type="button" id="btn-amanha" class="btn-calendario">Amanhã</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- LADO DIREITO: filtros + cards -->
+    <div class="container-interno">
+        <!-- TOPO: Filtros e contadores -->
+        <div class="container-filtros">
+            <div id="agenda-counter" class="counter-bar">
+                <span class="badge">Agendamentos: {{ total_agendamentos or (agenda|length) }}</span>
+                <span class="badge badge-procedimentos">Procedimentos: {{ total_procedimentos or (agenda | map(attribute='Procedimentos') | map('length') | sum) }}</span>
+            </div>
+
+            <!-- 🔹 Filtros -->
+            <div class="filter-bar">
+                <select id="select-orientador">
+                    <option value="">Todos Orientadores</option>
+                    {% for o in orientadores %}
+                    <option value="{{ o.OrientadorID }}" {% if filtro_orientador==o.OrientadorID|string %}selected{%
+                        endif %}>
+                        {{ o.OrientadorNome }}
+                    </option>
+                    {% endfor %}
+                </select>
+
+
+
+                <input type="text" id="input-busca" placeholder="Paciente ou Código" value="{{ filtro_busca }}">
+            </div>
+        </div>
+
+        <!-- CONTEÚDO: Cards roláveis -->
+        <div class="container-cards">
+            <div class="agenda-cards">
+
+                {% set agendados = agenda | selectattr('StatusAgendamento', 'equalto', 'Agendado') | list %}
+                {% set bloqueados = agenda | rejectattr('StatusAgendamento', 'equalto', 'Agendado') | list %}
+
+                {% for item in agendados + bloqueados %}
+                <div class="card status-{{ item.StatusAgendamento|lower|replace(' ','-') }} {% if item.StatusAgendamento != 'Agendado' %}bloqueado{% endif %}"
+                    data-paciente="{{ item.PacienteNome|lower }}" data-pacienteid="{{ item.PacienteID }}"
+                    data-agendamento="{{ item.AgendamentoID }}" data-orientador="{{ item.OrientadorID }}"
+                    data-data="{{ item.DataAgendamento.strftime('%Y-%m-%d') }}">
+
+                    {% if item.Procedimentos %}
+                    <span class="badge-proc">{{ item.Procedimentos|length }}</span>
+                    {% endif %}
+
+                    <div class="card-header">
+                        <div class="paciente-info">
+                            <h3>{{ item.PacienteNome }}</h3>
+                            <small>ID: {{ item.PacienteID }} — Solicitação - {{ item.SolicitacaoID }}</small>
+                        </div>
+                        <div class="status-info">
+                            <span class="status {{ item.StatusAgendamento|lower|replace(' ','-') }}">
+                                {{ item.StatusAgendamento }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="card-body">
+                        <div class="info-grid">
+                            <div><strong>Procedimento:</strong> {{ item.Procedimentos | join(', ') | title if
+                                item.Procedimentos else 'Não definido' }}</div>
+                            <div><strong>Lateralidade:</strong> {{ item.Lateralidade or 'Não informada' }}</div>
+                            <div><strong>Convênio:</strong> {{ item.ConvenioNome|title }}</div>
+                            <div><strong>Médico:</strong> {{ item.MedicoNome|title }}</div>
+                            <div><strong>Orientador:</strong> {{ item.OrientadorNome or 'Não definido' }}</div>
+                            <div><strong>Telefone:</strong> {{ fmt.telefone(item.PacienteTelefone) }}</div>
+                            <div><strong>Data:</strong>
+                                {% if item.DataAgendamento %}
+                                {{ item.DataAgendamento.strftime('%d/%m/%Y %H:%M') }}
+                                {% else %}
+                                —
+                                {% endif %}
+                            </div>
+
+                            {% if item.NovoOrientadorNome or item.NovoDataHora %}
+                            <div class="reagendamento-info">
+                                <div><strong>Novo Orientador:</strong> {{ item.NovoOrientadorNome or 'A definir' }}
+                                </div>
+                                <div><strong>Nova Data/Hora:</strong>
+                                    {% if item.NovoDataHora %}
+                                    {% if item.NovoDataHora.__class__.__name__ == 'datetime' %}
+                                    {{ item.NovoDataHora.strftime('%d/%m/%Y %H:%M:%S') }}
+                                    {% else %}
+                                    {{ item.NovoDataHora | datetimeformat('%d/%m/%Y %H:%M:%S') }}
+                                    {% endif %}
+                                    {% else %}
+                                    —
+                                    {% endif %}
+                                </div>
+
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="card-footer">
+                        <div class="card-footer">
+                            <!-- 🔹 BOTÃO DE AUDITORIA -->
+                            <button class="btn-auditoria" title="Ver histórico de auditoria"
+                                onclick="abrirModalAuditoria('{{ item.SolicitacaoID }}')">
+                                🧾
+                            </button>
+                            <button class="btn-duplicar" title="Duplicar solicitação"
+                                onclick="abrirModalDuplicar('{{ item.SolicitacaoID }}')">
+                                <i class="fa-solid fa-clone"></i>
+                            </button>
+                            <button class="btn-editar" title="Editar dados do paciente"
+                                onclick="abrirModalEdicao('{{ item.SolicitacaoID }}')">
+                                ✏️ Editar
+                            </button>
+
+                            <button class="btn-anexos"
+                                onclick="abrirModalAnexos('{{ item.SolicitacaoID or '' }}', '{{ item.PacienteID or '' }}')">
+                                Anexos <span id="contador-anexos-{{ item.SolicitacaoID }}" class="badge-anexo">0</span>
+                            </button>
+
+                            <a href="javascript:void(0)"
+                                class="btn btn-comentar {% if item.StatusAgendamento != 'Agendado' %}btn-disabled{% endif %}"
+                                data-status="{{ item.StatusHistoricoID }}" data-solicitacao="{{ item.SolicitacaoID }}"
+                                data-agendamento="{{ item.AgendamentoID }}"
+                                onclick="if (!this.classList.contains('btn-disabled')) openComentarioModal('{{ item.StatusHistoricoID }}')">
+                                💬 Comentários (<span class="qtd-comentarios">{{ item.ComentariosCount or 0 }}</span>)
+                            </a>
+
+                            <button type="button" class="btn btn-secundario"
+                                onclick="abrirModalReagendamento('{{ item.AgendamentoID }}')">
+                                🔄 Reagendar
+                            </button>
+
+                            <form method="POST" action="{{ url_for('autorizacao.autorizar') }}" class="inline-form"
+                                data-confirmar="Encaminhar esta cirurgia?">
+                                <input type="hidden" name="SolicitacaoID" value="{{ item.SolicitacaoID }}">
+                                <button type="submit" class="btn btn-finalizar">✅ Encaminhar Cirurgia</button>
+                            </form>
+
+                            <button type="button" class="btn btn-alerta"
+                                onclick="moverParaStatus18('{{ item.SolicitacaoID }}')">⚠️ Faltou</button>
+
+                            <button type="button" class="btn btn-cancelar"
+                                onclick="moverParaStatus17('{{ item.SolicitacaoID }}')">❌ Não Realizará</button>
+                        </div>
+
+                    </div>
+                </div>
+                {% endfor %}
+            </div> <!-- agenda-cards -->
+        </div> <!-- container-cards -->
+    </div> <!-- container-interno -->
+</div> <!-- container-principal -->
+{% include 'componentes/modal_anexos.html' %}
+{% include 'modal.html' %}
+{% include 'modal-edicao.html' %}
+{% include 'modal_auditoria.html' %}
+{% include "partials/modal_duplicar.html" %}
+<div id="comentarioModal" class="modal"></div>
+
+
+<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
+<script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/pt.js"></script>
+
+<script>
+    const filtro_data = "{{ filtro_data }}";
+</script>
+
+<script src="{{ url_for('static', filename='js/agenda.js') }}"></script>
+<script src="{{ url_for('static', filename='js/agenda_comentario.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-duplicar.js') }}"></script>
+
+{% endblock %}

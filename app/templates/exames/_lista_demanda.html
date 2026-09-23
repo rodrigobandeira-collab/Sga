@@ -1,0 +1,131 @@
+{# Itens de "Todas as solicitações". Também é o parcial do scroll infinito.
+
+   O card é o MESMO de "Agendar exames" (exames/_lista_fila.html): mesma cabeça,
+   mesmo bloco de exames, mesma grade de campos e as mesmas ações. A diferença é
+   que aqui cabe o pedido que o SGC ainda não importou — por isso a etiqueta de
+   situação ao lado do tipo, e por isso as ações que dependem de etapa ficam
+   desabilitadas nesses casos: sem linha em solicitacoes_exames não há etapa
+   para mover nem item para agendar. #}
+
+{# O `if` não é zelo à toa: o template é relido do disco a cada requisição, mas
+   a rota só muda ao reiniciar o serviço. No intervalo, p.Situacao ainda não
+   existe e acessar .classe derrubaria a tela inteira. #}
+{% macro etiqueta(p) -%}
+  {%- if p.Situacao -%}
+  <span class="sit sit--{{ p.Situacao.classe }}" title="{{ p.Situacao.detalhe }}">{{ p.Situacao.texto }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% if view == 'cards' %}
+  {% for p in pedidos %}
+  <article class="card" data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}">
+    <div class="card__head">
+      <div class="card__id">
+        <div class="card__name">{{ p.PacienteNome }}</div>
+        <div class="card__meta">pedido {{ p.PedidoID }} · pront. {{ p.PacienteID or '—' }}</div>
+      </div>
+      <div class="card__tags">
+        <span class="tag tag--{{ p.TipoSlug }}">{{ p.TipoExame|capitalize }}</span>
+        {{ etiqueta(p) }}
+        {# Pedido na fila: há quanto tempo está nesta etapa. Fora da fila não há
+           etapa, então o relógio conta desde o pedido — e o rótulo diz isso. #}
+        <span class="chip {% if p.EsperaAlerta %}chip--alert{% else %}chip--muted{% endif %}"
+              title="{% if p.ExamesNaFila %}Nesta etapa desde{% else %}Solicitado em{% endif %} {{ p.EtapaDesdeFmt or '—' }}">
+          {% if p.ExamesNaFila %}na etapa há{% else %}pedido há{% endif %} {{ p.EsperaFmt or '—' }}</span>
+      </div>
+    </div>
+
+    <div class="card__proc">
+      <div class="card__proc-label">
+        {% if p.Exames|length > 1 %}{{ p.Exames|length }} exames{% else %}Exame{% endif %}
+      </div>
+      <div>
+        {%- for ex in p.Exames -%}
+          {%- if not loop.first %} · {% endif -%}
+          {{ ex.NomeExame }}{% if ex.Lateralidade %} ({{ ex.Lateralidade }}){% endif %}
+        {%- endfor -%}
+      </div>
+    </div>
+
+    <dl class="card__fields">
+      <dt>Data</dt><dd>{{ p.DataFmt }}</dd>
+      <dt>Médico</dt><dd>{{ p.MedicoNome or '—' }}</dd>
+      <dt>Convênio</dt><dd>{{ p.ConvenioNome or '—' }}</dd>
+      <dt>Atendimento</dt><dd class="mono">{{ p.Atendimento or '—' }}</dd>
+      <dt>Telefone</dt><dd class="mono">{{ p.TelefoneFmt }}</dd>
+    </dl>
+
+    {# Só Agendar. As outras ações (anexos, comentários, lembrete, pendência,
+       desfazer) são trabalho de fila e vivem lá — esta tela é o espelho do PEP,
+       e enchê-la de botões que quase sempre não se aplicam só atrapalha. #}
+    <div class="card__actions card__actions--1">
+      {% if p.ExamesNaFila and p.StatusID in (12, 35) %}
+      {% set _exs = [] %}
+      {% for ex in p.ExamesNaFila %}{% set _ = _exs.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
+      <button type="button" class="btn btn--primary btn--grid js-agendar-mv"
+              data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
+              data-paciente-id="{{ p.PacienteID }}"
+              data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
+              data-exames='{{ _exs|tojson }}'>Agendar</button>
+      {% else %}
+      <button type="button" class="btn btn--primary btn--grid" disabled
+              title="{% if not p.ExamesNaFila %}Pedido fora da fila: marque o exame e o convênio no catálogo{% else %}A etapa atual não permite agendar{% endif %}">Agendar</button>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+
+{% else %}
+  {% for p in pedidos %}
+  <div class="dense__row" data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}">
+    <div class="cell">
+      <div class="cell__main">{{ p.PacienteNome }}</div>
+      <div class="cell__sub mono">pedido {{ p.PedidoID }} · pront. {{ p.PacienteID or '—' }} · {{ p.TelefoneFmt }}</div>
+    </div>
+    <div class="cell">
+      <div class="cell__main cell__main--regular">
+        {%- for ex in p.Exames -%}{%- if not loop.first %} · {% endif -%}
+          {{ ex.NomeExame }}{% if ex.Lateralidade %} ({{ ex.Lateralidade }}){% endif %}
+        {%- endfor -%}
+      </div>
+      <div class="cell__sub">{{ p.TipoExame|capitalize }} · {{ p.Exames|length }} exame{{ 's' if p.Exames|length != 1 }}
+        · cód. {%- for ex in p.Exames %} {{ ex.CodigoExame }}{% if not loop.last %},{% endif %}{% endfor %}</div>
+    </div>
+    <div>{{ p.DataFmt }}</div>
+    <div class="truncate">{{ p.MedicoNome or '—' }}</div>
+    <div class="truncate">{{ p.ConvenioNome or '—' }}</div>
+    {# A coluna estreita corta a lista de exames; o botão abre o pedido inteiro.
+       Sem p.Detalhe (rota ainda não reiniciada) mostra só o número. #}
+    <div class="mono">{{ p.Atendimento or '—' }}
+      {# Só quando há mais de um: com um exame só a coluna já mostra tudo. #}
+      {% if p.Exames|length > 1 and p.Detalhe %}
+      <button type="button" class="link-btn link-btn--cell js-detalhe" data-detalhe='{{ p.Detalhe|tojson }}'
+              title="Ver todos os exames deste atendimento">ver {{ p.Exames|length }} exames</button>
+      {% endif %}
+    </div>
+    <div>{{ etiqueta(p) }}</div>
+    {# Coluna própria: é o número que se lê varrendo a lista de cima a baixo
+       para achar o que está parado, e como sub-linha da situação ele se perdia.
+       Fora da fila não há etapa, então o relógio conta desde o pedido. #}
+    <div class="{% if p.EsperaAlerta %}dem-fora{% endif %}"
+         title="{% if p.ExamesNaFila %}Nesta etapa desde{% else %}Solicitado em{% endif %} {{ p.EtapaDesdeFmt or '—' }}">
+      {{ p.EsperaFmt or '—' }}
+      <span class="cell__sub">{% if p.ExamesNaFila %}na etapa{% else %}desde o pedido{% endif %}</span>
+    </div>
+    <div class="dense__actions">
+      {% if p.ExamesNaFila and p.StatusID in (12, 35) %}
+      {% set _exsd = [] %}
+      {% for ex in p.ExamesNaFila %}{% set _ = _exsd.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
+      <button type="button" class="btn btn--primary btn--sm js-agendar-mv"
+              data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
+              data-paciente-id="{{ p.PacienteID }}"
+              data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
+              data-exames='{{ _exsd|tojson }}'>Agendar</button>
+      {% else %}
+      <button type="button" class="btn btn--primary btn--sm" disabled
+              title="{% if not p.ExamesNaFila %}Pedido fora da fila: marque o exame e o convênio no catálogo{% else %}A etapa atual não permite agendar{% endif %}">Agendar</button>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+{% endif %}

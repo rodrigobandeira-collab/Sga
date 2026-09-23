@@ -1,0 +1,226 @@
+{% extends "base_sga.html" %}
+{% set active = 'catalogo' %}
+{% block title %}Catálogo de Exames · SGA{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Catálogo de Exames</h1>
+      <p class="page-lead">Marque o exame e escolha em quais convênios ele exige autorização.
+        Só os pedidos desses exames, nesses convênios, são trazidos do MV para a fila.</p>
+    </div>
+    <div class="page-actions">
+      {# Dois jeitos de montar a mesma regra: escolher o exame e nele os
+         convênios, ou escolher o convênio e marcar os exames de uma vez.
+
+         `convenio_sel is defined` distingue a rota nova da antiga. Templates
+         são relidos do disco a cada requisição; rotas em .py só valem depois de
+         reiniciar o serviço. Sem esta guarda, o alternador aparecia com o
+         processo antigo no ar, que ignora ?convenio= — dois botões que trocavam
+         a URL e não faziam mais nada. #}
+      {% if convenio_sel is defined %}
+      <div class="viewtoggle" role="group" aria-label="Modo de marcação">
+        <a class="viewtoggle__btn {% if not convenio_sel %}is-active{% endif %}"
+           href="{{ url_for('exames.catalogo', q=filtros.q or None, tipo=filtros.tipo or None) }}">Por exame</a>
+        <a class="viewtoggle__btn {% if convenio_sel %}is-active{% endif %}"
+           href="{{ url_for('exames.catalogo', convenio=convenio_sel or (convenios[0].ConvenioCod if convenios else None),
+                            q=filtros.q or None, tipo=filtros.tipo or None) }}">Por convênio</a>
+      </div>
+      {% endif %}
+      <div class="viewtoggle">
+        <a class="viewtoggle__btn" href="{{ url_for('exames.fila') }}">Fila</a>
+        <span class="viewtoggle__btn is-active">Catálogo</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-counters">
+    <span><strong>{{ totais.Total or 0 }}</strong> exames no catálogo</span>
+    <span class="sep"></span>
+    <span><strong>{{ totais.Marcados or 0 }}</strong> exigem autorização</span>
+    <span class="sep"></span>
+    <span><strong>{{ totais.Regras or 0 }}</strong> regras por convênio</span>
+    {% if totais.SemConvenio %}
+      <span class="sep"></span>
+      <span class="counter-alert">{{ totais.SemConvenio }} sem convênio escolhido</span>
+    {% endif %}
+  </div>
+
+  <form class="filters" method="get" action="{{ url_for('exames.catalogo') }}">
+    <input class="field field--grow" type="search" name="q" value="{{ filtros.q or '' }}"
+           placeholder="Buscar por nome ou código">
+    <select class="field" name="tipo">
+      <option value="">Todos os tipos</option>
+      <option value="IMAGEM" {% if filtros.tipo == 'IMAGEM' %}selected{% endif %}>Imagem</option>
+      <option value="LABORATORIO" {% if filtros.tipo == 'LABORATORIO' %}selected{% endif %}>Laboratório</option>
+    </select>
+    <select class="field" name="grupo">
+      <option value="">Todos os grupos</option>
+      {% for g in grupos %}
+        <option value="{{ g.GrupoNome }}" {% if filtros.grupo == g.GrupoNome %}selected{% endif %}>{{ g.GrupoNome }} ({{ g.N }})</option>
+      {% endfor %}
+      <option value="__sem__" {% if filtros.grupo == '__sem__' %}selected{% endif %}>Sem grupo</option>
+    </select>
+    {% if convenio_sel %}
+    <select class="field" name="convenio" id="conv-escolhido">
+      {% for c in convenios %}
+        <option value="{{ c.ConvenioCod }}" {% if c.ConvenioCod == convenio_sel %}selected{% endif %}>{{ c.ConvenioNome }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <label class="check">
+      <input type="checkbox" name="marcados" value="1" {% if filtros.marcados %}checked{% endif %}>
+      Só os que exigem autorização
+    </label>
+    <a class="link-btn" href="{{ url_for('exames.catalogo') }}">Limpar filtros</a>
+    <button type="submit" class="btn btn--primary">Filtrar</button>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{# data-convenios-url termina em /0: o JS troca o 0 pelo id do exame. #}
+{% if convenio_sel %}
+{# ---------- modo POR CONVÊNIO ----------
+   A caixa de cada linha diz se ESTE convênio está na regra daquele exame. A
+   barra aplica a todos os exames do filtro atual — o mesmo conjunto que está
+   na tela, não o catálogo inteiro. #}
+<div class="conv-massa" id="conv-massa"
+     data-url="{{ url_for('exames.aplicar_convenio', convenio_cod=convenio_sel) }}"
+     data-exame-url="{{ url_for('exames.alternar_convenio', exame_id=0, convenio_cod=convenio_sel) }}"
+     data-q="{{ filtros.q or '' }}" data-tipo="{{ filtros.tipo or '' }}"
+     data-grupo="{{ filtros.grupo or '' }}"
+     data-marcados="{{ '1' if filtros.marcados else '' }}">
+  <div class="conv-massa__txt">
+    <strong>{{ convenio_nome }}</strong>
+    <span id="conv-massa-resumo">{{ totais.NoConvenio or 0 }} de {{ exames|length }} exames desta lista exigem autorização neste convênio</span>
+  </div>
+  <button type="button" class="btn btn--sm" id="conv-massa-limpar">Desmarcar todos</button>
+  <button type="button" class="btn btn--primary btn--sm" id="conv-massa-marcar">Marcar todos</button>
+</div>
+
+<div class="dense dense--conv">
+  <div class="dense__head">
+    <span>Exige</span><span>Tipo</span><span>Código</span><span>Grupo</span><span>Exame</span>
+    <span>Convênios do exame</span><span class="right">Pedidos</span>
+  </div>
+
+  {% for e in exames %}
+  <div class="dense__row" data-exame="{{ e.ExameCatalogoID }}">
+    <label class="check">
+      <input type="checkbox" class="conv-exame" {% if e.NoConvenio %}checked{% endif %}
+             aria-label="Exige autorização neste convênio">
+    </label>
+    <span class="tag tag--{{ e.TipoSlug }}">{{ e.TipoExame|capitalize }}</span>
+    <span class="mono">{{ e.CodigoExame }}</span>
+    <span class="truncate" title="{{ e.GrupoNome or 'Sem grupo' }}">{{ e.GrupoNome or '—' }}</span>
+    <span class="truncate" title="{{ e.NomeExame }}">{{ e.NomeExame }}</span>
+    <span class="truncate conv-lista">
+      {% if e.Convenios %}{{ e.Convenios|length }} convênio{{ 's' if e.Convenios|length > 1 }}
+      {% else %}<span class="conv-lista--vazio">nenhum</span>{% endif %}
+    </span>
+    <span class="right">{{ e.QtdSolicitacoes or 0 }}</span>
+  </div>
+  {% endfor %}
+
+  {% if not exames %}
+  <div class="empty">
+    <div class="empty__title">Nenhum exame encontrado</div>
+    <p class="empty__text">Ajuste a busca ou o tipo.</p>
+  </div>
+  {% endif %}
+</div>
+
+{% else %}
+<div class="catalogo" id="catalogo"
+     data-convenios-url="{{ url_for('exames.convenios_exame', exame_id=0) }}"
+     data-total-convenios="{{ totais.TotalConvenios or 0 }}">
+
+  <div class="dense dense--catalogo">
+    <div class="dense__head">
+      <span>Autoriza</span><span>Tipo</span><span>Código</span><span>Grupo</span>
+      <span>Exame</span><span>Convênios</span><span class="right">Pedidos</span>
+    </div>
+
+    {% for e in exames %}
+    <div class="dense__row exame-row" data-exame="{{ e.ExameCatalogoID }}"
+         data-nome="{{ e.NomeExame }}" data-codigo="{{ e.CodigoExame }}"
+         data-tuss="{{ e.CodigoFaturamento or '—' }}">
+      <label class="check">
+        {# Marcar cria a regra com TODOS os convênios e abre o painel para
+           reduzir a lista; desmarcar apaga as regras do exame. #}
+        <input type="checkbox" class="exame-check"
+               {% if e.Convenios %}checked{% endif %}
+               aria-label="Exige autorização">
+      </label>
+      <span class="tag tag--{{ e.TipoSlug }}">{{ e.TipoExame|capitalize }}</span>
+      <span class="mono">{{ e.CodigoExame }}</span>
+      <span class="truncate" title="{{ e.GrupoNome or 'Sem grupo' }}">{{ e.GrupoNome or '—' }}</span>
+      <span class="truncate" title="{{ e.NomeExame }}">{{ e.NomeExame }}</span>
+      <span class="truncate">
+        {% if e.Convenios %}
+          <button type="button" class="btn btn--sm abrir-convenios">
+            {% if totais.TotalConvenios and e.Convenios|length == totais.TotalConvenios %}Todos os convênios
+            {% elif e.Convenios|length == 1 %}{{ e.Convenios[0].ConvenioNome }}
+            {% else %}{{ e.Convenios|length }} convênios{% endif %}
+          </button>
+        {% else %}
+          <button type="button" class="link-muted abrir-convenios">Escolher convênios</button>
+        {% endif %}
+      </span>
+      <span class="right">{{ e.QtdSolicitacoes or 0 }}</span>
+    </div>
+    {% endfor %}
+
+    {% if not exames %}
+    <div class="empty">
+      <div class="empty__title">Nenhum exame encontrado</div>
+      <p class="empty__text">Ajuste a busca ou o tipo.</p>
+    </div>
+    {% endif %}
+  </div>
+
+  {# Painel de convênios: preenchido pelo JS a partir de /exames/<id>/convenios #}
+  <aside class="conv-panel" id="conv-panel" hidden>
+    <div class="conv-panel__head">
+      <div>
+        <div class="section-label">Convênios que exigem autorização</div>
+        <div class="conv-panel__name" id="conv-nome"></div>
+        <div class="conv-panel__meta mono" id="conv-meta"></div>
+      </div>
+      <button type="button" class="icon-btn" id="conv-fechar" title="Fechar" aria-label="Fechar">&times;</button>
+    </div>
+
+    <div class="conv-panel__agenda">
+      <label class="section-label" for="conv-agenda">Agenda de exames (agendamento)</label>
+      <select class="mst-select" id="conv-agenda">
+        <option value="">Automática (pelo histórico do MV)</option>
+      </select>
+      <p class="conv-panel__nota">Vincule uma agenda: o agendamento passa a oferecer só ela.</p>
+    </div>
+
+    <div class="conv-panel__bar">
+      <button type="button" class="btn btn--sm" id="conv-todos">Marcar todos</button>
+      <button type="button" class="btn btn--sm" id="conv-limpar">Limpar</button>
+      <span class="conv-panel__count" id="conv-count"></span>
+    </div>
+
+    <div class="conv-panel__list" id="conv-lista"></div>
+
+    <div class="conv-panel__foot">
+      <span class="conv-panel__nota">Só pedidos desses convênios entram na fila.</span>
+      <button type="button" class="btn btn--primary btn--sm" id="conv-concluir">Concluir</button>
+    </div>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/catalogo-exames.js') }}" defer></script>
+{% endblock %}

@@ -1,0 +1,297 @@
+/* =====================
+   Reset e Base
+===================== */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+}
+
+body {
+    display: flex;
+    min-height: 100vh;
+    background: var(--cor-fundo);
+}
+
+/* Remove decoração de todos os links */
+a {
+    text-decoration: none;
+    color: inherit; /* mantém a cor do texto ao invés de azul */
+    cursor: pointer; /* opcional, mantém aparência de link clicável */
+}
+
+/* Links visitados ficam iguais ao texto normal */
+a:visited {
+    color: inherit; /* mesma cor do texto */
+    text-decoration: none;
+}
+
+/* =====================
+   Sidebar
+===================== */
+.sidebar {
+    width: 240px;
+    background: var(--cor-sidebar);
+    color: var(--cor-sobre-cor);
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    transition: transform 0.3s ease;
+    z-index: 1000;
+}
+
+.sidebar-logo {
+    text-align: center;
+    padding: 20px;
+    font-size: 18px;
+    font-weight: bold;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+.sidebar-logo i {
+    margin-right: 8px;
+}
+
+.sidebar-menu {
+    display: flex;
+    flex-direction: column;
+    padding: 20px 10px;
+    gap: 8px;
+}
+
+.sidebar-menu a {
+    color: #ecf0f1;
+    padding: 12px 15px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-radius: 8px;
+    transition: background 0.3s;
+    text-decoration: none;
+}
+
+.sidebar-menu a:hover {
+    background: #34495e;
+}
+
+/* =====================
+   Main Content
+===================== */
+.main {
+    margin-left: 240px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+/* =====================
+   Topbar
+===================== */
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: var(--esp-4);
+    padding: 0 var(--esp-5);
+    height: 58px;
+    background: var(--cor-superficie);
+    border-bottom: 1px solid var(--cor-borda);
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .05);
+}
+
+.topbar h1 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: var(--texto-md);
+    font-weight: 600;
+    letter-spacing: .01em;
+    color: var(--cor-texto);
+    margin: 0;
+}
+.topbar h1::before {
+    content: "";
+    width: 7px;
+    height: 22px;
+    border-radius: 3px;
+    background: var(--cor-acao);
+}
+
+.menu-toggle {
+    display: none;
+    background: none;
+    border: none;
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.topbar-user {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--esp-3);
+    color: var(--cor-texto-suave);
+    font-size: var(--texto-sm);
+    font-weight: 500;
+}
+/* Ícone do usuário vira um avatar circular */
+.topbar-user > i.fa-user-md {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--cor-acao-suave);
+    color: var(--cor-acao);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+}
+
+.btn-logout {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--cor-sobre-cor);
+    background: var(--cor-erro);
+    padding: 7px 13px;
+    border-radius: 8px;
+    text-decoration: none;
+    font-weight: 600;
+    font-size: var(--texto-sm);
+    transition: background .15s ease, transform .05s ease;
+}
+
+.btn-logout:hover {
+    background: var(--cor-erro-hover);
+}
+.btn-logout:active {
+    transform: translateY(1px);
+}
+
+/* =====================
+   Content Area
+===================== */
+.content {
+    flex: 1;
+    padding: 20px;
+}
+
+/* =====================
+   Footer
+===================== */
+.footer {
+    text-align: center;
+    padding: 14px 20px;
+    background: var(--cor-superficie);
+    color: var(--cor-texto-fraco);
+    font-size: var(--texto-xs);
+    letter-spacing: .01em;
+    border-top: 1px solid var(--cor-borda);
+    margin-top: auto;
+}
+
+/* =====================
+   Responsividade
+===================== */
+@media (max-width: 700px) {
+    .sidebar {
+        transform: translateX(-100%);
+    }
+    .sidebar.active {
+        transform: translateX(0);
+    }
+    .menu-toggle {
+        display: block;
+    }
+    .main {
+        margin-left: 0;
+    }
+}
+
+/* 🔹 Badge azul "Modo Médico" */
+.badge-top-medico {
+    background-color: #0d6efd;
+    color: #fff;
+    padding: 4px 10px;
+    border-radius: 8px;
+    margin-left: 10px;
+    font-size: 0.85rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 2px 6px rgba(13, 110, 253, 0.25);
+    font-weight: 500;
+}
+
+.badge-top-medico i {
+    font-size: 1em;
+}
+
+/* Indicador de modo ativo na sidebar (ex.: Modo Exames) */
+.sidebar-menu .modo-ativo {
+    margin: 4px 12px 10px;
+    padding: 7px 10px;
+    background: rgba(255, 255, 255, .12);
+    border-radius: 6px;
+    font-size: 12px;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* =====================
+   Sidebar unificada
+   O menu passou a vir de partials/sidebar.html, compartilhado com as telas já
+   migradas. As regras abaixo dão a esse markup a mesma aparência que a sidebar
+   deste CSS tinha, para as 18 telas ainda em base.html não mudarem de cara.
+===================== */
+.sidebar .nav-brand,
+.sidebar .sidebar-logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 20px 18px;
+    border-bottom: 1px solid rgba(255,255,255,.1);
+}
+.sidebar .nav-brand img { width: 28px; height: 28px; display: block; }
+.sidebar .nav-brand-name { font-size: 15px; font-weight: 600; letter-spacing: .06em; color: #fff; }
+
+.sidebar .nav-list { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; overflow-y: auto; }
+.sidebar .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 11px; border-radius: 7px;
+    font-size: 13.5px; color: #cfd6de;
+    transition: background .12s, color .12s;
+}
+.sidebar .nav-item:hover { background: #262d35; color: #fff; }
+.sidebar .nav-item.is-active { background: rgba(65,138,209,.16); color: #fff; font-weight: 600; box-shadow: inset 2px 0 0 #4c9deb; }
+.sidebar .nav-item i { width: 16px; text-align: center; }
+.sidebar .nav-divider { height: 1px; background: #2a3138; margin: 8px 11px; }
+
+.sidebar .sidebar__user {
+    margin-top: auto; padding: 12px 14px;
+    border-top: 1px solid #2a3138;
+    display: flex; align-items: center; gap: 9px;
+}
+.sidebar .avatar {
+    width: 26px; height: 26px; border-radius: 999px;
+    background: #2a75ba; color: #fff;
+    font-size: 10.5px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+}
+.sidebar .grow { flex: 1; }
+.sidebar .truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.sidebar .btn--sm {
+    padding: 4px 9px; border: 1px solid rgba(255,255,255,.18); border-radius: 6px;
+    background: transparent; color: #cfd6de; font-size: 11.5px; cursor: pointer;
+}
+.sidebar .btn--sm:hover { background: rgba(255,255,255,.08); color: #fff; }
