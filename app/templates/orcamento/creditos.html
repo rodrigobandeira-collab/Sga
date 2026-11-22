@@ -1,6 +1,6 @@
 {% extends "base_sga.html" %}
 {% set active = 'creditos' %}
-{% block title %}Créditos · Tesouraria · SGA{% endblock %}
+{% block title %}Créditos · Tesouraria · SGA Max Day{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
@@ -80,7 +80,7 @@
           {{ c.ContratoMV }}
           {% if c.ConRecMV %}<br><span class="muted mini">c/receber {{ c.ConRecMV }}</span>{% endif %}
         {% else %}
-          <span class="chip chip--alert">só no SGC</span>
+          <span class="chip chip--alert">só no SGA</span>
         {% endif %}
       </td>
       <td class="mono">{{ c.ValorFmt }}</td>
@@ -115,8 +115,8 @@
              receber). Crédito já recebido é recusado pelo servidor: estorno é
              no caixa, não aqui. #}
           <form method="post" action="/orcamento/credito/{{ c.CreditoID }}/cancelar"
-                onsubmit="return confirm('Cancelar o crédito #{{ c.CreditoID }}{% if c.ContratoMV %} e o contrato {{ c.ContratoMV }} no MV{% endif %}?');">
-            <input type="hidden" name="motivo" value="Cancelado na tesouraria pelo SGC">
+                data-confirmar="Cancelar o crédito #{{ c.CreditoID }}{% if c.ContratoMV %} e o contrato {{ c.ContratoMV }} no MV{% endif %}?">
+            <input type="hidden" name="motivo" value="Cancelado na tesouraria pelo SGA">
             <button class="btn btn--sm btn--danger" type="submit">Cancelar crédito</button>
           </form>
         {% else %}

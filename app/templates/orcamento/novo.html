@@ -1,24 +1,42 @@
 {% extends "base_sga.html" %}
-{% set active = 'agenda' %}
-{% block title %}Novo orçamento{% endblock %}
+{% set active = 'orcamentos' %}
+{% block title %}{{ 'Editar orçamento ' ~ editando if editando else 'Novo orçamento' }} · SGA Max Day{% endblock %}
 
 {% block head %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento.css', v='20261122a') }}">
 {% endblock %}
 
 {% block content %}
 <form class="orc" method="post" action="{{ url_for('orcamento.salvar') }}" id="form-orcamento" novalidate>
   <input type="hidden" name="cd_paciente" id="cd_paciente" value="{{ form.cd_paciente or '' }}">
   <input type="hidden" name="cd_agendamento" value="{{ form.cd_agendamento or '' }}">
+  {# Guia de origem (Quimio ocular) e a tela para onde Cancelar volta. #}
+  <input type="hidden" name="cd_solicitacao" value="{{ form.cd_solicitacao or '' }}">
+  <input type="hidden" name="voltar" value="{{ form.voltar or '' }}">
+  {# Sair volta para onde o orçamento começou: o card da Agenda quando veio de
+     um atendimento; senão a Consulta de orçamentos (é o caso de Exames). #}
+  {% set _voltar = form.voltar or (url_for('agenda.agenda') if (form.cd_agendamento and not editando) else url_for('orcamento.consulta')) %}
+  {# O número do orçamento que está sendo editado. É a ÚNICA coisa que faz
+     /salvar regravar em vez de criar outro — sem ele, "editar" viraria um
+     segundo orçamento com o mesmo conteúdo. #}
+  <input type="hidden" name="cd_orcamento" value="{{ editando or '' }}">
 
   <header class="orc__head">
     <div>
       <nav class="orc__crumbs">
-        <a href="{{ url_for('agenda.agenda') }}">Agenda</a><span>/</span><span>Orçamentos</span>
+        {% if editando %}
+          <a href="{{ url_for('orcamento.consulta') }}">Orçamentos</a><span>/</span><span>{{ editando }}</span>
+        {% elif form.voltar %}
+          <a href="{{ form.voltar }}">Tratamento</a><span>/</span><span>Orçamentos</span>
+        {% elif form.cd_agendamento %}
+          <a href="{{ url_for('agenda.agenda') }}">Agenda</a><span>/</span><span>Orçamentos</span>
+        {% else %}
+          <a href="{{ url_for('orcamento.consulta') }}">Orçamentos</a><span>/</span><span>Novo</span>
+        {% endif %}
       </nav>
-      <h1 class="page-title">Novo orçamento</h1>
+      <h1 class="page-title">{{ 'Editar orçamento' if editando else 'Novo orçamento' }}</h1>
       <div class="page-counters">
-        <span>Nº <strong class="mono muted">{{ numero or 'gerado ao salvar' }}</strong></span>
+        <span>Nº <strong class="mono{{ '' if editando else ' muted' }}">{{ numero or 'gerado ao salvar' }}</strong></span>
         <span class="sep"></span>
         <span>Data de referência <strong>{{ dt_referencia }}</strong></span>
         <span class="sep"></span>
@@ -26,11 +44,31 @@
       </div>
     </div>
     <div class="page-actions">
-      <a class="btn" href="{{ url_for('agenda.agenda') }}">Cancelar</a>
+      <a class="btn" href="{{ _voltar }}">Cancelar</a>
       <button class="btn" type="submit" name="acao" value="pdf">Gerar PDF</button>
-      <button class="btn btn--primary" type="submit" name="acao" value="salvar" id="btn-salvar">Salvar orçamento</button>
+      <button class="btn btn--primary" type="submit" name="acao" value="salvar" id="btn-salvar">
+        {{ 'Salvar alterações' if editando else 'Salvar orçamento' }}</button>
     </div>
   </header>
+
+  {% if origem_exames %}
+    {# A busca de itens segue o modo de trabalho. No modo Exames só aparecem
+       exames — pacote de cirurgia (ex.: 10993724) não vem, e sem este aviso
+       parecia que o catálogo tinha sumido. #}
+    <p class="orc__aviso-edicao">Você está no <strong>modo Exames</strong>: a busca de itens traz só exames.
+      Para orçar pacote ou procedimento de cirurgia,
+      <a href="{{ url_for('core.trocar_modo', modo='cirurgia', next=request.full_path) }}">troque para o modo Cirurgias</a>.</p>
+  {% endif %}
+
+  {% if editando %}
+    {# Dito na tela porque é o que surpreende: o MV não guarda o "tipo" da
+       linha, então tudo volta como Procedimento. Não muda o que está escolhido
+       — só o recorte de uma nova busca. #}
+    <p class="orc__aviso-edicao">Alterando o orçamento <strong>{{ editando }}</strong>.
+      Ao salvar, os itens são regravados no MV como estiverem abaixo.
+      O tipo de cada linha volta como “Procedimento” porque o MV não o guarda;
+      isso só afeta a busca, não o item já escolhido.</p>
+  {% endif %}
 
   {% if erros %}
     <div class="alerta">
@@ -43,16 +81,17 @@
     <header class="bloco__head">
       <span class="bloco__n">1</span>
       <h2 class="bloco__titulo">Paciente</h2>
-      <span class="bloco__nota">Busque no MV pelo CPF ou informe apenas o nome</span>
+      <span class="bloco__nota">Busque no MV por nome, CPF ou código, ou informe apenas o nome</span>
     </header>
     <div class="bloco__grid">
       <label class="campo">
-        <span class="campo__label">CPF do paciente</span>
-        <span class="campo__linha">
-          <input class="field field--mono" type="text" name="cpf" id="cpf" value="{{ form.cpf or '' }}"
-                 inputmode="numeric" maxlength="14" placeholder="000.000.000-00">
-          <button class="btn" type="button" id="btn-buscar-paciente"
-                  data-url="{{ url_for('orcamento.paciente') }}">Buscar</button>
+        <span class="campo__label">Buscar paciente no MV</span>
+        {# name="cpf" ficou por compatibilidade: na edição o campo volta com o
+           CPF do orçamento, que também é um termo de busca válido. #}
+        <span class="campo__linha orc-ac" id="ac-paciente" data-url="/buscar_paciente">
+          <input class="field" type="text" name="cpf" id="cpf" value="{{ form.cpf or '' }}"
+                 maxlength="120" placeholder="Nome, CPF ou código MV">
+          <button class="btn" type="button" id="btn-buscar-paciente">Buscar</button>
         </span>
         <span class="campo__ajuda" id="busca-nota">{{ busca_nota or '' }}</span>
       </label>
@@ -201,9 +240,10 @@
   <div class="orc__barra">
     <span id="status-validacao" class="orc__barra-status">Informe nome do paciente e ao menos um item com valor.</span>
     <div class="orc__barra-acoes">
-      <a class="btn" href="{{ url_for('agenda.agenda') }}">Cancelar</a>
+      <a class="btn" href="{{ _voltar }}">Cancelar</a>
       <button class="btn" type="submit" name="acao" value="pdf">Gerar PDF</button>
-      <button class="btn btn--primary" type="submit" name="acao" value="salvar">Salvar orçamento</button>
+      <button class="btn btn--primary" type="submit" name="acao" value="salvar">
+        {{ 'Salvar alterações' if editando else 'Salvar orçamento' }}</button>
     </div>
   </div>
 </form>
@@ -216,5 +256,5 @@
 {% endblock %}
 
 {% block scripts %}
-  <script src="{{ url_for('static', filename='js/orcamento.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/orcamento.js', v='20261122a') }}" defer></script>
 {% endblock %}

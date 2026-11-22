@@ -16,6 +16,26 @@
 {%- endif -%}
 {%- endmacro %}
 
+{# CPF: 59453931420 → 594.539.314-20 (completa zeros à esquerda, como o MV guarda). #}
+{% macro cpf(valor) -%}
+{%- set d = (valor or '')|string|replace('.','')|replace('-','')|replace(' ','') -%}
+{%- if d.isdigit() and d|length <= 11 and d|length >= 9 -%}{%- set d = '%011d'|format(d|int) -%}{{ d[:3] }}.{{ d[3:6] }}.{{ d[6:9] }}-{{ d[9:] }}
+{%- else -%}{{ valor or '—' }}{%- endif -%}
+{%- endmacro %}
+
+{# CID: H251 → H25.1 (o MV guarda sem o ponto). #}
+{% macro cid(valor) -%}
+{%- set v = (valor or '')|string|replace('.','')|trim|upper -%}
+{%- if v|length > 3 -%}{{ v[:3] }}.{{ v[3:] }}{%- else -%}{{ v or '—' }}{%- endif -%}
+{%- endmacro %}
+
+{# Idade em anos completos na data `em` (aniversário ainda não chegou conta um a menos). #}
+{% macro idade(nasc, em) -%}
+{%- if nasc -%}{%- set n = nasc.date() if nasc.date is defined else nasc -%}
+{{ em.year - n.year - (1 if (em.month, em.day) < (n.month, n.day) else 0) }}
+{%- endif -%}
+{%- endmacro %}
+
 {# Espera em escala legível — espelha app/services/helpers.py:formatar_espera.
    Segundos, minutos, horas e dias. Existe aqui só para o caminho defensivo do
    index.html, quando a rota não preparou os cards; a conta de verdade é feita

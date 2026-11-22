@@ -1,0 +1,372 @@
+/* =============================================================================
+   Histórico — historico_lista.html
+   Lista densa de solicitações e, por cima dela, uma gaveta com Resumo, Etapas,
+   Comentários e Auditoria. Substitui os cartões grandes com emojis.
+============================================================================= */
+.hs-mono { font-family: var(--mono); }
+.hs-sub { color: var(--ink-3); }
+.hs-vermelho { color: var(--alert-ink) !important; font-weight: 600; }
+.hs-trunca { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+.hs-periodo { display: flex; padding: 3px; background: var(--divider); border-radius: 9px; }
+.hs-periodo__btn {
+  height: 30px; padding: 0 12px; display: inline-flex; align-items: center;
+  border-radius: 7px; font-size: 12.5px; color: var(--ink-2); text-decoration: none;
+}
+.hs-periodo__btn:hover { color: var(--ink); text-decoration: none; }
+.hs-periodo__btn.is-on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(20, 28, 38, .12); }
+.hs-periodo__btn:focus-visible { outline: none; box-shadow: var(--focus); }
+
+.hs-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 14px 0 16px; }
+.hs-kpi { padding: 12px 14px; border-radius: 10px; background: var(--surface-2); display: flex; flex-direction: column; gap: 2px; }
+.hs-kpi span, .hs-kpi small { font-size: 12px; color: var(--ink-3); }
+.hs-kpi strong { font-size: 22px; font-weight: 600; }
+.hs-kpi--alerta { background: #fff8ec; border: 1px solid #f3dcae; }
+.hs-kpi--alerta span, .hs-kpi--alerta small, .hs-kpi--alerta strong { color: var(--warn-ink); }
+
+/* Barra de filtros. */
+.hs-barra {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px;
+  /* Barra de filtros grudada logo abaixo do cabeçalho da página, que já é
+     sticky. O topo vem de --hs-topo, medido no JS: a altura do cabeçalho muda
+     com os KPIs e com a largura da tela, então não dá para fixar no CSS.
+     O fundo e o recuo negativo existem para as linhas da lista passarem POR
+     BAIXO da barra, e não aparecerem pelas beiradas do .content. */
+  position: sticky;
+  top: var(--hs-topo, 0px);
+  z-index: 15;
+  background: var(--bg);
+  margin-left: -24px; margin-right: -24px;
+  padding: 10px 24px 0;
+}
+.hs-barra .field { height: 36px; font-size: 13px; max-width: 220px; }
+.hs-busca { position: relative; display: flex; align-items: center; }
+.hs-busca i { position: absolute; left: 11px; font-size: 12px; color: var(--label); pointer-events: none; }
+.hs-busca input {
+  width: 280px; height: 36px; box-sizing: border-box; padding: 0 12px 0 32px;
+  border: 1px solid var(--border-field); border-radius: 8px; font: inherit; font-size: 13px; background: var(--surface);
+}
+.hs-busca input:focus { outline: none; border-color: var(--primary-light); box-shadow: var(--focus); }
+.hs-mais {
+  height: 36px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px;
+  border: 1px dashed var(--border-field); border-radius: 8px; background: var(--surface);
+  font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer;
+}
+.hs-mais.is-on, .hs-mais[aria-expanded="true"] { border-style: solid; border-color: var(--primary); color: var(--primary-ink); }
+.hs-mais:focus-visible { outline: none; box-shadow: var(--focus); }
+.hs-contagem { margin-left: auto; font-size: 12.5px; color: var(--ink-3); }
+.hs-mais-filtros {
+  flex-basis: 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: 8px; background: var(--surface-2);
+}
+.hs-mais-filtros[hidden] { display: none; }
+.hs-rotulo {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--label);
+}
+.hs-rotulo .field { letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--ink); }
+
+/* Lista. */
+.hs-tabela {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  /* clip, e não hidden: hidden faria deste elemento um contêiner de rolagem e
+     o cabeçalho das colunas lá dentro deixaria de grudar. clip recorta os
+     cantos arredondados do mesmo jeito, sem criar rolagem. */
+  overflow: clip;
+}
+.hs-tabela__head, .hs-linha {
+  display: grid; gap: 12px; align-items: center;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, 1.5fr) 210px 16px;
+}
+.hs-tabela__head {
+  padding: 9px 16px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+  font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--label);
+  /* Cabeçalho das colunas logo abaixo da barra de filtros: daqui para baixo é
+     só a lista que rola. --hs-topo-2 = cabeçalho da página + barra. */
+  position: sticky;
+  top: var(--hs-topo-2, 0px);
+  z-index: 10;
+}
+.hs-linha {
+  width: 100%; padding: 10px 16px; border: 0; border-bottom: 1px solid var(--divider);
+  background: var(--surface); font: inherit; font-size: 13px; color: var(--ink); text-align: left; cursor: pointer;
+}
+.hs-linha:hover { background: var(--row-hover); }
+.hs-linha:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--primary-light); }
+.hs-linha.is-sel { background: #f2f8fe; box-shadow: inset 3px 0 0 var(--primary); }
+.hs-paciente { display: flex; flex-direction: column; min-width: 0; }
+.hs-paciente strong { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hs-paciente small { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hs-etapa { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.hs-etapa small { font-size: 11.5px; color: var(--ink-3); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hs-seta { color: var(--label); font-size: 11px; justify-self: end; }
+
+.hs-selo { display: inline-block; max-width: 100%; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hs-tom--andamento { background: var(--info-bg); color: var(--info-ink); }
+.hs-tom--espera { background: var(--warn-bg); color: var(--warn-ink); }
+.hs-tom--ok { background: oklch(0.95 0.04 155); color: var(--success-hover); }
+.hs-tom--alerta { background: var(--alert-bg); color: var(--alert-ink); }
+.hs-tom--encerrada { background: var(--divider); color: var(--ink-2); }
+
+.hs-paginas {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 16px; background: var(--surface-2); font-size: 12.5px; color: var(--ink-3);
+}
+.hs-paginas__links { display: flex; gap: 4px; align-items: center; }
+.hs-paginas__links a, .hs-paginas__links span.is-on {
+  min-width: 30px; height: 30px; padding: 0 8px; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-field); border-radius: 6px; background: var(--surface);
+  color: var(--ink); text-decoration: none;
+}
+.hs-paginas__links a:hover { background: var(--surface-2); }
+.hs-paginas__links span.is-on { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+.hs-reticencias { padding: 0 4px; }
+
+/* Gaveta. */
+.hs-fundo { position: fixed; inset: 0; background: rgba(20, 28, 38, .28); z-index: 40; }
+.hs-fundo[hidden], .hs-gaveta[hidden] { display: none; }
+.hs-gaveta {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 100vw); z-index: 41;
+  background: var(--surface); box-shadow: -12px 0 32px rgba(20, 28, 38, .18);
+  display: flex; flex-direction: column;
+}
+.hs-gaveta__topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 22px 12px; }
+.hs-gaveta__id { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hs-gaveta__id h2 { margin: 0; font-size: 19px; font-weight: 600; }
+.hs-gaveta__id .hs-sub { font-size: 13px; }
+.hs-gaveta__acoes { display: flex; align-items: center; gap: 6px; }
+.hs-fechar {
+  width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent;
+  font-size: 22px; line-height: 1; color: var(--ink-3); cursor: pointer;
+}
+.hs-fechar:hover { background: var(--surface-2); color: var(--ink); }
+.hs-fechar:focus-visible { outline: none; box-shadow: var(--focus); }
+.hs-numeros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 22px 12px; }
+.hs-numeros > div { padding: 8px 12px; border-radius: 8px; background: var(--surface-2); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hs-numeros span { font-size: 11.5px; color: var(--ink-3); }
+.hs-numeros strong { font-size: 15px; font-weight: 600; }
+.hs-numeros .hs-selo { align-self: flex-start; font-size: 12px; }
+.hs-abas { display: flex; gap: 2px; padding: 0 22px; border-bottom: 1px solid var(--border); }
+.hs-abas button {
+  padding: 9px 12px; border: 0; border-bottom: 2px solid transparent; background: none;
+  font: inherit; font-size: 13px; font-weight: 500; color: var(--ink-3); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.hs-abas button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--primary); }
+.hs-abas button:focus-visible { outline: none; box-shadow: var(--focus); }
+.hs-qt { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--divider); color: var(--ink-2); }
+.hs-qt:empty { display: none; }
+.hs-abas button[aria-selected="true"] .hs-qt { background: var(--info-bg); color: var(--info-ink); }
+
+.hs-corpo { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 22px; }
+.hs-carregando { margin: 0; color: var(--ink-3); font-size: 13px; }
+.hs-carregando[hidden], .hs-painel[hidden] { display: none; }
+.hs-painel { display: flex; flex-direction: column; gap: 12px; }
+
+.hs-dados { margin: 0; display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 9px 14px; font-size: 13px; }
+.hs-dados dt { color: var(--label); }
+.hs-dados dd { margin: 0; }
+.hs-procs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.hs-procs li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--divider); font-size: 13px; }
+.hs-procs li:last-child { border-bottom: 0; }
+
+.hs-linha-tempo { list-style: none; margin: 0; padding: 0; }
+.hs-linha-tempo li { position: relative; padding: 0 0 16px 26px; display: flex; flex-direction: column; gap: 4px; }
+.hs-linha-tempo li::before {
+  content: ""; position: absolute; left: 1px; top: 4px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--tom, var(--primary));
+}
+.hs-linha-tempo li:not(:last-child)::after { content: ""; position: absolute; left: 6px; top: 20px; bottom: 2px; width: 2px; background: var(--border); }
+.hs-linha-tempo li.is-atual::before { background: var(--surface); border: 3px solid var(--tom, var(--primary)); width: 6px; height: 6px; }
+.hs-etapa-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hs-etapa-topo > span:first-child { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hs-etapa-topo small { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.hs-etapa-dur { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+.hs-ver-coms {
+  align-self: flex-start; height: 26px; padding: 0 10px; border: 1px solid #cfe3f7; border-radius: 999px;
+  background: #f2f8fe; font: inherit; font-size: 12px; color: var(--info-ink); cursor: pointer;
+}
+.hs-ver-coms:hover { background: var(--info-bg); }
+
+.hs-painel--coms { min-height: 100%; }
+.hs-coms { display: flex; flex-direction: column; gap: 12px; }
+.hs-com { display: flex; gap: 10px; }
+.hs-com__avatar {
+  width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff;
+}
+.hs-com__corpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hs-com__topo { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--ink-3); }
+.hs-com__topo strong { font-size: 13px; font-weight: 600; color: var(--ink); }
+.hs-com__topo .hs-selo { font-size: 11px; }
+.hs-com__texto { padding: 9px 12px; border-radius: 0 10px 10px 10px; background: var(--bg); font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hs-vazio { margin: 0; padding: 18px 0; color: var(--ink-3); font-size: 13px; text-align: center; }
+.hs-comentar { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--divider); }
+.hs-comentar textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 13px; padding: 10px 12px; }
+.hs-comentar__pe { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hs-comentar__pe small { font-size: 12px; color: var(--ink-3); }
+.hs-erro { color: var(--alert-ink); font-size: 12px; }
+.hs-erro[hidden] { display: none; }
+
+/* Auditoria dentro da aba: o mesmo fragmento do modal, sem a moldura de modal. */
+.hs-painel--aud { gap: 0; }
+#modal-auditoria.hs-aud { position: static; inset: auto; width: auto; height: auto; background: none; display: block; z-index: auto; }
+#modal-auditoria.hs-aud .modal-content--audit { width: auto; max-height: none; box-shadow: none; border-radius: 0; }
+#modal-auditoria.hs-aud [data-aud-fechar] { display: none; }
+#modal-auditoria.hs-aud .aud__head { padding-top: 0; }
+
+@media (max-width: 1100px) {
+  .hs-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* auditoria.js abre o contêiner com display:flex inline; em coluna, o
+   fragmento ocupa a largura da aba. */
+#modal-auditoria.hs-aud { flex-direction: column; align-items: stretch; justify-content: flex-start; }
+
+/* Enquanto a busca dinâmica vai ao servidor, a lista esmaece de leve — sinal
+   de que algo está acontecendo, sem tirar o conteúdo antigo da frente. */
+.hs-tabela.is-buscando { opacity: .55; transition: opacity .12s; }
+.hs-tabela--vazia { background: transparent; border: 0; }
+
+/* Página /historico/<id>: a gaveta vira um cartão no fluxo da página. */
+.hs-gaveta--pagina { position: static; width: auto; max-width: none; margin: 0; z-index: auto; min-height: calc(100vh - 120px);
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: none; overflow: hidden; }
+.hs-gaveta--pagina .hs-corpo { overflow: visible; min-height: 320px; }
+.hs-voltar { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-3); text-decoration: none; }
+.hs-voltar:hover { color: var(--primary); }
+.hs-gaveta__acoes .btn i { margin-right: 4px; }
+
+/* Aba Anexos. */
+.hs-anx-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.hs-anx-cab .btn i { margin-right: 4px; }
+.hs-anexos { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.hs-anexos .hs-vazio { border: 0; }
+.hs-anexo { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--divider); }
+.hs-anexo:last-child { border-bottom: 0; }
+.hs-anexo__ico { width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; background: var(--surface-2);
+  display: flex; align-items: center; justify-content: center; color: var(--ink-3); font-size: 15px; }
+.hs-anexo__meio { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hs-anexo__nome { font-size: 13px; font-weight: 600; color: var(--primary); text-decoration: none; overflow-wrap: anywhere; }
+.hs-anexo__nome:hover { text-decoration: underline; }
+.hs-anexo__meio .hs-sub { font-size: 12px; }
+.hs-anexo.is-falta .hs-anexo__nome { color: var(--ink-3); }
+.hs-anexo.is-falta .hs-sub { color: var(--alert-ink); }
+@media (max-width: 640px) {
+  .hs-gaveta--pagina { border-radius: 10px; }
+  .hs-numeros { grid-template-columns: 1fr; }
+  .hs-abas { overflow-x: auto; padding: 0 12px; }
+  .hs-gaveta__topo { flex-wrap: wrap; }
+}
+
+.hs-anx-cab .hs-rotulo { display: inline-flex; align-items: center; gap: 6px; }
+.hs-anx-novo { height: 32px; font-size: 12.5px; }
+/* Orçamentos da solicitação: na linha da lista e na gaveta */
+.hs-orc { display: block; margin-top: 2px; font-size: 11.5px; color: var(--primary-ink); }
+.hs-orc i { margin-right: 3px; }
+.hs-orcs li { align-items: center; }
+
+/* Olho do procedimento (OD/OE) antes do nome, e a data da cirurgia no MV. */
+.hs-olho {
+  display: inline-block; margin-right: 5px; padding: 1px 5px; border-radius: 4px;
+  background: var(--ink, #1f2937); color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: .03em;
+  vertical-align: 1px;
+}
+.hs-cirurgia { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+.hs-cirurgia.is-futura { color: #0f6e56; font-weight: 600; }
+
+/* Cartões do topo como filtro. */
+.hs-kpi--link { text-decoration: none; color: inherit; border: 1px solid transparent; cursor: pointer;
+  transition: border-color .12s, box-shadow .12s; }
+a.hs-kpi--link:hover, .hs-kpi--link:has(.hs-kpi__alvo:hover) { border-color: var(--primary-light, #8db4e8); }
+.hs-kpi--link.is-on { border-color: var(--primary, #1f4e79); box-shadow: inset 0 0 0 1px var(--primary, #1f4e79); }
+.hs-kpi--alerta.is-on { border-color: #b7791f; box-shadow: inset 0 0 0 1px #b7791f; }
+.hs-kpi__alvo { display: flex; flex-direction: column; gap: 2px; text-decoration: none; color: inherit; }
+.hs-kpi__sub { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.hs-kpi i.fa-xmark { font-size: 11px; margin-left: 4px; }
+.hs-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px;
+  background: #fff8ec; border: 1px solid #f3dcae; color: var(--warn-ink, #7a4d00); font-size: 12px; font-weight: 600; text-decoration: none; }
+.hs-chip:hover { border-color: #b7791f; }
+
+/* =============================================================================
+   Celular. Cabeçalho, barra de filtros e cabeçalho das colunas deixam de
+   grudar (a tela é pequena e o cabeçalho é alto); filtros empilham; cada
+   solicitação vira um cartão; a gaveta ocupa a tela toda.
+============================================================================= */
+@media (max-width: 900px) {
+  .hs-barra { position: static; margin-left: -16px; margin-right: -16px; padding: 0 16px; }
+  .hs-tabela__head { position: static; }
+  /* Acima da barra do menu (.nav-movel, z-index 60). */
+  .hs-fundo { z-index: 90; }
+  .hs-gaveta:not(.hs-gaveta--pagina) { z-index: 91; }
+}
+@media (max-width: 640px) {
+  .page-lead { font-size: 13px; margin: 0; }
+  .hs-periodo { width: 100%; }
+  .hs-periodo__btn { flex: 1 1 0; justify-content: center; height: 38px; padding: 0 4px; font-size: 12.5px; white-space: nowrap; }
+  .hs-kpis { gap: 8px; padding: 12px 0 14px; }
+  .hs-kpi { padding: 10px 12px; min-width: 0; }
+  .hs-kpi strong { font-size: 19px; }
+  .hs-kpi span, .hs-kpi small { font-size: 11.5px; overflow-wrap: anywhere; }
+
+  .hs-barra { gap: 8px; }
+  .hs-busca { flex: 1 1 100%; }
+  .hs-busca input { width: 100%; height: 44px; font-size: 16px; }
+  .hs-barra .field { flex: 1 1 100%; min-width: 0; width: 100%; max-width: none; height: 44px; font-size: 16px; }
+  .hs-mais { height: 44px; flex: 1 1 auto; justify-content: center; }
+  .hs-barra .link-btn { min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; }
+  .hs-chip { height: 36px; }
+  .hs-contagem { flex: 1 1 100%; margin-left: 0; }
+  .hs-mais-filtros { padding: 10px; }
+  .hs-mais-filtros .hs-rotulo { flex: 1 1 100%; justify-content: space-between; }
+  .hs-mais-filtros .hs-rotulo .field { flex: 0 1 62%; }
+  .hs-mais-filtros .btn { flex: 1 1 100%; min-height: 44px; }
+
+  /* Linha → cartão. Ordem dos filhos: paciente, médico, convênio,
+     procedimentos, etapa, seta. */
+  .hs-tabela__head { display: none; }
+  .hs-linha {
+    position: relative; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "pac pac" "med conv" "proc proc" "etapa etapa";
+    gap: 6px 12px; padding: 12px 40px 12px 16px; align-items: start;
+  }
+  .hs-linha > :nth-child(1) { grid-area: pac; }
+  .hs-linha > :nth-child(2) { grid-area: med; }
+  .hs-linha > :nth-child(3) { grid-area: conv; }
+  .hs-linha > :nth-child(4) { grid-area: proc; }
+  .hs-linha > :nth-child(5) { grid-area: etapa; }
+  .hs-linha > .hs-seta { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); }
+  .hs-paciente strong { white-space: normal; font-size: 14px; }
+  .hs-paciente small { white-space: normal; }
+  .hs-sub.hs-trunca { font-size: 12.5px; }
+  /* Em modo médico o médico é sempre ele mesmo: o convênio fica com a linha. */
+  .hs-tabela--medico .hs-linha { grid-template-areas: "pac pac" "conv conv" "proc proc" "etapa etapa"; }
+  .hs-tabela--medico .hs-linha > :nth-child(2) { display: none; }
+  .hs-etapa { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .hs-etapa small, .hs-cirurgia { white-space: normal; }
+
+  .hs-paginas { flex-direction: column; align-items: stretch; padding: 12px; }
+  .hs-paginas > span:first-child { text-align: center; }
+  .hs-paginas__links { flex-wrap: wrap; justify-content: center; }
+  .hs-paginas__links a, .hs-paginas__links span.is-on { min-width: 40px; height: 40px; }
+
+  /* Gaveta e página do detalhe. */
+  .hs-gaveta:not(.hs-gaveta--pagina) { width: 100vw; }
+  .hs-gaveta__topo { padding: 14px 16px 10px; flex-wrap: nowrap; }
+  .hs-gaveta__id h2 { font-size: 17px; overflow-wrap: anywhere; }
+  .hs-fechar { width: 44px; height: 44px; margin: -6px -8px 0 0; }
+  .hs-numeros { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 16px 12px; }
+  .hs-numeros > div:first-child { grid-column: 1 / -1; }
+  .hs-abas { scrollbar-width: none; }
+  .hs-abas::-webkit-scrollbar { display: none; }
+  .hs-abas button { flex: none; min-height: 44px; white-space: nowrap; }
+  .hs-corpo { padding: 14px 16px; }
+  .hs-dados { grid-template-columns: 104px minmax(0, 1fr); overflow-wrap: anywhere; }
+  .hs-procs li { flex-wrap: wrap; }
+  .hs-etapa-topo { flex-wrap: wrap; }
+  .hs-ver-coms { height: 36px; }
+  .hs-comentar__pe { flex-wrap: wrap; }
+  .hs-anexo__ico { width: 36px; height: 36px; }
+  .hs-gaveta--pagina { min-height: 0; }
+  .hs-voltar { min-height: 40px; }
+  #modal-auditoria.hs-aud { overflow-x: auto; }
+}

@@ -1,0 +1,347 @@
+{% extends "base_sga.html" %}
+{% set active = 'relatorios' %}
+{% block title %}Mapa de procedimentos · Relatórios · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-relatorios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-mapa-procedimentos.css', v='20261023e') }}">
+{% endblock %}
+
+{% macro sel(nome, rotulo, opcoes, atual) -%}
+<label class="mp-campo">
+  <span>{{ rotulo }}</span>
+  <select class="field" name="{{ nome }}" onchange="this.form.submit()">
+    {{ caller() }}
+    {% for valor, texto in opcoes %}<option value="{{ valor }}" {% if atual == valor|string %}selected{% endif %}>{{ texto }}</option>{% endfor %}
+  </select>
+</label>
+{%- endmacro %}
+
+{# Filtro de várias escolhas: caixinhas dentro de um menu. Fechar o menu (ou
+   "Aplicar") manda o formulário quando algo mudou. #}
+{% macro multi(nome, rotulo, opcoes, atuais, vazio) -%}
+{% set escolhidos = [] %}
+{% for v, t in opcoes %}{% if v|string in atuais %}{% set _ = escolhidos.append(t) %}{% endif %}{% endfor %}
+<div class="mp-campo">
+  <span>{{ rotulo }}</span>
+  <details class="mp-multi">
+    <summary class="field" title="{{ escolhidos|join(', ') }}">
+      <span class="mp-multi__txt">{% if not escolhidos %}{{ vazio }}{% elif escolhidos|length == 1 %}{{ escolhidos[0] }}{% else %}{{ escolhidos|length }} selecionados{% endif %}</span>
+      {% if escolhidos|length > 1 %}<b class="mp-multi__n">{{ escolhidos|length }}</b>{% endif %}
+      <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+    </summary>
+    <div class="mp-multi__painel">
+      {% if opcoes|length > 8 %}<input type="search" class="field mp-multi__busca" placeholder="Procurar" aria-label="Procurar {{ rotulo|lower }}">{% endif %}
+      <div class="mp-multi__acoes">
+        <button type="button" data-multi="todos">Marcar todos</button>
+        <button type="button" data-multi="nenhum">Limpar</button>
+      </div>
+      <div class="mp-multi__lista">
+        {% for v, t in opcoes %}
+        <label data-texto="{{ t|lower }}"><input type="checkbox" name="{{ nome }}" value="{{ v }}" {% if v|string in atuais %}checked{% endif %}> <span>{{ t }}</span></label>
+        {% else %}
+        <p class="mp-multi__vazio">Nada no período.</p>
+        {% endfor %}
+      </div>
+      <button type="submit" class="btn btn--primary mp-multi__aplicar">Aplicar</button>
+    </div>
+  </details>
+</div>
+{%- endmacro %}
+
+{% macro impressao_topo() %}
+<div class="mp-impressao-topo" aria-hidden="true">
+  <img src="{{ url_for('static', filename='img/maxday-logo-horizontal.png') }}" alt="">
+  <div><strong>MAPA DE PROCEDIMENTOS</strong><span>{{ periodo_txt }}{% if recorte %} · {{ recorte|join(' · ') }}{% endif %}</span></div>
+  <small>Emitido em {{ gerado }}{% if usuario %} por {{ usuario }}{% endif %}</small>
+</div>
+{% endmacro %}
+
+{% macro mapa_dias(dias, com_sala) %}
+{% for bloco in dias %}
+<section class="mp-dia">
+  <h2 class="mp-dia__titulo">{{ DIAS_SEMANA[bloco.dia.weekday()]|capitalize }}, {{ bloco.dia.strftime('%d/%m/%Y') }}
+    <small>{{ bloco.qt }} cirurgia{{ 's' if bloco.qt != 1 }}</small></h2>
+
+  {% for g in bloco.grupos %}
+  <article class="mp-grupo">
+    {% if g.titulo %}
+    <header class="mp-grupo__topo">
+      <strong>{{ g.titulo }}</strong>
+      <span>{{ g.qt }} cirurgia{{ 's' if g.qt != 1 }} · {{ g.duracao }} de sala{% if g.ini %} · {{ g.ini }}–{{ g.fim }}{% endif %}</span>
+      {% if g.sobrepoe %}<span class="mp-selo mp-selo--alerta"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{ g.sobrepoe }} em horário sobreposto</span>{% endif %}
+    </header>
+    {% endif %}
+    <table class="mp-tabela">
+      <thead>
+        <tr>
+          <th class="mp-c-hora">Hora</th>
+          {% if com_sala %}<th class="mp-c-sala">Sala</th>{% endif %}
+          <th class="mp-c-pac">Paciente</th>
+          <th class="mp-c-proc">Procedimento(s)</th>
+          <th class="mp-c-eq">Cirurgião · anestesista</th>
+          <th class="mp-c-conv">Convênio</th>
+          <th class="mp-c-reg">Regime</th>
+          <th class="mp-c-rec">Recursos</th>
+          <th class="mp-c-obs">Situação · observações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in g.linhas %}
+        <tr class="mp-sit--{{ r.SITUACAO }}{% if r.SOBREPOE %} is-sobrepoe{% endif %}">
+          <td class="mp-c-hora">
+            {% if r.SEM_HORA %}<span class="mp-sem-hora">Sem hora</span>
+            {% else %}<strong>{{ r.HORA }}</strong><small>até {{ r.FIM }}</small>{% endif %}
+            <small>{{ r.DURACAO }}</small>
+          </td>
+          {% if com_sala %}<td class="mp-c-sala">{{ r.SALA_NOME or '—' }}</td>{% endif %}
+          <td class="mp-c-pac">
+            <strong>{{ r.PACIENTE }}</strong>
+            <small>Pront. {{ r.CD_PACIENTE or '—' }} · Aviso {{ r.COD }}{% if r.ATENDIMENTO %} · Atend. {{ r.ATENDIMENTO }}{% endif %}</small>
+            <small>{% if r.IDADE is not none %}{{ r.IDADE }} anos · {% endif %}{{ r.NASCIMENTO_TXT or 'nascimento não informado' }}</small>
+            {% if f.tel and r.TELEFONE %}<small><i class="fa-solid fa-phone" aria-hidden="true"></i> {{ r.TELEFONE }}</small>{% endif %}
+          </td>
+          <td class="mp-c-proc">
+            {% for p in r.PROCS %}
+            <div class="mp-proc">
+              {% if p.tuss %}<code>{{ p.tuss }}</code>{% endif %}
+              <span>{{ p.nome }}</span>
+              {% if p.lado %}<em class="mp-lado mp-lado--{{ p.lado[0]|lower }}">{{ p.lado }}</em>{% endif %}
+            </div>
+            {% endfor %}
+          </td>
+          <td class="mp-c-eq">
+            <span>{{ r.CIRURGIAO or '—' }}</span>
+            <small>Anest.: {% if r.ANESTESISTA_TXT %}{{ r.ANESTESISTA_TXT }}{% else %}<span class="mp-falta">não informado</span>{% endif %}</small>
+            {% if r.ANESTESIA %}<small>{{ r.ANESTESIA|capitalize }}</small>{% endif %}
+          </td>
+          <td class="mp-c-conv">{{ r.CONVENIO or '—' }}</td>
+          <td class="mp-c-reg">{{ r.REGIME }}{% if r.ACOMODACAO %}<small>{{ r.ACOMODACAO }}</small>{% endif %}</td>
+          <td class="mp-c-rec">
+            {% for k in r.RECURSOS %}<span class="mp-rec" title="{{ recursos[k][0] }}"><i class="fa-solid {{ recursos[k][1] }}" aria-hidden="true"></i><b>{{ recursos[k][0] }}</b></span>{% endfor %}
+            {% if r.OPME_FORNECEDOR %}<small>OPME: {{ r.OPME_FORNECEDOR }}</small>{% endif %}
+            {% if r.EQUIPAMENTOS %}<small class="mp-equip" title="{{ r.EQUIPAMENTOS|join(', ') }}">{{ r.EQUIPAMENTOS|join(', ') }}</small>{% endif %}
+            {% if not r.RECURSOS and not r.EQUIPAMENTOS %}<span class="mp-vazio">—</span>{% endif %}
+          </td>
+          <td class="mp-c-obs">
+            <span class="mp-selo mp-sit-selo--{{ r.SITUACAO }}">{{ r.SITUACAO_NOME }}</span>
+            {% if r.SOBREPOE %}<span class="mp-selo mp-selo--alerta">Sobreposta</span>{% endif %}
+            {% if r.FASE %}<span class="mp-fase" style="--cor: {{ r.FASE_COR }}">SGA: {{ r.FASE }}</span>{% endif %}
+            {% if r.OBS_TXT %}<small class="mp-obs">{{ r.OBS_TXT }}</small>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </article>
+  {% endfor %}
+</section>
+{% endfor %}
+{% endmacro %}
+
+{% block header %}
+<header class="page-header mp-topo">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      {% if pode_relatorios %}<a class="rl-voltar" href="{{ url_for('relatorios.index') }}"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> Todos os relatórios</a>
+      {% else %}<a class="rl-voltar" href="/central/cirurgia"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> Mapa cirúrgico</a>{% endif %}
+      <h1 class="page-title">Mapa de procedimentos</h1>
+      <p class="page-lead">Programação do centro cirúrgico lida direto do MV · {{ periodo_txt }}{% if recorte %} · {{ recorte|join(' · ') }}{% endif %}</p>
+    </div>
+    <div class="page-actions">
+      {% set _base = '?' ~ qs_sem_pagina ~ ('&' if qs_sem_pagina else '') %}
+      <details class="mp-menu">
+        <summary class="btn btn--primary"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir <i class="fa-solid fa-chevron-down mp-menu__seta" aria-hidden="true"></i></summary>
+        <div class="mp-menu__lista">
+          <button type="button" onclick="window.print()"><i class="fa-solid fa-table-list" aria-hidden="true"></i> Como está na tela</button>
+          {% for k, n in paginas.items() %}
+          <a href="{{ _base }}pagina={{ k }}&imprimir=1"><i class="fa-solid {{ 'fa-user-doctor' if k == 'cirurgiao' else 'fa-stethoscope' }}" aria-hidden="true"></i> Uma página por {{ n|lower }}</a>
+          {% endfor %}
+        </div>
+      </details>
+      <details class="mp-menu">
+        <summary class="btn rl-btn-pdf"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> PDF <i class="fa-solid fa-chevron-down mp-menu__seta" aria-hidden="true"></i></summary>
+        <div class="mp-menu__lista">
+          <a href="?{{ qs_pdf }}" target="_blank" rel="noopener"><i class="fa-solid fa-table-list" aria-hidden="true"></i> Como está na tela</a>
+          {% for k, n in paginas.items() %}
+          <a href="{{ _base }}pagina={{ k }}&formato=pdf" target="_blank" rel="noopener"><i class="fa-solid {{ 'fa-user-doctor' if k == 'cirurgiao' else 'fa-stethoscope' }}" aria-hidden="true"></i> Uma página por {{ n|lower }}</a>
+          {% endfor %}
+        </div>
+      </details>
+      <a class="btn rl-btn-excel" href="?{{ qs_xlsx }}"><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Excel</a>
+      <button type="button" class="btn" id="mpCopiar"><i class="fa-solid fa-link" aria-hidden="true"></i> Copiar link</button>
+    </div>
+  </div>
+
+  <form class="mp-filtros" method="get" id="mpFiltros">
+    <div class="mp-linha">
+      <input type="hidden" name="periodo" value="{{ f.periodo }}" id="mpPeriodo">
+      <nav class="rl-seg" aria-label="Período">
+        {% for k, n in periodos.items() %}
+        <button type="button" data-periodo="{{ k }}" class="{% if f.periodo == k %}is-on{% endif %}"
+                aria-pressed="{{ 'true' if f.periodo == k else 'false' }}">{{ n }}</button>
+        {% endfor %}
+      </nav>
+      <span class="mp-datas" id="mpDatas" {% if f.periodo != 'custom' %}hidden{% endif %}>
+        <input class="field" type="date" name="de" value="{{ f.de.isoformat() }}" aria-label="De">
+        <span>até</span>
+        <input class="field" type="date" name="ate" value="{{ f.ate.isoformat() }}" aria-label="Até">
+        <button class="btn" type="submit">Aplicar</button>
+      </span>
+      <label class="mp-busca">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" name="q" value="{{ f.q }}" placeholder="Paciente, prontuário, aviso ou procedimento" aria-label="Buscar">
+      </label>
+    </div>
+
+    <div class="mp-linha">
+      {% call sel('centro', 'Centro', op.centros, f.centro) %}<option value="">Todos</option>{% endcall %}
+      {{ multi('sala', 'Sala', op.salas, f.sala, 'Todas') }}
+      {% if not modo_medico %}
+      {{ multi('cirurgiao', 'Cirurgião', op.cirurgioes, f.cirurgiao, 'Todos') }}
+      {% endif %}
+      {{ multi('esp', 'Especialidade', op.especialidades, f.esp, 'Todas') }}
+      {{ multi('convenio', 'Convênio', d.convenios, f.convenio, 'Todos') }}
+      {{ multi('anest', 'Anestesista', op.anestesistas, f.anest, 'Todos') }}
+      {% call sel('regime', 'Regime', regimes.items(), f.regime) %}<option value="">Todos</option>{% endcall %}
+      {% call sel('agrupar', 'Agrupar por', agrupamentos.items(), f.agrupar) %}{% endcall %}
+      {% call sel('pagina', 'Uma página por', paginas.items(), f.pagina) %}<option value="">Não separar</option>{% endcall %}
+    </div>
+
+    <div class="mp-linha mp-linha--fina">
+      <fieldset class="mp-sits">
+        <legend>Situação</legend>
+        {% for k, n in situacoes.items() %}
+        <label class="mp-chip mp-sit--{{ k }}"><input type="checkbox" name="sit" value="{{ k }}" {% if k in f.sit %}checked{% endif %} onchange="this.form.submit()"> {{ n }}</label>
+        {% endfor %}
+      </fieldset>
+      <input type="hidden" name="tel" value="{{ '1' if f.tel else '0' }}" id="mpTel">
+      <label class="mp-chip"><input type="checkbox" id="mpTelCb" {% if f.tel %}checked{% endif %}> Mostrar telefone</label>
+      <a class="mp-limpar" href="{{ url_for('relatorios.mapa_procedimentos') }}">Limpar filtros</a>
+      <span class="rl-atualizado">Gerado em {{ gerado }}</span>
+    </div>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{% set res = d.resumo %}
+
+<div class="rl-kpis mp-kpis">
+  <div class="rl-kpi"><span>Cirurgias</span><strong>{{ res.total }}</strong><small>{% if res.fora %}+ {{ res.fora }} cancelada/suspensa{{ 's' if res.fora != 1 }}{% else %}no recorte{% endif %}</small></div>
+  <div class="rl-kpi"><span>Salas · cirurgiões</span><strong>{{ res.salas }} · {{ res.cirurgioes }}</strong><small>em uso</small></div>
+  <div class="rl-kpi"><span>Horas de sala</span><strong>{{ res.horas }}</strong><small>tempo previsto</small></div>
+  <div class="rl-kpi"><span>Regime</span><strong>{{ res.amb }} · {{ res.hd }}</strong><small>ambulatorial · hospital-dia/internação</small></div>
+  <div class="rl-kpi mp-kpi--atencao {% if res.sobrepoe or res.sem_anestesista %}is-on{% endif %}">
+    <span>Pedem atenção</span>
+    <strong>{{ res.sobrepoe + res.sem_anestesista }}</strong>
+    <small>{{ res.sobrepoe }} em horário sobreposto · {{ res.sem_anestesista }} hosp.-dia sem anestesista</small>
+  </div>
+</div>
+
+{% if not d.linhas %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhuma cirurgia neste recorte</div>
+  <p class="empty__text">Troque o período ou tire algum filtro acima.</p>
+</div>
+{% endif %}
+
+{% if d.paginas %}
+{% set interno = 'sala' if f.agrupar == f.pagina else f.agrupar %}
+{% for pg in d.paginas %}
+<section class="mp-pagina">
+  {{ impressao_topo() }}
+  <h2 class="mp-pagina__titulo"><span>{{ paginas[f.pagina] }}</span> {{ pg.titulo }}
+    <small>{{ pg.resumo.total }} cirurgia{{ 's' if pg.resumo.total != 1 }} · {{ pg.resumo.horas }} de sala</small></h2>
+  {{ mapa_dias(pg.dias, interno != 'sala') }}
+</section>
+{% endfor %}
+{% else %}
+{{ impressao_topo() }}
+{{ mapa_dias(d.dias, f.agrupar != 'sala') }}
+{% endif %}
+
+{% if d.linhas %}
+<p class="mp-rodape">
+  Total: {{ res.total }} cirurgia{{ 's' if res.total != 1 }} · {{ res.salas }} sala{{ 's' if res.salas != 1 }} ·
+  {{ res.horas }} de sala · Ambulatorial {{ res.amb }} · Hospital-dia/internação {{ res.hd }}.
+  Horário e sala vêm da agenda cirúrgica do MV (transferências já aplicadas).
+</p>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var form = document.getElementById('mpFiltros');
+  document.querySelectorAll('[data-periodo]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.getElementById('mpPeriodo').value = b.dataset.periodo;
+      if (b.dataset.periodo === 'custom') {
+        document.querySelectorAll('[data-periodo]').forEach(function (x) {
+          x.classList.toggle('is-on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+        });
+        document.getElementById('mpDatas').hidden = false;
+        return;
+      }
+      form.submit();
+    });
+  });
+  document.getElementById('mpTelCb').addEventListener('change', function (e) {
+    document.getElementById('mpTel').value = e.target.checked ? '1' : '0';
+    form.submit();
+  });
+  // Veio do menu "Imprimir › uma página por…": abre a impressão sozinho e
+  // tira o imprimir=1 da URL, para atualizar a tela não imprimir de novo.
+  {% if imprimir %}
+  history.replaceState(null, '', location.href.replace(/([?&])imprimir=1&?/, '$1').replace(/[?&]$/, ''));
+  window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });
+  {% endif %}
+  document.querySelectorAll('.mp-menu').forEach(function (m) {
+    m.addEventListener('toggle', function () {
+      if (m.open) document.querySelectorAll('.mp-menu').forEach(function (o) { if (o !== m) o.open = false; });
+    });
+  });
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('.mp-menu[open], .mp-multi[open]').forEach(function (m) { if (!m.contains(e.target)) m.open = false; });
+  });
+  document.querySelectorAll('.mp-multi').forEach(function (m) {
+    var caixas = Array.prototype.slice.call(m.querySelectorAll('input[type=checkbox]'));
+    var antes = '';
+    function estado() { return caixas.map(function (c) { return c.checked ? 1 : 0; }).join(''); }
+    m.addEventListener('toggle', function () {
+      if (m.open) {
+        antes = estado();
+        document.querySelectorAll('.mp-multi, .mp-menu').forEach(function (o) { if (o !== m) o.open = false; });
+        var busca = m.querySelector('.mp-multi__busca');
+        if (busca) busca.focus();
+      } else if (estado() !== antes) {
+        form.submit();
+      }
+    });
+    m.querySelectorAll('[data-multi]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        caixas.forEach(function (c) {
+          if (!c.closest('label').hidden) c.checked = b.dataset.multi === 'todos';
+        });
+      });
+    });
+    var busca = m.querySelector('.mp-multi__busca');
+    if (busca) busca.addEventListener('input', function () {
+      var t = busca.value.trim().toLowerCase();
+      m.querySelectorAll('.mp-multi__lista label').forEach(function (l) {
+        l.hidden = t && l.dataset.texto.indexOf(t) < 0;
+      });
+    });
+  });
+  document.getElementById('mpCopiar').addEventListener('click', function (e) {
+    var b = e.currentTarget, txt = b.innerHTML;
+    navigator.clipboard.writeText(location.href).then(function () {
+      b.textContent = 'Link copiado';
+      setTimeout(function () { b.innerHTML = txt; }, 1600);
+    });
+  });
+})();
+</script>
+{% endblock %}

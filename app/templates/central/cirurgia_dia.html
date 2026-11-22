@@ -1,0 +1,851 @@
+{% extends "base_sga.html" %}
+{% import '_macros/fmt.html' as fmt %}
+{% set active = 'centro_cirurgico' %}
+{% block title %}Centro cirúrgico do dia · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}?v=20261013a">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-centro-dia.css', v='20261026e') }}">
+<style>.cd-cal .mc-cal__abrir { white-space: nowrap; }</style>
+{% endblock %}
+
+
+{#- Etapa de cada cirurgia (a rota já manda em c.etapa; o cálculo aqui é só reserva) -#}
+{% macro etapa(c) -%}
+  {%- if c.etapa -%}{{ c.etapa }}
+  {%- elif c.situacao == 'R' -%}realizada
+  {%- elif c.atendimento and (c.mov_status or 0) >= 3 -%}centro
+  {%- elif c.atendimento -%}admitido
+  {%- else -%}aguardando{%- endif -%}
+{%- endmacro %}
+{#- Passou do horário: não realizada → "atrasada"; realizada sem alta no MV → "sem-alta" -#}
+{% macro atencao(c) -%}
+  {%- set _passou = agora and agora > (c.fim or c.inicio) -%}
+  {%- if c.situacao != 'R' and _passou -%}atrasada
+  {%- elif c.situacao == 'R' and _passou and 'alta' in c and not c.alta -%}sem-alta
+  {%- endif -%}
+{%- endmacro %}
+{% macro contar(cirurgias) -%}
+  {%- set ns = namespace(aguardando=0, admitido=0, centro=0, realizada=0) -%}
+  {%- for c in cirurgias -%}{%- set e = etapa(c) -%}
+    {%- if e == 'aguardando' %}{% set ns.aguardando = ns.aguardando + 1 %}{% elif e == 'admitido' %}{% set ns.admitido = ns.admitido + 1 %}{% elif e == 'centro' %}{% set ns.centro = ns.centro + 1 %}{% else %}{% set ns.realizada = ns.realizada + 1 %}{% endif -%}
+  {%- endfor -%}
+  {{ ns.aguardando }},{{ ns.admitido }},{{ ns.centro }},{{ ns.realizada }}
+{%- endmacro %}
+
+{% block header %}
+{% set total = cirurgias|length %}{% set _q = contar(cirurgias).split(',') %}{% set n = contagem or {'aguardando': _q[0]|int, 'admitido': _q[1]|int, 'centro': _q[2]|int, 'realizada': _q[3]|int} %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row"><h1 class="page-title">Centro cirúrgico do dia · Oftalmologia</h1></div>
+      <div class="page-counters">
+        <span>{{ dia_extenso }}</span><span class="sep"></span>
+        <span><strong>{{ total }}</strong> cirurgia{{ 's' if total != 1 }}</span>
+        {% if total %}<span class="sep"></span><span><strong>{{ ((n.realizada * 100) / total)|round|int }}%</strong> concluído</span>{% endif %}
+      </div>
+    </div>
+    <div class="page-actions cd-nav">
+      <div class="cd-nav__dia">
+        <a class="btn" href="?data={{ anterior }}" aria-label="Dia anterior" title="Dia anterior"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></a>
+        {# Calendário do mês com quantas cirurgias há em cada dia (o mesmo do mapa). #}
+        <div class="mc-cal cd-cal" id="mcCal" data-dia="{{ dia.isoformat() }}" data-hoje="{{ hoje }}">
+          <button type="button" class="btn mc-cal__abrir" id="mcCalBtn" aria-haspopup="dialog" aria-expanded="false"
+                  aria-controls="mcCalPainel" title="Escolher o dia no calendário">
+            <i class="fa-regular fa-calendar" aria-hidden="true"></i> {{ dia.strftime('%d/%m/%Y') }}
+            <i class="fa-solid fa-chevron-down mc-cal__seta" aria-hidden="true"></i></button>
+          <div class="mc-cal__painel" id="mcCalPainel" role="dialog" aria-label="Calendário de cirurgias" hidden>
+            <div class="mc-cal__topo">
+              <button type="button" class="btn" data-cal-mes="-1" aria-label="Mês anterior"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+              <strong class="mc-cal__mes" id="mcCalMes"></strong>
+              <button type="button" class="btn" data-cal-mes="1" aria-label="Próximo mês"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+            </div>
+            <div class="mc-cal__semana" aria-hidden="true">
+              <span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>
+            </div>
+            <div class="mc-cal__grade" id="mcCalGrade"></div>
+            <p class="mc-cal__rodape" id="mcCalRodape"></p>
+          </div>
+        </div>
+        <a class="btn" href="?data={{ seguinte }}" aria-label="Próximo dia" title="Próximo dia"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+      </div>
+      <a class="btn cd-nav__hoje {{ 'is-hoje' if dia.isoformat() == hoje }}" href="?data={{ hoje }}">Hoje</a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{% set total = cirurgias|length %}{% set _q = contar(cirurgias).split(',') %}{% set n = contagem or {'aguardando': _q[0]|int, 'admitido': _q[1]|int, 'centro': _q[2]|int, 'realizada': _q[3]|int} %}
+{% set ROTULO = rotulo_etapa or {'aguardando': 'Aguardando admissão', 'admitido': 'Admitido', 'centro': 'No centro cirúrgico', 'realizada': 'Realizada'} %}
+{% set pode_mv = recepcionista is not none %}
+
+{% if erro %}
+<div class="cd-faixa cd-faixa--alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><div>{{ erro }}</div></div>
+{% endif %}
+{% if pode_mv and not gravacao %}
+<div class="cd-faixa cd-faixa--warn"><i class="fa-solid fa-flask" aria-hidden="true"></i>
+  <div><strong>Modo simulação.</strong> Os botões rodam tudo no MV e desfazem no fim: você vê o resultado real
+  (nº do atendimento, recusa do convênio…), mas nada fica gravado. Para gravar, ligue
+  <code>SGC_CENTRO_CIRURGICO_MV=1</code> — ou use o modo Treinamento.</div></div>
+{% endif %}
+{% if not pode_mv %}
+<div class="cd-faixa cd-faixa--info"><i class="fa-solid fa-eye" aria-hidden="true"></i>
+  <div><strong>Somente consulta.</strong> Para admitir e vincular é preciso estar cadastrado em
+  <strong>Configurações › Recepcionistas</strong>, com o seu usuário do MV — é ele que fica registrado no MV.</div></div>
+{% endif %}
+
+{% if total %}
+{% set _at = namespace(atrasada=0, sem_alta=0) %}
+{% for c in cirurgias %}{% set a = atencao(c) %}{% if a == 'atrasada' %}{% set _at.atrasada = _at.atrasada + 1 %}{% elif a == 'sem-alta' %}{% set _at.sem_alta = _at.sem_alta + 1 %}{% endif %}{% endfor %}
+{% if _at.atrasada or _at.sem_alta %}
+<div class="cd-faixa cd-faixa--alert cd-faixa--atencao"><i class="fa-solid fa-clock" aria-hidden="true"></i>
+  <div><strong>{{ _at.atrasada + _at.sem_alta }} cirurgia{{ 's' if (_at.atrasada + _at.sem_alta) != 1 }} precisa{{ 'm' if (_at.atrasada + _at.sem_alta) != 1 }} de atenção.</strong>
+  {% if _at.atrasada %}{{ _at.atrasada }} já passo{{ 'u' if _at.atrasada == 1 else 'ram' }} do horário sem realização{% endif %}{% if _at.atrasada and _at.sem_alta %} · {% endif %}{% if _at.sem_alta %}{{ _at.sem_alta }} realizada{{ 's' if _at.sem_alta != 1 }} sem alta do paciente{% endif %}.
+  <button type="button" class="cd-faixa__btn js-ver-atencao">Ver só essas</button></div></div>
+{% endif %}
+<div class="cd-resumo" role="group" aria-label="Filtrar por etapa">
+  <button type="button" class="cd-kpi is-ativo" data-filtro="">
+    <span class="cd-kpi__rot"><i class="fa-solid fa-list" aria-hidden="true"></i> Todas</span>
+    <span class="cd-kpi__val">{{ total }}</span></button>
+  {% for k, v in [('aguardando', n.aguardando), ('admitido', n.admitido), ('centro', n.centro), ('realizada', n.realizada)] %}
+  <button type="button" class="cd-kpi" data-filtro="{{ k }}">
+    <span class="cd-kpi__rot"><span class="cd-ponto st-{{ k }}"></span> {{ ROTULO[k] }}</span>
+    <span class="cd-kpi__val">{{ v }}</span></button>
+  {% endfor %}
+  <button type="button" class="cd-kpi cd-kpi--atencao {{ 'tem' if (_at.atrasada or _at.sem_alta) }}" data-filtro="atencao">
+    <span class="cd-kpi__rot"><i class="fa-solid fa-clock" aria-hidden="true"></i> Atrasadas / sem alta</span>
+    <span class="cd-kpi__val">{{ _at.atrasada + _at.sem_alta }}</span></button>
+</div>
+<div class="cd-progresso" aria-hidden="true">
+  {% for k, v in [('realizada', n.realizada), ('centro', n.centro), ('admitido', n.admitido), ('aguardando', n.aguardando)] %}
+  {% if v %}<span class="st-{{ k }}" style="width:{{ (v * 100 / total)|round(2) }}%" title="{{ ROTULO[k] }}: {{ v }}"></span>{% endif %}
+  {% endfor %}
+</div>
+
+<div class="cd-barra">
+  <label class="cd-busca"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+    <input class="field js-busca" type="search" placeholder="Buscar paciente, prontuário, cirurgião, aviso…" aria-label="Buscar"></label>
+  {# Filtros da lista do dia: as opções saem das próprias cirurgias do dia, então
+     nunca aparece opção que esvazia a lista. Combinam com a etapa e a busca. #}
+  {% set _conv = cirurgias|map(attribute='convenio')|select|unique|sort|list %}
+  {% set _proc = [] %}{% for c in cirurgias %}{% for p in c.procedimentos %}{% if p.nome and p.nome not in _proc %}{% set _ = _proc.append(p.nome) %}{% endif %}{% endfor %}{% endfor %}
+  {% set _cir = cirurgias|map(attribute='cirurgiao')|select|unique|sort|list %}
+  {% set _sala = cirurgias|map(attribute='sala')|select|unique|sort|list %}
+  <div class="cd-filtros" role="group" aria-label="Filtros">
+    <select class="field js-f" data-f="convenio" aria-label="Convênio">
+      <option value="">Todos os convênios</option>{% for v in _conv %}<option value="{{ v }}">{{ v }}</option>{% endfor %}</select>
+    <select class="field js-f" data-f="proc" aria-label="Procedimento">
+      <option value="">Todos os procedimentos</option>{% for v in _proc|sort %}<option value="{{ v }}">{{ v }}</option>{% endfor %}</select>
+    <select class="field js-f" data-f="cirurgiao" aria-label="Cirurgião">
+      <option value="">Todos os cirurgiões</option>{% for v in _cir %}<option value="{{ v }}">{{ v }}</option>{% endfor %}</select>
+    {% if _sala|length > 1 %}
+    <select class="field js-f" data-f="sala" aria-label="Sala">
+      <option value="">Todas as salas</option>{% for v in _sala %}<option value="{{ v }}">{{ v }}</option>{% endfor %}</select>
+    {% endif %}
+    <select class="field js-f" data-f="turno" aria-label="Turno">
+      <option value="">Dia todo</option><option value="manha">Manhã (até 12h)</option>
+      <option value="tarde">Tarde (12h–18h)</option><option value="noite">Noite (após 18h)</option></select>
+    <select class="field js-f" data-f="pend" aria-label="Pendências">
+      <option value="">Com e sem pendência</option><option value="sim">Com pendência</option><option value="nao">Sem pendência</option></select>
+    <button type="button" class="btn js-limpar" hidden>Limpar filtros</button>
+    <span class="cd-contagem js-contagem" aria-live="polite"></span>
+  </div>
+  {% if pode_mv %}
+  <div class="cd-quem" title="As ações ficam registradas no MV com este usuário">
+    <span class="cd-quem__av">{{ (recepcionista.Nome or '?').split()[0][:1] }}{{ ((recepcionista.Nome or '').split()[-1] or '')[:1] }}</span>
+    <span>Ações em nome de <strong>{{ recepcionista.Nome }}</strong> · MV <span class="cd-mono">{{ recepcionista.UsuarioMV }}</span></span>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if not cirurgias %}
+<div class="cd-vazio"><i class="fa-regular fa-calendar-xmark" aria-hidden="true"></i>
+  <strong>Nenhuma cirurgia de oftalmologia neste dia</strong>
+  Use as setas no topo para navegar entre os dias.</div>
+{% else %}
+<div class="cd-lista">
+  {% for c in cirurgias %}
+  {% set real = c.situacao == 'R' %}
+  {% set e = etapa(c) %}
+  {% set busca = [c.paciente, c.cd_paciente, c.cpf, (fmt.cpf(c.cpf) if c.cpf else ''), c.telefone, c.cirurgiao, c.aviso, c.atendimento, c.convenio]|select|join(' ') %}
+  {% set _h = c.inicio.hour %}
+  {% set at = atencao(c) %}
+  {% set _lim = c.fim or c.inicio %}
+  <div class="cd-item st-{{ e }} {{ 'is-' ~ at if at }}" data-etapa="{{ e }}" data-busca="{{ busca|lower }}"
+       data-atencao="{{ at }}" data-fim="{{ _lim.strftime('%Y-%m-%dT%H:%M:59') }}" data-real="{{ '1' if real else '' }}"
+       data-convenio="{{ c.convenio or '' }}" data-cirurgiao="{{ c.cirurgiao or '' }}" data-sala="{{ c.sala or '' }}"
+       data-proc="{{ c.procedimentos|map(attribute='nome')|select|join('|') }}"
+       data-turno="{{ 'manha' if _h < 12 else ('tarde' if _h < 18 else 'noite') }}"
+       data-pend="{{ 'sim' if (c.pendencias and not real) else 'nao' }}">
+    <div class="cd-trilho">
+      <div class="cd-hora">{{ c.inicio.strftime('%H:%M') }}</div>
+      {% if c.fim %}
+      <div class="cd-hora-fim">até {{ c.fim.strftime('%H:%M') }}</div>
+      {% set mins = (((c.fim - c.inicio).total_seconds() // 60) + 1)|int %}
+      {% if mins > 1 %}<span class="cd-dur">{% if mins >= 60 %}{{ mins // 60 }}h{% if mins % 60 %}{{ '%02d'|format(mins % 60) }}{% endif %}{% else %}{{ mins }} min{% endif %}</span>{% endif %}
+      {% endif %}
+    </div>
+
+    <article class="cd-card" data-aviso="{{ c.aviso }}">
+      <div class="cd-corpo">
+        {% if not real %}
+        <div class="cd-alerta cd-alerta--atrasada js-alerta-atraso" {{ '' if at == 'atrasada' else 'hidden' }}>
+          <i class="fa-solid fa-clock" aria-hidden="true"></i>
+          <span>Horário terminou às <b>{{ _lim.strftime('%H:%M') }}</b> <span class="js-ha"></span> e a cirurgia ainda não tem realização.
+            <b>Dar realização e alta ao paciente.</b></span>
+        </div>
+        {% elif at == 'sem-alta' %}
+        <div class="cd-alerta cd-alerta--sem-alta">
+          <i class="fa-solid fa-door-open" aria-hidden="true"></i>
+          <span>Cirurgia realizada, mas o atendimento <b>{{ c.atendimento }}</b> ainda está <b>sem alta</b> no MV. Dar alta ao paciente.</span>
+        </div>
+        {% endif %}
+        <div class="cd-topo">
+          <div>
+            <div class="cd-nome">{{ c.paciente }}</div>
+            <div class="cd-meta">
+              {% if c.cd_paciente %}<span><i class="fa-solid fa-hashtag" aria-hidden="true"></i>pront. <span class="cd-mono">{{ c.cd_paciente }}</span></span>
+              {% else %}<span class="is-alert"><i class="fa-solid fa-user-xmark" aria-hidden="true"></i>sem cadastro no MV</span>{% endif %}
+              {% if c.nascimento %}<span><i class="fa-solid fa-cake-candles" aria-hidden="true"></i>{{ c.nascimento.strftime('%d/%m/%Y') }} · {{ fmt.idade(c.nascimento, dia)|trim }} anos{% if c.sexo %} · {{ {'M': 'Masculino', 'F': 'Feminino'}.get(c.sexo, c.sexo) }}{% endif %}</span>{% endif %}
+              {% if c.cpf %}<span><i class="fa-regular fa-id-card" aria-hidden="true"></i><span class="cd-mono">{{ fmt.cpf(c.cpf) }}</span></span>{% endif %}
+              {% if c.telefone %}<span><i class="fa-solid fa-phone" aria-hidden="true"></i>{{ fmt.telefone(c.telefone) }}</span>{% endif %}
+            </div>
+          </div>
+          <div class="cd-topo__dir">
+            <span class="cd-status">{{ ROTULO[e] }}</span>
+            <span class="cd-aviso-n">{{ c.sala or 'sem sala' }} · aviso <span class="cd-mono">{{ c.aviso }}</span>
+              {%- if c.atendimento %} · atendimento <span class="cd-mono">{{ c.atendimento }}</span>{% endif %}</span>
+          </div>
+        </div>
+
+        <div class="cd-chips">
+          {% if c.atendimento %}<span class="chip chip--muted"><i class="fa-solid fa-file-medical" aria-hidden="true"></i> atendimento {{ c.atendimento }}</span>{% endif %}
+          {% if c.mov_nome and not real %}<span class="chip chip--info"><i class="fa-solid fa-person-walking" aria-hidden="true"></i> {{ c.mov_nome }}</span>{% endif %}
+          {% if c.atendimento and not real %}
+            {% if c.proc_na_conta %}<span class="chip chip--ok"><i class="fa-solid fa-check" aria-hidden="true"></i> procedimento na conta</span>
+            {% else %}<span class="chip chip--warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> procedimento fora da conta</span>{% endif %}
+          {% endif %}
+        </div>
+
+        <div class="cd-proc">
+          {% for p in c.procedimentos %}
+          <div class="cd-proc__linha">
+            {% if p.lado %}<span class="cd-lado" title="Lado">{{ p.lado }}</span>{% endif %}
+            <span>{{ p.nome }}</span>
+            {% if p.pro_fat %}<span class="cd-proc__cod">{{ p.pro_fat }}</span>{% endif %}
+          </div>
+          {% else %}<div class="cd-proc__linha cd-vazio-v">Sem procedimento no aviso</div>{% endfor %}
+        </div>
+
+        <dl class="cd-campos">
+          <div><dt>Cirurgião</dt><dd>{{ c.cirurgiao or '—' }}{% if c.crm %}<small>CRM {{ c.crm }}</small>{% endif %}</dd></div>
+          <div><dt>Anestesista</dt><dd class="{{ '' if c.anestesista else 'cd-vazio-v' }}">{{ c.anestesista or '—' }}</dd></div>
+          <div><dt>Convênio</dt><dd>{{ c.convenio or '—' }}{% if c.plano %}<small>{{ c.plano }}</small>{% endif %}</dd></div>
+          <div><dt>Carteira</dt><dd class="cd-mono {{ '' if c.carteira else 'cd-vazio-v' }}">{{ c.carteira or '—' }}{% if c.carteira_validade %}<small>válida até {{ c.carteira_validade.strftime('%d/%m/%Y') }}</small>{% endif %}</dd></div>
+          <div><dt>Guia</dt><dd class="cd-mono {{ '' if c.guia else 'cd-vazio-v' }}">{{ c.guia or '—' }}{% if c.guia_nr or c.guia_senha %}<small>{% if c.guia_nr %}nº {{ c.guia_nr }}{% endif %}{% if c.guia_nr and c.guia_senha %} · {% endif %}{% if c.guia_senha %}senha {{ c.guia_senha }}{% endif %}</small>{% endif %}</dd></div>
+          <div><dt>CID</dt><dd class="cd-mono {{ '' if c.cid else 'cd-vazio-v' }}">{{ fmt.cid(c.cid) }}</dd></div>
+          {% if 'alta' in c and c.atendimento %}
+          <div class="cd-campo-alta {{ 'is-ok' if c.alta else 'is-falta' }}"><dt>Alta</dt>
+            <dd>{% if c.alta %}<i class="fa-solid fa-circle-check" aria-hidden="true"></i> {{ c.alta.strftime('%d/%m %H:%M') }}{% if c.alta_por or c.alta_motivo %}<small>{{ [c.alta_motivo, c.alta_por]|select|join(' · ') }}</small>{% endif %}
+              {% else %}<i class="fa-regular fa-circle" aria-hidden="true"></i> sem alta{% if c.alta_medica %}<small>alta médica {{ c.alta_medica.strftime('%d/%m %H:%M') }}</small>{% endif %}{% endif %}</dd></div>
+          {% endif %}
+        </dl>
+
+        {% if c.obs %}
+        <div class="cd-obs">
+          <div class="cd-obs__txt"><span class="cd-obs__rot">Obs.</span>{{ c.obs }}</div>
+          <button type="button" class="cd-obs__mais js-obs" hidden>ver mais</button>
+        </div>
+        {% endif %}
+
+        {% if c.pendencias and not real %}
+        <ul class="cd-pend">{% for p in c.pendencias %}<li>{{ p }}</li>{% endfor %}</ul>
+        {% endif %}
+
+        {% set hist = historico.get(c.aviso) or [] %}
+        {% if hist %}
+        <details class="cd-hist">
+          <summary>{{ hist|length }} registro{{ 's' if hist|length != 1 }} · último: <b>{{ hist[0].Acao }}</b> por {{ hist[0].UsuarioNome or '—' }} em {{ hist[0].DataHora.strftime('%d/%m %H:%M') }}{% if not hist[0].Gravado %} · {{ 'recusado' if hist[0].Erro else 'simulação' }}{% endif %}</summary>
+          <ol>
+            {% for h in hist %}
+            <li class="{{ 'is-erro' if h.Erro else ('is-ok' if h.Gravado) }}"><span class="cd-mono">{{ h.DataHora.strftime('%d/%m %H:%M') }}</span> · <b>{{ h.Acao }}</b> · {{ h.UsuarioNome or '—' }} (MV {{ h.UsuarioMV or '—' }}) ·
+              {% if h.Erro %}<span class="is-erro-txt">recusado: {{ h.Erro }}</span>{% elif h.Gravado %}gravado — {{ h.Resultado }}{% else %}simulação — {{ h.Resultado }}{% endif %}</li>
+            {% endfor %}
+          </ol>
+        </details>
+        {% endif %}
+      </div>
+
+      <div class="cd-acoes">
+        {% set feitas = {'aguardando': 0, 'admitido': 1, 'centro': 2, 'realizada': 3}[e] + (1 if (real and c.alta) else 0) %}
+        <ol class="cd-etapas" aria-label="Etapas">
+          {% for rot in (['Admitido', 'No centro', 'Realizada', 'Alta'] if 'alta' in c else ['Admitido', 'No centro', 'Realizada']) %}
+          <li class="cd-etapa {{ 'is-feita' if loop.index <= feitas else ('is-atual' if loop.index == feitas + 1) }}">
+            <b>{% if loop.index <= feitas %}<i class="fa-solid fa-check" aria-hidden="true"></i>{% else %}{{ loop.index }}{% endif %}</b>{{ rot }}</li>
+          {% endfor %}
+        </ol>
+
+        {% if c.atendimento and (doc_ficha or doc_termos or doc_descricoes) %}
+        <div class="cd-docs">
+          <button type="button" class="btn {{ 'btn--primary' if e == 'admitido' }} js-docs"
+                  data-atendimento="{{ c.atendimento }}" data-descricao="{{ c.descricao.codigo if c.descricao }}">
+            <i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir documentos</button>
+        </div>
+        {% endif %}
+
+        {% if not real and c.atendimento and pode_desfazer %}
+          <button type="button" class="btn btn--sm js-desfazer" title="Admitiu o paciente errado ou por engano? Exclui o atendimento {{ c.atendimento }} e volta o aviso para antes da admissão"
+                  data-atendimento="{{ c.atendimento }}" style="color:var(--alert-ink)">
+            <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Desfazer admissão</button>
+        {% endif %}
+        {% if not real %}
+          {% if not c.atendimento %}
+          {% if pode_mv and not c.cd_paciente and c.situacao == 'G' %}
+          <button type="button" class="btn js-paciente" data-nome="{{ c.paciente or '' }}" data-convenio-cod="{{ c.cd_convenio or '' }}">
+            <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Vincular cadastro do paciente</button>
+          {% endif %}
+          <button type="button" class="btn {{ 'btn--primary' if c.acoes.admitir }} js-acao" data-acao="admitir"
+                  data-cd-paciente="{{ c.cd_paciente or '' }}" data-nome="{{ c.paciente or '' }}"
+                  data-pac-info="{{ ['pront. ' ~ c.cd_paciente if c.cd_paciente, c.nascimento.strftime('%d/%m/%Y') if c.nascimento, ('CPF ' ~ fmt.cpf(c.cpf)) if c.cpf]|select|join(' · ') }}"
+                  data-convenio-cod="{{ c.cd_convenio or '' }}"
+                  data-carteira="{{ c.carteira or '' }}"
+                  data-validade="{{ c.carteira_validade.strftime('%Y-%m-%d') if c.carteira_validade else '' }}"
+                  data-guia-nr="{{ c.guia_nr or '' }}" data-senha="{{ c.guia_senha or '' }}"
+                  data-convenio="{{ c.convenio or '' }}{{ ' · ' ~ c.plano if c.plano }}"
+                  {% if not (pode_mv and c.acoes.admitir) %}disabled title="{{ c.bloqueio_admitir or 'Sem permissão' }}"{% endif %}>
+            <i class="fa-solid fa-id-card" aria-hidden="true"></i> Admitir (gerar atendimento)</button>
+          {% if c.candidatos %}
+          <div class="cd-ou">ou</div>
+          <select class="field js-atd" aria-label="Atendimento do paciente hoje">
+            {% for a in c.candidatos %}<option value="{{ a.CD_ATENDIMENTO }}">{{ a.CD_ATENDIMENTO }} · {{ a.HR_ATENDIMENTO.strftime('%H:%M') if a.HR_ATENDIMENTO else '' }} · {{ a.TP_ATENDIMENTO }}</option>{% endfor %}
+          </select>
+          <button type="button" class="btn js-acao" data-acao="vincular"
+                  {% if not (pode_mv and c.acoes.vincular) %}disabled title="Sem permissão"{% endif %}>
+            <i class="fa-solid fa-link" aria-hidden="true"></i> Vincular a este atendimento</button>
+          {% endif %}
+          {% endif %}
+
+
+        {% else %}
+          <div class="cd-feito">
+            <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+            <strong>Cirurgia realizada</strong>
+            {% if c.realizada_em %}<small>{{ c.realizada_em.strftime('%d/%m às %H:%M') }}{% if c.confirmada_por %}<br>por <span class="cd-mono">{{ c.confirmada_por }}</span>{% endif %}</small>{% endif %}
+            {% if 'alta' in c %}
+              {% if c.alta %}<span class="cd-feito__alta is-ok"><i class="fa-solid fa-door-open" aria-hidden="true"></i> Alta {{ c.alta.strftime('%d/%m %H:%M') }}</span>
+              {% else %}<span class="cd-feito__alta is-falta"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Paciente sem alta</span>{% endif %}
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+    </article>
+  </div>
+  {% endfor %}
+  <div class="cd-vazio cd-sem-filtro"><i class="fa-solid fa-filter-circle-xmark" aria-hidden="true"></i>
+    <strong>Nenhuma cirurgia com esse filtro</strong>Ajuste a busca ou escolha outra etapa.</div>
+</div>
+{% endif %}
+
+{% if doc_ficha or doc_termos or doc_descricoes %}
+{#- Documentos do atendimento: um modal só; o script troca o atendimento e o paciente. -#}
+<div class="dlg-fundo" id="cdDocs" hidden>
+  <div class="dlg cd-docs-dlg" role="dialog" aria-modal="true" aria-labelledby="cdDocsTitulo">
+    <div class="dlg-cab">
+      <span class="dlg-icone dlg-icone--info"><i class="fa-solid fa-print" aria-hidden="true"></i></span>
+      <div class="dlg-textos">
+        <h2 class="dlg-titulo" id="cdDocsTitulo">Documentos do atendimento</h2>
+        <p class="dlg-texto" id="cdDocsAlvo"></p>
+      </div>
+    </div>
+    <ul class="cd-docs-lista">
+      {% for d in ([doc_ficha] if doc_ficha else []) + doc_termos %}
+      <li>
+        <span class="cd-docs-lista__nome"><i class="fa-regular fa-file-lines" aria-hidden="true"></i>
+          <span>{{ 'Ficha de atendimento' if d.tipo == 'ficha' else d.nome }}<small>MV {{ d.codigo }}</small></span></span>
+        <a class="btn js-docs-abrir" target="_blank" rel="noopener" data-codigo="{{ d.codigo }}" data-modo="imprimir=1">
+          <i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir</a>
+      </li>
+      {% endfor %}
+      {% if doc_descricoes %}
+      <li class="cd-docs-lista__desc">
+        <span class="cd-docs-lista__nome"><i class="fa-solid fa-file-waveform" aria-hidden="true"></i> Descrição cirúrgica</span>
+        <select class="field js-docs-desc" aria-label="Descrição cirúrgica">
+          {% for d in doc_descricoes %}<option value="{{ d.codigo }}">{{ d.nome }}</option>{% endfor %}
+        </select>
+        {% if pode_editar_doc %}
+        <a class="btn js-docs-abrir" target="_blank" rel="noopener" data-modo="editar=1">
+          <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Abrir</a>
+        {% else %}
+        <a class="btn js-docs-abrir" target="_blank" rel="noopener" data-modo="imprimir=1">
+          <i class="fa-solid fa-print" aria-hidden="true"></i> Imprimir</a>
+        {% endif %}
+      </li>
+      {% endif %}
+    </ul>
+    <div class="dlg-acoes">
+      <button type="button" class="dlg-btn js-docs-fechar">Fechar</button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# Aviso feito só com o nome: escolhe o cadastro do paciente no MV. #}
+{% if pode_mv %}
+<div class="dlg-fundo" id="cdPaciente" hidden>
+  <div class="dlg cd-adm-dlg" role="dialog" aria-modal="true" aria-labelledby="cdPacTitulo">
+    <div class="dlg-cab">
+      <span class="dlg-icone dlg-icone--info"><i class="fa-solid fa-user-plus" aria-hidden="true"></i></span>
+      <div class="dlg-textos">
+        <h2 class="dlg-titulo" id="cdPacTitulo">Vincular cadastro do paciente</h2>
+        <p class="dlg-texto" id="cdPacAlvo"></p>
+      </div>
+    </div>
+    <div class="cd-pac-busca cd-pac-busca--solta" id="cdPacBusca"></div>
+    <p class="cd-adm-erro" id="cdPacErro" hidden></p>
+    <div class="dlg-acoes">
+      <button type="button" class="dlg-btn js-pac-fechar">Cancelar</button>
+      <button type="button" class="dlg-btn dlg-btn--ok js-pac-ok" disabled>Vincular</button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# Admitir: confere carteira e guia antes de gerar o atendimento. Sem carteira o
+   MV recusa o atendimento de convênio que a exige; a carteira nova fica no
+   cadastro do paciente, e nº da guia e senha vão para a guia do aviso. #}
+{% if pode_mv %}
+<div class="dlg-fundo" id="cdAdmitir" hidden>
+  <form class="dlg cd-adm-dlg" role="dialog" aria-modal="true" aria-labelledby="cdAdmTitulo" novalidate>
+    <div class="dlg-cab">
+      <span class="dlg-icone dlg-icone--info"><i class="fa-solid fa-id-card" aria-hidden="true"></i></span>
+      <div class="dlg-textos">
+        <h2 class="dlg-titulo" id="cdAdmTitulo">Admitir — gerar atendimento no MV</h2>
+        <p class="dlg-texto" id="cdAdmAlvo"></p>
+      </div>
+    </div>
+    <fieldset class="cd-adm-grupo">
+      <legend><i class="fa-solid fa-user" aria-hidden="true"></i> Paciente no MV</legend>
+      <input type="hidden" name="cd_paciente">
+      <div class="cd-pac-atual" id="cdAdmPac" hidden>
+        <div><strong class="js-pac-nome"></strong><small class="js-pac-info"></small></div>
+        <button type="button" class="btn btn--sm js-pac-trocar">Trocar</button>
+      </div>
+      <div class="cd-pac-busca" id="cdAdmBusca" hidden></div>
+    </fieldset>
+    <fieldset class="cd-adm-grupo">
+      <legend><i class="fa-regular fa-id-card" aria-hidden="true"></i> Carteira do convênio</legend>
+      <div class="cd-adm-campos">
+        <label class="cd-adm-campo">Número
+          <input type="text" class="field" name="carteira" maxlength="25" autocomplete="off" placeholder="nº da carteira"></label>
+        <label class="cd-adm-campo">Validade
+          <input type="date" class="field" name="validade"></label>
+      </div>
+      <p class="cd-adm-nota">Gravada no cadastro do paciente no MV.</p>
+    </fieldset>
+    <fieldset class="cd-adm-grupo">
+      <legend><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Guia do aviso</legend>
+      <div class="cd-adm-campos">
+        <label class="cd-adm-campo">Nº da guia
+          <input type="text" class="field" name="guia_nr" maxlength="20" autocomplete="off" placeholder="nº da guia"></label>
+        <label class="cd-adm-campo">Senha de autorização
+          <input type="text" class="field" name="senha" maxlength="20" autocomplete="off" placeholder="senha"></label>
+      </div>
+    </fieldset>
+    <p class="cd-adm-nota cd-adm-nota--rodape">Campo em branco mantém o que o MV já tem.</p>
+    <p class="cd-adm-erro" id="cdAdmErro" hidden></p>
+    <div class="dlg-acoes">
+      <button type="button" class="dlg-btn js-adm-fechar">Cancelar</button>
+      <button type="submit" class="dlg-btn dlg-btn--ok js-adm-ok">Gerar atendimento</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* Calendário do mês: quantidade de cirurgias de oftalmologia em cada dia (igual ao do mapa). */
+(function () {
+  var cal = document.getElementById('mcCal');
+  if (!cal) return;
+  var btn = document.getElementById('mcCalBtn'), painel = document.getElementById('mcCalPainel'),
+      grade = document.getElementById('mcCalGrade'), rotulo = document.getElementById('mcCalMes'),
+      rodape = document.getElementById('mcCalRodape');
+  var dia = cal.dataset.dia, hoje = cal.dataset.hoje, atual = dia.slice(0, 7), cache = {}, pedido = 0;
+  var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho',
+               'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  function iso(a, m, d) { return a + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); }
+  function somaMes(mes, n) {
+    var a = +mes.slice(0, 4), m = +mes.slice(5, 7) - 1 + n;
+    a += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+    return a + '-' + String(m + 1).padStart(2, '0');
+  }
+  function desenhar(mes, dias) {
+    var a = +mes.slice(0, 4), m = +mes.slice(5, 7);
+    rotulo.textContent = MESES[m - 1] + ' ' + a;
+    var primeiro = new Date(a, m - 1, 1).getDay(), total = new Date(a, m, 0).getDate();
+    var max = 0, soma = 0, comCir = 0;
+    Object.keys(dias || {}).forEach(function (k) { max = Math.max(max, dias[k].qt); soma += dias[k].qt; comCir++; });
+    var html = '';
+    for (var i = 0; i < primeiro; i++) html += '<span class="mc-cal__vazio"></span>';
+    for (var d = 1; d <= total; d++) {
+      var k = iso(a, m, d), info = dias ? dias[k] : null, qt = info ? info.qt : 0;
+      var nivel = qt ? Math.min(4, Math.ceil(qt / max * 4)) : 0;
+      var cls = 'mc-cal__dia mc-cal__dia--n' + nivel + (k === hoje ? ' is-hoje' : '') + (k === dia ? ' is-sel' : '');
+      var titulo = d + '/' + m + ': ' + (qt ? qt + ' cirurgia' + (qt === 1 ? '' : 's') : 'sem cirurgias');
+      html += '<a class="' + cls + '" href="?data=' + k + '" title="' + titulo + '" aria-label="' + titulo + '">' +
+              '<span class="mc-cal__num">' + d + '</span>' +
+              (dias ? '<span class="mc-cal__qt">' + (qt || '') + '</span>' : '') + '</a>';
+    }
+    grade.innerHTML = html;
+    rodape.textContent = !dias ? 'Carregando…'
+      : soma ? soma + ' cirurgia' + (soma === 1 ? '' : 's') + ' de oftalmologia em ' + comCir + ' dia' + (comCir === 1 ? '' : 's')
+      : 'Nenhuma cirurgia de oftalmologia neste mês.';
+  }
+  function carregar(mes) {
+    atual = mes;
+    if (cache[mes]) { desenhar(mes, cache[mes]); return; }
+    desenhar(mes, null);
+    var meu = ++pedido;
+    fetch('/central/cirurgia/dia/calendario?mes=' + mes, {headers: {'X-Requested-With': 'fetch'}})
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (meu !== pedido) return;
+        if (!j) { rodape.textContent = 'Não foi possível carregar o mês.'; return; }
+        cache[mes] = j.dias || {};
+        desenhar(mes, cache[mes]);
+      })
+      .catch(function () { if (meu === pedido) rodape.textContent = 'Falha de rede ao carregar o mês.'; });
+  }
+  function abrir() { painel.hidden = false; btn.setAttribute('aria-expanded', 'true'); carregar(dia.slice(0, 7)); }
+  function fechar() { painel.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+  btn.addEventListener('click', function () { painel.hidden ? abrir() : fechar(); });
+  painel.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-cal-mes]');
+    if (b) carregar(somaMes(atual, +b.dataset.calMes));
+  });
+  document.addEventListener('click', function (ev) { if (!painel.hidden && !cal.contains(ev.target)) fechar(); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !painel.hidden) { fechar(); btn.focus(); } });
+})();
+</script>
+<script>
+(function () {
+  var DIA = "{{ dia.isoformat() }}";
+  var ROTULOS = { admitir: "Gerar o atendimento no MV e vincular ao aviso?",
+                  vincular: "Vincular o aviso ao atendimento escolhido?"
+                };
+
+  // Filtro por etapa + busca
+  var filtro = '', termo = '';
+  var itens = Array.prototype.slice.call(document.querySelectorAll('.cd-item'));
+  var semFiltro = document.querySelector('.cd-sem-filtro');
+  var selects = Array.prototype.slice.call(document.querySelectorAll('.js-f'));
+  var limpar = document.querySelector('.js-limpar'), contagem = document.querySelector('.js-contagem');
+  function casa(it, s) {
+    if (!s.value) { return true; }
+    var v = it.dataset[s.dataset.f] || '';
+    return s.dataset.f === 'proc' ? v.split('|').indexOf(s.value) !== -1 : v === s.value;
+  }
+  function aplicar() {
+    var vis = 0, ativos = selects.filter(function (s) { return s.value; }).length;
+    itens.forEach(function (it) {
+      var ok = (!filtro || (filtro === 'atencao' ? !!it.dataset.atencao : it.dataset.etapa === filtro)) && (!termo || it.dataset.busca.indexOf(termo) !== -1)
+               && selects.every(function (s) { return casa(it, s); });
+      it.hidden = !ok; if (ok) { vis++; }
+    });
+    if (semFiltro) { semFiltro.style.display = vis ? 'none' : 'block'; }
+    if (limpar) { limpar.hidden = !(ativos || termo); }
+    if (contagem) { contagem.textContent = (ativos || termo || filtro) ? vis + ' de ' + itens.length + ' cirurgias' : ''; }
+  }
+  selects.forEach(function (s) { s.addEventListener('change', aplicar); });
+  if (limpar) {
+    limpar.addEventListener('click', function () {
+      selects.forEach(function (s) { s.value = ''; });
+      var b = document.querySelector('.js-busca'); if (b) { b.value = ''; } termo = '';
+      aplicar();
+    });
+  }
+  document.querySelectorAll('.cd-kpi').forEach(function (k) {
+    k.addEventListener('click', function () {
+      document.querySelectorAll('.cd-kpi').forEach(function (x) { x.classList.remove('is-ativo'); });
+      k.classList.add('is-ativo'); filtro = k.dataset.filtro; aplicar();
+    });
+  });
+  var verAt = document.querySelector('.js-ver-atencao');
+  if (verAt) { verAt.addEventListener('click', function () { var k = document.querySelector('.cd-kpi[data-filtro=atencao]'); if (k) { k.click(); } }); }
+
+  // A cada minuto: marca as cirurgias que passaram do horário sem realização e mostra "há quanto tempo"
+  function tempo(min) { return min < 60 ? min + ' min' : Math.floor(min / 60) + 'h' + (min % 60 ? String(min % 60).padStart(2, '0') : ''); }
+  function relogio() {
+    var agora = new Date();
+    itens.forEach(function (it) {
+      if (it.dataset.real) { return; }
+      var fim = new Date(it.dataset.fim), atrasou = agora > fim;
+      var al = it.querySelector('.js-alerta-atraso');
+      if (atrasou && !it.dataset.atencao) { it.dataset.atencao = 'atrasada'; it.classList.add('is-atrasada'); }
+      if (al) {
+        al.hidden = !atrasou;
+        var ha = al.querySelector('.js-ha');
+        if (ha && atrasou) { ha.textContent = '(há ' + tempo(Math.floor((agora - fim) / 60000)) + ')'; }
+      }
+    });
+  }
+  relogio(); setInterval(relogio, 60000);
+
+  var busca = document.querySelector('.js-busca');
+  if (busca) { busca.addEventListener('input', function () { termo = busca.value.trim().toLowerCase(); aplicar(); }); }
+
+  // "ver mais" só quando a observação passa de 2 linhas
+  document.querySelectorAll('.cd-obs').forEach(function (o) {
+    var t = o.querySelector('.cd-obs__txt');
+    if (t.scrollHeight > t.clientHeight + 2) { o.querySelector('.js-obs').hidden = false; }
+  });
+
+  /* Modal "Imprimir documentos": monta os links para o atendimento do card. */
+  var dlgDocs = document.getElementById('cdDocs'), docsBase = '';
+  function linkDocs() {
+    dlgDocs.querySelectorAll('.js-docs-abrir').forEach(function (a) {
+      var cod = a.dataset.codigo || dlgDocs.querySelector('.js-docs-desc').value;
+      a.href = docsBase + cod + '?' + a.dataset.modo;
+    });
+  }
+  function abrirDocs(btn) {
+    if (!dlgDocs) { return; }
+    var card = btn.closest('.cd-card');
+    docsBase = '/central/cirurgia/dia/atendimento/' + btn.dataset.atendimento + '/documento/';
+    document.getElementById('cdDocsAlvo').textContent =
+      card.querySelector('.cd-nome').textContent.trim() + ' · atendimento ' + btn.dataset.atendimento;
+    var sel = dlgDocs.querySelector('.js-docs-desc');
+    if (sel) { sel.value = btn.dataset.descricao || sel.options[0].value; if (!sel.value) { sel.selectedIndex = 0; } }
+    linkDocs();
+    dlgDocs.hidden = false;
+    var primeiro = dlgDocs.querySelector('.js-docs-abrir');
+    if (primeiro) { primeiro.focus(); }
+  }
+  if (dlgDocs) {
+    var fecharDocs = function () { dlgDocs.hidden = true; };
+    dlgDocs.addEventListener('change', function (ev) { if (ev.target.closest('.js-docs-desc')) { linkDocs(); } });
+    dlgDocs.addEventListener('click', function (ev) {
+      if (ev.target === dlgDocs || ev.target.closest('.js-docs-fechar')) { fecharDocs(); }
+    });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !dlgDocs.hidden) { fecharDocs(); } });
+  }
+
+  // Busca de cadastro no MV (nome, prontuário ou CPF) — usada no vínculo do
+  // paciente e no Admitir. Texto do MV entra sempre por textContent.
+  function el(tag, cls, txt) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (txt != null) { e.textContent = txt; }
+    return e;
+  }
+  function infoPac(p) {
+    return [p.cd_paciente ? 'pront. ' + p.cd_paciente : '', p.nascimento || '',
+            p.sexo ? ({M: 'masc.', F: 'fem.'}[p.sexo] || p.sexo) : '',
+            p.cpf ? 'CPF ' + p.cpf : '', p.mae ? 'mãe ' + p.mae : ''].filter(Boolean).join(' · ');
+  }
+  function montarBusca(box, nome, convenio, escolher) {
+    box.replaceChildren();
+    var campo = el('input', 'field');
+    campo.type = 'search'; campo.placeholder = 'Nome, prontuário ou CPF';
+    campo.setAttribute('aria-label', 'Buscar cadastro do paciente no MV');
+    campo.value = nome || '';
+    var lista = el('ul', 'cd-pac-lista'), aviso = el('p', 'cd-pac-vazio');
+    box.appendChild(campo); box.appendChild(lista); box.appendChild(aviso);
+    var timer = null, pedido = 0;
+    function buscar() {
+      var q = campo.value.trim(), meu = ++pedido;
+      lista.replaceChildren();
+      if (q.length < 3) { aviso.textContent = 'Digite ao menos 3 letras.'; return; }
+      aviso.textContent = 'Buscando no MV…';
+      fetch('/central/cirurgia/dia/pacientes?q=' + encodeURIComponent(q) + '&convenio=' + encodeURIComponent(convenio || ''),
+            { headers: { 'X-Requested-With': 'fetch' } })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          if (meu !== pedido) { return; }
+          if (!Array.isArray(res)) { aviso.textContent = (res && res.erro) || 'Falha ao consultar o MV.'; return; }
+          aviso.textContent = res.length ? '' :
+            'Nenhum cadastro encontrado. Se o paciente não tem cadastro, cadastre no MV e busque de novo.';
+          res.forEach(function (p) {
+            var li = el('li'), b = el('button', 'cd-pac-item');
+            b.type = 'button';
+            b.appendChild(el('strong', null, p.nome));
+            b.appendChild(el('small', null, infoPac(p)));
+            if (p.carteira) { b.appendChild(el('small', 'cd-pac-cart', 'carteira ' + p.carteira)); }
+            b.addEventListener('click', function () {
+              lista.querySelectorAll('.is-sel').forEach(function (x) { x.classList.remove('is-sel'); });
+              b.classList.add('is-sel');
+              escolher(p);
+            });
+            li.appendChild(b); lista.appendChild(li);
+          });
+        })
+        .catch(function () { if (meu === pedido) { aviso.textContent = 'Falha de comunicação com o servidor.'; } });
+    }
+    campo.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(buscar, 350); });
+    campo.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(timer); buscar(); } });
+    buscar();
+    setTimeout(function () { campo.focus(); campo.select(); }, 0);
+  }
+
+  // Vincular cadastro: aviso feito só com o nome do paciente.
+  var dlgPac = document.getElementById('cdPaciente'), vinc = null;
+  function erroPac(msg) { var e = document.getElementById('cdPacErro'); e.textContent = msg || ''; e.hidden = !msg; }
+  function abrirPaciente(btn) {
+    var card = btn.closest('.cd-card');
+    vinc = { card: card, nome: card.querySelector('.cd-nome').textContent.trim(), cd: null };
+    document.getElementById('cdPacAlvo').textContent = 'Aviso ' + card.dataset.aviso + ' feito como "' +
+      (btn.dataset.nome || vinc.nome) + '". Escolha o cadastro correto no MV.';
+    var ok = dlgPac.querySelector('.js-pac-ok');
+    ok.disabled = true; ok.textContent = 'Vincular';
+    erroPac('');
+    montarBusca(document.getElementById('cdPacBusca'), btn.dataset.nome, btn.dataset.convenioCod, function (p) {
+      vinc.cd = p.cd_paciente;
+      ok.disabled = false; ok.textContent = 'Vincular ' + p.nome.split(' ')[0] + ' (pront. ' + p.cd_paciente + ')';
+    });
+    dlgPac.hidden = false;
+  }
+  function fecharPaciente() { dlgPac.hidden = true; vinc = null; }
+  if (dlgPac) {
+    dlgPac.addEventListener('click', function (ev) {
+      if (ev.target === dlgPac || ev.target.closest('.js-pac-fechar')) { fecharPaciente(); return; }
+      var ok = ev.target.closest('.js-pac-ok');
+      if (!ok || !vinc || !vinc.cd) { return; }
+      ok.disabled = true; erroPac('');
+      fetch('/central/cirurgia/dia/' + vinc.card.dataset.aviso + '/paciente', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: DIA, paciente: vinc.nome, cd_paciente: vinc.cd })
+      }).then(function (r) { return r.json(); }).then(function (r) {
+        if (!r.ok) { erroPac(r.erro || 'Não foi possível vincular.'); ok.disabled = false; return; }
+        fecharPaciente();
+        alert(r.texto);
+        location.reload();
+      }).catch(function () { erroPac('Erro de comunicação com o servidor.'); ok.disabled = false; });
+    });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !dlgPac.hidden) { fecharPaciente(); } });
+  }
+
+  // Admitir: modal com carteira e guia. Erro do MV fica no modal, para a
+  // pessoa corrigir a carteira e tentar de novo sem perder o que digitou.
+  var dlgAdm = document.getElementById('cdAdmitir'), adm = null;
+  function erroAdm(msg) { var e = document.getElementById('cdAdmErro'); e.textContent = msg || ''; e.hidden = !msg; }
+  function abrirAdmitir(btn, card, nome) {
+    var f = dlgAdm.querySelector('form');
+    adm = { btn: btn, card: card, nome: nome };
+    // Paciente: confere o cadastro (ou escolhe, se o aviso veio só com o nome).
+    var atual = document.getElementById('cdAdmPac'), busca = document.getElementById('cdAdmBusca');
+    function mostrarPac(nomePac, info) {
+      atual.querySelector('.js-pac-nome').textContent = nomePac;
+      atual.querySelector('.js-pac-info').textContent = info;
+      atual.hidden = false; busca.hidden = true;
+    }
+    function trocarPac() {
+      atual.hidden = true; busca.hidden = false;
+      montarBusca(busca, btn.dataset.nome, btn.dataset.convenioCod, function (p) {
+        f.cd_paciente.value = p.cd_paciente;
+        // A carteira que estava era do cadastro anterior.
+        f.carteira.value = p.carteira || '';
+        f.validade.value = p.carteira_validade || '';
+        mostrarPac(p.nome, infoPac(p));
+      });
+    }
+    atual.querySelector('.js-pac-trocar').onclick = trocarPac;
+    f.cd_paciente.value = btn.dataset.cdPaciente || '';
+    if (f.cd_paciente.value) { mostrarPac(btn.dataset.nome || nome, btn.dataset.pacInfo || ''); }
+    f.carteira.value = btn.dataset.carteira || '';
+    f.validade.value = btn.dataset.validade || '';
+    f.guia_nr.value = btn.dataset.guiaNr || '';
+    f.senha.value = btn.dataset.senha || '';
+    document.getElementById('cdAdmAlvo').textContent = nome + ' · aviso ' + card.dataset.aviso +
+      (btn.dataset.convenio ? ' · ' + btn.dataset.convenio : '');
+    erroAdm('');
+    dlgAdm.hidden = false;
+    if (f.cd_paciente.value) { (f.carteira.value ? f.querySelector('.js-adm-ok') : f.carteira).focus(); }
+    else { trocarPac(); }
+  }
+  function fecharAdmitir() { dlgAdm.hidden = true; adm = null; }
+  if (dlgAdm) {
+    dlgAdm.addEventListener('click', function (ev) {
+      if (ev.target === dlgAdm || ev.target.closest('.js-adm-fechar')) { fecharAdmitir(); }
+    });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !dlgAdm.hidden) { fecharAdmitir(); } });
+    dlgAdm.querySelector('form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!adm) { return; }
+      var f = ev.target, ok = f.querySelector('.js-adm-ok');
+      if (!f.cd_paciente.value) { erroAdm('Escolha o cadastro do paciente no MV.'); return; }
+      var corpo = { data: DIA, paciente: adm.nome, cd_paciente: f.cd_paciente.value,
+                    carteira: f.carteira.value.trim(), validade: f.validade.value,
+                    guia_nr: f.guia_nr.value.trim(), senha: f.senha.value.trim() };
+      erroAdm('');
+      ok.disabled = true; ok.textContent = 'Gerando…';
+      fetch('/central/cirurgia/dia/' + adm.card.dataset.aviso + '/admitir', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo)
+      }).then(function (r) { return r.json(); }).then(function (r) {
+        if (!r.ok) { erroAdm(r.erro || 'Não foi possível admitir.'); ok.disabled = false; ok.textContent = 'Gerar atendimento'; return; }
+        fecharAdmitir();
+        alert(r.texto);
+        location.reload();
+      }).catch(function () { erroAdm('Erro de comunicação com o servidor.'); ok.disabled = false; ok.textContent = 'Gerar atendimento'; });
+    });
+  }
+
+  document.addEventListener('click', function (ev) {
+    var mais = ev.target.closest('.js-obs');
+    if (mais) {
+      var o = mais.closest('.cd-obs');
+      mais.textContent = o.classList.toggle('is-aberta') ? 'ver menos' : 'ver mais';
+      return;
+    }
+    var pac = ev.target.closest('.js-paciente');
+    if (pac && dlgPac) { abrirPaciente(pac); return; }
+    var docs = ev.target.closest('.js-docs');
+    if (docs) { abrirDocs(docs); return; }
+    var desf = ev.target.closest('.js-desfazer');
+    if (desf) {
+      var cardD = desf.closest('.cd-card'), nomeD = cardD.querySelector('.cd-nome').textContent.trim();
+      window.perguntar({ titulo: 'Desfazer a admissão?',
+                         texto: nomeD + ' · aviso ' + cardD.dataset.aviso + ' · atendimento ' + desf.dataset.atendimento +
+                                '. O atendimento é excluído no MV e o aviso volta para "aguardando admissão". Informe o motivo:',
+                         ok: 'Desfazer admissão' })
+        .then(function (motivo) {
+          if (motivo === null || motivo === undefined) { return; }
+          motivo = String(motivo).trim();
+          if (motivo.length < 10) { alert('Informe o motivo (pelo menos 10 caracteres).'); return; }
+          desf.disabled = true;
+          fetch('/central/cirurgia/dia/' + cardD.dataset.aviso + '/desfazer', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ motivo: motivo, paciente: nomeD })
+          }).then(function (r) { return r.json(); }).then(function (r) {
+            if (!r.ok) { alert('Erro: ' + (r.erro || 'falha')); desf.disabled = false; return; }
+            alert(r.texto); location.reload();
+          }).catch(function () { alert('Erro de comunicação com o servidor.'); desf.disabled = false; });
+        });
+      return;
+    }
+    var btn = ev.target.closest('.js-acao');
+    if (!btn || btn.disabled) { return; }
+    var card = btn.closest('.cd-card');
+    var acao = btn.dataset.acao;
+    var nome = card.querySelector('.cd-nome').textContent.trim();
+    var corpo = { data: DIA, paciente: nome };
+    if (acao === 'admitir' && dlgAdm) { abrirAdmitir(btn, card, nome); return; }
+    if (acao === 'vincular') { var s = card.querySelector('.js-atd'); corpo.atendimento = s ? s.value : ''; }
+    window.confirmar({ titulo: ROTULOS[acao], texto: nome + ' · aviso ' + card.dataset.aviso, ok: 'Confirmar' })
+      .then(function (ok) {
+        if (!ok) { return; }
+        btn.disabled = true;
+        fetch('/central/cirurgia/dia/' + card.dataset.aviso + '/' + acao, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo)
+        }).then(function (r) { return r.json(); }).then(function (r) {
+          if (!r.ok) { alert('Erro: ' + (r.erro || 'falha')); location.reload(); return; }
+          alert(r.texto);
+          location.reload();
+        }).catch(function () { alert('Erro de comunicação com o servidor.'); btn.disabled = false; });
+      });
+  });
+})();
+</script>
+{% endblock %}

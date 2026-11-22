@@ -87,7 +87,7 @@ function filtrarPorTexto(containerId, inputId) {
 function filtrarVinculos() {
     const input = document.getElementById("searchVinculos");
     const termo = (input.value || "").trim().toLowerCase();
-    const selects = ["usuarioOrientador", "orientadorSelect", "usuarioAutorizador", "autorizadorSelect", "usuarioMedico", "medicoSelect"];
+    const selects = ["usuarioOrientador", "orientadorSelect", "usuarioAutorizador", "autorizadorSelect", "usuarioMedico", "medicoSelect", "usuarioSecretaria"];
     selects.forEach(id => {
         const sel = document.getElementById(id);
         if (!sel) return;
@@ -155,6 +155,10 @@ function abrirModalUsuario() {
     document.getElementById("senhaUsuario").dataset.tinhaSenha = "0";
     marcasUsuarioAtuais = [];
     toggleLoginTipoUsuario();
+    // Formulário limpo: o login volta a ser sugerido pelo nome.
+    if (window.__loginSugeridoReiniciar) window.__loginSugeridoReiniciar(false);
+    // Sem perfil escolhido, o bloco de acesso fica escondido.
+    if (window.__acessoPerfilRecarregar) window.__acessoPerfilRecarregar();
 
     const modal = document.getElementById("modalUsuario");
     if (modal) modal.style.display = "flex";
@@ -204,10 +208,17 @@ async function editarUsuario(id) {
         document.getElementById("telefoneUsuario").value = u.Telefone || "";
         document.getElementById("perfilUsuario").value = u.PerfilID || "";
         document.getElementById("loginUsuario").value = u.Login || "";
+        const campoMV = document.getElementById("usuarioMV");
+        if (campoMV) campoMV.value = u.UsuarioMV || "";
         document.getElementById("senhaUsuario").value = "";
         document.getElementById("senhaUsuario").dataset.tinhaSenha = u.TemLocal ? "1" : "0";
         marcasUsuarioAtuais = Array.isArray(data.marcas) ? data.marcas : [];
         toggleLoginTipoUsuario();
+
+        // Edição: o login existente manda, e corrigir o nome não pode trocá-lo.
+        if (window.__loginSugeridoReiniciar) window.__loginSugeridoReiniciar(true);
+        // O perfil foi preenchido por código: o "change" não dispara sozinho.
+        if (window.__acessoPerfilRecarregar) window.__acessoPerfilRecarregar();
 
         document.getElementById("tituloModalUsuario").innerText = "Editar usuário";
         document.getElementById("modalUsuario").style.display = "flex";
@@ -236,7 +247,9 @@ async function salvarUsuario(e) {
 
     if (!login) return alert("Informe o login.");
 
-    const body = { Nome: nome, Email: email, Telefone: telefone, PerfilID: perfil, Marcas: marcas, TemAD: temAD, TemLocal: temLocal, Login: login };
+    const usuarioMV = (document.getElementById("usuarioMV")?.value || "").trim();
+
+    const body = { Nome: nome, Email: email, Telefone: telefone, PerfilID: perfil, Marcas: marcas, TemAD: temAD, TemLocal: temLocal, Login: login, UsuarioMV: usuarioMV };
     if (senha) body.Senha = senha;
 
     try {
@@ -492,6 +505,78 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 });
 
+// =========================================================
+// 🔹 Secretária de médico: um usuário, vários médicos
+// =========================================================
+function _caixasSecretaria() {
+    return Array.from(document.querySelectorAll("#secretariaMedicos input[type=checkbox]"));
+}
+
+function contarMedicosSecretaria() {
+    const n = _caixasSecretaria().filter(c => c.checked).length;
+    const qtd = document.getElementById("secretariaQtd");
+    if (qtd) qtd.textContent = n ? `· ${n} marcado${n > 1 ? "s" : ""}` : "";
+}
+
+function filtrarMedicosSecretaria(termo) {
+    const t = (termo || "").trim().toLowerCase();
+    document.querySelectorAll("#secretariaMedicos label[data-nome]").forEach(l => {
+        // Marcado sempre à vista: filtrar não pode esconder o que vai ser salvo.
+        const marcado = l.querySelector("input")?.checked;
+        l.style.display = !t || marcado || l.dataset.nome.includes(t) ? "" : "none";
+    });
+}
+
+function _carregarMedicosSecretaria() {
+    const sel = document.getElementById("usuarioSecretaria");
+    const opt = sel && sel.options[sel.selectedIndex];
+    const cods = ((opt && opt.dataset.medicos) || "").split(",").filter(Boolean);
+    _caixasSecretaria().forEach(c => { c.checked = cods.includes(c.value); });
+    contarMedicosSecretaria();
+    filtrarMedicosSecretaria(document.getElementById("secretariaBuscaMedico")?.value);
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("usuarioSecretaria")?.addEventListener("change", _carregarMedicosSecretaria);
+});
+
+async function _enviarVinculoSecretaria(usuarioId, cods) {
+    try {
+        const resp = await fetch("/configuracoes/vinculo_secretaria", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ UsuarioID: parseInt(usuarioId), MedicoCods: cods })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data.success) {
+            alert((cods.length ? `✅ ${cods.length} médico(s) vinculado(s).` : "✅ Vínculos removidos.")
+                  + (data.aviso ? "\n\n" + data.aviso : ""));
+            location.reload();
+        } else {
+            alert(data.error || "Erro ao salvar os médicos da secretária.");
+        }
+    } catch (err) {
+        console.error("❌ Erro ao vincular médicos da secretária:", err);
+        alert("Falha na comunicação com o servidor: " + err.message);
+    }
+}
+
+async function salvarVinculoSecretaria(e) {
+    e.preventDefault();
+    const usuarioId = document.getElementById("usuarioSecretaria")?.value;
+    if (!usuarioId) return alert("Selecione um usuário.");
+    const cods = _caixasSecretaria().filter(c => c.checked).map(c => c.value);
+    if (!cods.length) return alert("Marque ao menos um médico (ou use Remover todos).");
+    await _enviarVinculoSecretaria(usuarioId, cods);
+}
+
+async function limparVinculoSecretaria() {
+    const usuarioId = document.getElementById("usuarioSecretaria")?.value;
+    if (!usuarioId) return alert("Selecione um usuário.");
+    if (!confirm("Remover todos os médicos deste usuário?")) return;
+    await _enviarVinculoSecretaria(usuarioId, []);
+}
+
 async function salvarMedico(e) {
     e.preventDefault();
     const cod = document.getElementById("medicoCod")?.value?.trim();
@@ -628,13 +713,108 @@ async function desativarAutorizador(id) {
 // =========================================================
 // 🔹 CRUD de Médicos (Modal)
 // =========================================================
+// O médico é escolhido no cadastro de prestadores do MV (/buscar_medico):
+// grava o CD_PRESTADOR e o nome como estão lá — os mesmos das solicitações,
+// que é por onde o modo médico filtra o Histórico.
+let medicoBuscaTimer = null;
+let medicoBuscaSeq = 0;
+
+function medicoEscolher(m) {
+    document.getElementById("medicoCodMV").value = m ? String(m.MedicoCod) : "";
+    document.getElementById("medicoNomeModal").value = m ? (m.MedicoNome || "").trim() : "";
+    const caixa = document.getElementById("medicoEscolhido");
+    caixa.hidden = !m;
+    if (m) {
+        document.getElementById("medicoEscolhidoNome").textContent = (m.MedicoNome || "").trim();
+        document.getElementById("medicoEscolhidoInfo").textContent =
+            "código MV " + m.MedicoCod + (m.MedicoConselho ? " · CRM " + m.MedicoConselho : "");
+    }
+}
+
+function medicoFecharLista() {
+    const lista = document.getElementById("medicoListaMV");
+    lista.hidden = true;
+    lista.replaceChildren();
+    document.getElementById("medicoBuscaMV").setAttribute("aria-expanded", "false");
+}
+
+async function medicoBuscar(termo) {
+    const estado = document.getElementById("medicoEstadoMV");
+    const lista = document.getElementById("medicoListaMV");
+    const seq = ++medicoBuscaSeq;
+    if (termo.length < 2) {
+        medicoFecharLista();
+        estado.textContent = "Digite ao menos 2 letras do nome, ou o código.";
+        return;
+    }
+    estado.textContent = "Buscando no MV…";
+    try {
+        const resp = await fetch("/buscar_medico?q=" + encodeURIComponent(termo));
+        if (!resp.ok) throw new Error();
+        const itens = await resp.json();
+        if (seq !== medicoBuscaSeq) return;      // chegou depois de uma busca mais nova
+        lista.replaceChildren();
+        itens.forEach((m, i) => {
+            const li = document.createElement("li");
+            li.setAttribute("role", "option");
+            li.id = "medicoOpc" + i;
+            const nome = document.createElement("strong");
+            nome.textContent = (m.MedicoNome || "").trim();
+            const info = document.createElement("span");
+            info.textContent = "cód. " + m.MedicoCod + (m.MedicoConselho ? " · CRM " + m.MedicoConselho : "");
+            li.append(nome, info);
+            li.addEventListener("mousedown", ev => { ev.preventDefault(); medicoEscolher(m); medicoFecharLista();
+                document.getElementById("medicoBuscaMV").value = ""; estado.textContent = "Médico escolhido. Salve para cadastrar."; });
+            lista.appendChild(li);
+        });
+        lista.hidden = !itens.length;
+        document.getElementById("medicoBuscaMV").setAttribute("aria-expanded", itens.length ? "true" : "false");
+        estado.textContent = itens.length ? itens.length + " encontrado(s). Clique para escolher." : "Nenhum médico ativo no MV com esse nome ou código.";
+    } catch (err) {
+        if (seq === medicoBuscaSeq) estado.textContent = "Não foi possível consultar o MV agora. Tente de novo.";
+    }
+}
+
+function medicoPrepararBusca() {
+    const campo = document.getElementById("medicoBuscaMV");
+    if (!campo || campo.dataset.ligado) return;
+    campo.dataset.ligado = "1";
+    campo.addEventListener("input", () => {
+        clearTimeout(medicoBuscaTimer);
+        medicoBuscaTimer = setTimeout(() => medicoBuscar(campo.value.trim()), 250);
+    });
+    campo.addEventListener("keydown", ev => {
+        const lista = document.getElementById("medicoListaMV");
+        const opcs = [...lista.querySelectorAll("li")];
+        if (!opcs.length) return;
+        let i = opcs.findIndex(o => o.classList.contains("is-ativo"));
+        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+            ev.preventDefault();
+            i = ev.key === "ArrowDown" ? Math.min(i + 1, opcs.length - 1) : Math.max(i - 1, 0);
+            opcs.forEach((o, j) => o.classList.toggle("is-ativo", j === i));
+            campo.setAttribute("aria-activedescendant", opcs[i].id);
+        } else if (ev.key === "Enter" && i >= 0) {
+            ev.preventDefault();
+            opcs[i].dispatchEvent(new MouseEvent("mousedown"));
+        } else if (ev.key === "Escape") {
+            medicoFecharLista();
+        }
+    });
+    campo.addEventListener("blur", () => setTimeout(medicoFecharLista, 150));
+}
+
 function abrirModalMedico() {
     const form = document.getElementById("formMedico");
     if (!form) return console.error("❌ Formulário de médico não encontrado.");
     form.reset();
     document.getElementById("medicoCodEdit").value = "";
+    medicoEscolher(null);
+    medicoPrepararBusca();
+    medicoFecharLista();
+    document.getElementById("medicoEstadoMV").textContent = "Busca no cadastro de prestadores ativos do MV.";
     document.getElementById("tituloModalMedico").innerHTML = '<i class="fa-solid fa-user-nurse"></i> Novo Médico';
     document.getElementById("modalMedico").style.display = "flex";
+    document.getElementById("medicoBuscaMV").focus();
 }
 
 function fecharModalMedico() {
@@ -647,10 +827,16 @@ async function editarMedico(cod) {
         const data = await resp.json();
         if (!data.success) return alert("Erro ao carregar médico.");
         const m = data.medico;
+        abrirModalMedico();
         document.getElementById("medicoCodEdit").value = m.MedicoCod;
-        document.getElementById("medicoNomeModal").value = m.MedicoNome;
+        const doMV = /^\d+$/.test(String(m.MedicoCod));
+        medicoEscolher(doMV ? { MedicoCod: m.MedicoCod, MedicoNome: m.MedicoNome } : null);
+        if (!doMV) {
+            // Cadastro antigo, só com nome: já busca no MV para ligar ao código.
+            document.getElementById("medicoBuscaMV").value = m.MedicoNome || "";
+            medicoBuscar((m.MedicoNome || "").trim());
+        }
         document.getElementById("tituloModalMedico").innerHTML = '<i class="fa-solid fa-user-nurse"></i> Editar Médico';
-        document.getElementById("modalMedico").style.display = "flex";
     } catch (err) {
         console.error("❌ Erro ao editar médico:", err);
         alert("Erro ao carregar médico.");
@@ -660,21 +846,25 @@ async function editarMedico(cod) {
 async function salvarMedicoModal(e) {
     e.preventDefault();
     const codEdit = document.getElementById("medicoCodEdit").value;
+    const codMV = document.getElementById("medicoCodMV").value;
     const nome = document.getElementById("medicoNomeModal").value.trim();
-    if (!nome) return alert("Nome é obrigatório.");
+    if (!codMV || !nome) {
+        document.getElementById("medicoEstadoMV").textContent = "Escolha o médico na lista do MV antes de salvar.";
+        document.getElementById("medicoBuscaMV").focus();
+        return;
+    }
     const method = codEdit ? "PUT" : "POST";
-    const url = codEdit ? `/configuracoes/medico/${codEdit}` : `/configuracoes/medico`;
-    const body = codEdit ? { MedicoCod: codEdit, MedicoNome: nome } : { MedicoNome: nome };
+    const url = codEdit ? `/configuracoes/medico/${encodeURIComponent(codEdit)}` : `/configuracoes/medico`;
     try {
         const resp = await fetch(url, {
             method,
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body)
+            body: JSON.stringify({ MedicoCod: codMV, MedicoNome: nome })
         });
         const data = await resp.json();
         if (data.success) {
-            alert("✅ Médico salvo!");
             fecharModalMedico();
+            location.hash = "profissionais";
             location.reload();
         } else {
             alert("Erro: " + (data.error || "Falha desconhecida."));
@@ -803,3 +993,241 @@ async function desativarPerfil(id) {
     }
 }
 
+/* Matrícula do MV: sugere enquanto digita, buscando em DBASGU.USUARIOS.
+   Um <datalist> basta aqui — a lista é curta e o campo aceita digitar direto,
+   que é como quem já sabe a própria matrícula trabalha. */
+(function () {
+  const campo = document.getElementById("usuarioMV");
+  const lista = document.getElementById("listaUsuariosMV");
+  if (!campo || !lista) return;
+  let timer = null;
+  campo.addEventListener("input", function () {
+    const termo = campo.value.trim();
+    clearTimeout(timer);
+    if (termo.length < 2) { lista.innerHTML = ""; return; }
+    timer = setTimeout(function () {
+      fetch("/configuracoes/usuarios_mv?q=" + encodeURIComponent(termo))
+        .then(function (r) { return r.json(); })
+        .then(function (itens) {
+          lista.innerHTML = (itens || []).map(function (u) {
+            return '<option value="' + u.codigo + '">' + u.codigo + " — " + u.nome + "</option>";
+          }).join("");
+        })
+        .catch(function () { lista.innerHTML = ""; });
+    }, 250);
+  });
+})();
+
+/* Abre a aba pedida na URL (?aba=perfis).
+
+   Os links de Convênios e Tipos de anexo voltam para cá apontando a aba que o
+   usuário tinha aberto; o servidor já marca o botão certo, mas quem mostra o
+   painel é o abrirAba. Sem isto, voltar de Convênios caía sempre em Usuários. */
+document.addEventListener('DOMContentLoaded', function () {
+  const aba = new URLSearchParams(location.search).get('aba');
+  if (aba && document.getElementById(aba)) abrirAba(aba);
+});
+
+/* Login sugerido a partir do nome.
+
+   "WALDIR NASCIMENTO SILVA PEREIRA" → waldir.pereira. Quem monta é o servidor
+   (/configuracoes/usuario/login-sugerido), não este arquivo: a parte difícil
+   não é o texto, é garantir que o login ainda não exista — e só o banco sabe
+   disso. Sugerir um já ocupado empurraria a pessoa para o erro "Já existe
+   usuário com este login" no fim do cadastro.
+
+   Só sugere quando o campo está intocado. Assim que alguém digita o login à
+   mão, o automático se cala: o nome pode mudar depois (correção de grafia) e
+   não pode levar junto um login já escolhido de propósito.
+
+   Na EDIÇÃO não age. Trocar o login de quem já usa o sistema tira o acesso da
+   pessoa, e ninguém espera que corrigir um acento no nome faça isso. */
+(function () {
+  const nome = document.getElementById("nomeUsuario");
+  const login = document.getElementById("loginUsuario");
+  const hint = document.getElementById("hintLoginUsuario");
+  if (!nome || !login) return;
+
+  const HINT_PADRAO = hint ? hint.textContent : "";
+  let manual = false;
+  let timer = null;
+  let pedido = 0;
+
+  function rota(u) { return window.SGA_URL ? window.SGA_URL(u) : u; }
+
+  function dizer(texto, sugerido) {
+    if (!hint) return;
+    hint.textContent = texto || HINT_PADRAO;
+    hint.classList.toggle("is-sugerido", !!sugerido);
+    // Na tela nova a dica nasce com [hidden]; mostrar só quando há o que dizer.
+    hint.hidden = !sugerido;
+  }
+
+  // Chamado pelo abrirModalUsuario/editarUsuario via evento (ver abaixo).
+  function reiniciar(editando) {
+    manual = !!editando || !!login.value.trim();
+    dizer(null, false);
+  }
+  window.__loginSugeridoReiniciar = reiniciar;
+
+  login.addEventListener("input", function () {
+    manual = login.value.trim() !== "";
+    if (!manual) sugerir();
+  });
+
+  nome.addEventListener("input", function () {
+    if (manual) return;
+    clearTimeout(timer);
+    timer = setTimeout(sugerir, 350);
+  });
+
+  function sugerir() {
+    if (manual) return;
+    if (document.getElementById("usuarioId")?.value) return;   // edição
+    const valor = nome.value.trim();
+    if (valor.length < 3) { login.value = ""; dizer(null, false); return; }
+
+    const meu = ++pedido;
+    fetch(rota("/configuracoes/usuario/login-sugerido?nome=" + encodeURIComponent(valor)),
+          { headers: { "X-Requested-With": "fetch" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (meu !== pedido || manual) return;      // digitou mais, ou assumiu o campo
+        if (!d || !d.success || !d.login) return;
+        login.value = d.login;
+        dizer(d.alternativo
+          ? "Sugerido: " + d.base + " já está em uso, então usamos " + d.login + "."
+          : "Sugerido pelo nome. Pode editar.", true);
+      })
+      .catch(function () { /* sem rede: a pessoa digita o login, como antes */ });
+  }
+})();
+
+/* Acesso a Cirurgias / Exames dentro do cadastro de usuário.
+
+   As duas caixas refletem os módulos do PERFIL escolhido ("Solicitacao" liga
+   Cirurgias, "Exames" liga Exames — ver app/utils/modo.py). Na aba Perfis isso
+   está no meio de treze caixinhas; na hora de cadastrar alguém, a pergunta
+   prática é só "trabalha com cirurgias, com exames, ou com os dois?".
+
+   O que se mexe aqui vale para TODOS os usuários do mesmo perfil. O aviso diz
+   quantos são, e a confirmação só aparece quando há mais de um — para um
+   perfil de uma pessoa só, perguntar seria ruído.
+
+   Gravação à parte do formulário, no clique: o "Salvar" do usuário grava o
+   usuário. Misturar as duas coisas faria cancelar o cadastro desfazer, ou não,
+   uma mudança de perfil — e ninguém saberia qual das duas. */
+(function () {
+  const perfil = document.getElementById("perfilUsuario");
+  const grupo = document.getElementById("grupoAcessoUsuario");
+  const cir = document.getElementById("acessoCirurgias");
+  const exa = document.getElementById("acessoExames");
+  const hint = document.getElementById("hintAcessoUsuario");
+  if (!perfil || !grupo || !cir || !exa) return;
+
+  let estado = null;      // o que está gravado, para reverter e para comparar
+  let pedido = 0;
+
+  function rota(u) { return window.SGA_URL ? window.SGA_URL(u) : u; }
+
+  function dizer(texto, erro) {
+    if (!hint) return;
+    hint.textContent = texto;
+    hint.classList.toggle("is-erro", !!erro);
+  }
+
+  function pintar(d) {
+    estado = d;
+    if (ehSecretaria()) { grupo.hidden = true; return; }
+    grupo.hidden = false;
+    cir.checked = !!d.cirurgias;
+    exa.checked = !!d.exames;
+    cir.disabled = exa.disabled = false;
+    const n = d.usuarios || 0;
+    dizer(n > 1
+      ? "Vale para os " + n + " usuários com o perfil " + (d.perfil_nome || "") +
+        ". Os demais acessos ficam na aba Perfis."
+      : "Vale para quem usa o perfil " + (d.perfil_nome || "") +
+        ". Os demais acessos ficam na aba Perfis.");
+  }
+
+  function ehSecretaria() {
+    const opt = perfil.selectedOptions[0];
+    return !!(opt && opt.value) && opt.textContent.trim().toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "") === "secretaria";
+  }
+
+  function carregar() {
+    const id = perfil.value;
+    // Secretária vê pelo menu próprio; Cirurgias/Exames não se aplicam.
+    if (!id || ehSecretaria()) {
+      grupo.hidden = true;
+      estado = null;
+      return;
+    }
+    grupo.hidden = false;
+    cir.disabled = exa.disabled = true;
+    dizer("Carregando acesso do perfil…");
+
+    const meu = ++pedido;
+    fetch(rota("/configuracoes/perfil/" + encodeURIComponent(id) + "/acessos"),
+          { headers: { "X-Requested-With": "fetch" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (meu !== pedido) return;
+        if (!d || !d.success) { dizer("Não foi possível ler o acesso do perfil.", true); return; }
+        pintar(d);
+      })
+      .catch(function () { if (meu === pedido) dizer("Falha de rede ao ler o acesso.", true); });
+  }
+
+  async function gravar(caixa, chave) {
+    if (!estado) return;
+    const id = perfil.value;
+    const quer = caixa.checked;
+
+    if ((estado.usuarios || 0) > 1) {
+      const acao = quer ? "liberar" : "bloquear";
+      const alvo = chave === "cirurgias" ? "Cirurgias" : "Exames";
+      var msg = { titulo: "Isto vai " + acao + " " + alvo + " para os " + estado.usuarios +
+                          " usuários do perfil " + (estado.perfil_nome || "") + ".",
+                  texto: "Confirma?", ok: quer ? "Liberar" : "Bloquear", perigo: !quer };
+      var ok = window.confirmar ? await window.confirmar(msg) : confirm(msg.titulo + "\n\n" + msg.texto);
+      if (!ok) {
+        caixa.checked = !quer;         // volta ao que estava gravado
+        return;
+      }
+    }
+
+    cir.disabled = exa.disabled = true;
+    dizer("Salvando…");
+    const corpo = {}; corpo[chave] = quer;
+
+    fetch(rota("/configuracoes/perfil/" + encodeURIComponent(id) + "/acessos"),
+          { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(corpo) })
+      .then(function (r) { return r.json().catch(function () { return null; }); })
+      .then(function (d) {
+        if (!d || !d.success) {
+          caixa.checked = !quer;
+          dizer((d && d.error) || "Não foi possível salvar.", true);
+          cir.disabled = exa.disabled = false;
+          return;
+        }
+        pintar(d);
+      })
+      .catch(function () {
+        caixa.checked = !quer;
+        dizer("Falha de rede ao salvar.", true);
+        cir.disabled = exa.disabled = false;
+      });
+  }
+
+  perfil.addEventListener("change", carregar);
+  cir.addEventListener("change", function () { gravar(cir, "cirurgias"); });
+  exa.addEventListener("change", function () { gravar(exa, "exames"); });
+
+  // Chamado por abrirModalUsuario/editarUsuario, que trocam o perfil por código
+  // (o "change" não dispara sozinho quando o valor muda por script).
+  window.__acessoPerfilRecarregar = carregar;
+})();

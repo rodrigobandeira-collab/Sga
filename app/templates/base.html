@@ -1,9 +1,11 @@
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-BR" translate="no">
 
 <head>
     <meta charset="UTF-8">
-    <title>{% block title %}Painel - SGC{% endblock %}</title>
+    <meta name="google" content="notranslate">
+    <title>{% block title %}Painel · SGA Max Day{% endblock %}</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/maxday-simbolo.png') }}">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/componentes.css') }}">
@@ -11,7 +13,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cursor-pointer.css') }}">
 
     {% block head %}{% endblock %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/menu-modo.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/menu-modo.css', v='20261022p') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dialogo.css') }}">
 {# Antes de qualquer script de tela: o dialogo.js troca o window.alert, e um
    alert disparado durante o carregamento já precisa cair na caixa do sistema. #}
@@ -19,6 +21,9 @@
 </head>
 
 <body>
+    {# Mensagens do servidor (flash): o dialogo.js mostra como avisos no canto.
+       Antes nenhuma casca as desenhava e elas se perdiam. #}
+    <script type="application/json" id="flash-msgs">{{ get_flashed_messages(with_categories=true)|tojson }}</script>
 
     <!-- SIDEBAR — a lista de telas vive em partials/sidebar.html, usada
          também pelas telas já migradas. Antes este arquivo tinha a sua própria
@@ -38,7 +43,11 @@
                 <i class="fa-solid fa-user-md"></i>
                 <span>{{ current_user.Nome if current_user else 'Usuário' }}</span>
 
-                {% if tipo_usuario == 'medico' %}
+                {% if secretaria_medicos is defined and secretaria_medicos is not none %}
+                <span class="badge-top-medico" title="Secretária de: {{ secretaria_medicos|join(', ') or 'nenhum médico vinculado' }}">
+                    <i class="fa-solid fa-user-nurse"></i> Secretária
+                </span>
+                {% elif tipo_usuario == 'medico' %}
                 <span class="badge-top-medico" title="Modo Médico ativo">
                     <i class="fa-solid fa-stethoscope"></i> Modo Médico
                 </span>

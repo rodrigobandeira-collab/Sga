@@ -1,0 +1,25 @@
+-- Avisos gravados pelo SGA (24028, 24158, 24221, 24222): tira o tipo de
+-- internação e o e-mail, e junta o DDD ao telefone, como a tela do MV e o NEOH
+-- gravam. Em 2.102 avisos dos últimos 60 dias, SÓ estes 4 têm CD_TIPO_INTERNACAO
+-- e DS_EMAIL_CONTATO preenchidos — é a diferença que sobrou para o NEOH, que os
+-- mostra só como "Ocupado". A pré-internação (RES_LEI) herdou o tipo e também
+-- volta a NULL, como nas da tela.
+
+UPDATE DBAMV.AVISO_CIRURGIA
+   SET CD_TIPO_INTERNACAO      = NULL,
+       DS_EMAIL_CONTATO        = NULL,
+       NR_TELEFONE_CONTATO     = NR_DDD_TELEFONE_CONTATO || NR_TELEFONE_CONTATO,
+       NR_DDD_TELEFONE_CONTATO = NULL
+ WHERE CD_AVISO_CIRURGIA IN (24028, 24158, 24221, 24222)
+   AND CD_TIPO_INTERNACAO IS NOT NULL;
+
+UPDATE DBAMV.RES_LEI
+   SET CD_TIPO_INTERNACAO = NULL
+ WHERE CD_AVISO_CIRURGIA IN (24028, 24158, 24221, 24222);
+
+SELECT CD_AVISO_CIRURGIA, CD_TIPO_INTERNACAO, DS_EMAIL_CONTATO,
+       NR_DDD_TELEFONE_CONTATO, NR_TELEFONE_CONTATO
+  FROM DBAMV.AVISO_CIRURGIA
+ WHERE CD_AVISO_CIRURGIA IN (24028, 24158, 24221, 24222, 24030);
+
+COMMIT;

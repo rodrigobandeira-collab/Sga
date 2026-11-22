@@ -1,0 +1,125 @@
+{% extends "base_sga.html" %}
+{% set active = 'relatorios' %}
+{% block title %}Relatórios · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-relatorios.css') }}">
+{% endblock %}
+
+{% set ICONES = {
+  'lista': 'fa-list-ul', 'tempo': 'fa-clock', 'acao': 'fa-triangle-exclamation', 'grafico': 'fa-chart-column'} %}
+{% set TIPOS = {'lista': 'Lista', 'tempo': 'Indicador', 'acao': 'Pede ação', 'grafico': 'Gráfico'} %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Relatórios</h1>
+      <p class="page-lead">{{ prontos }} relatórios disponíveis e {{ total - prontos }} planejados, por área. Todo relatório exporta para Excel e PDF.</p>
+    </div>
+    <div class="rl-topo-acoes">
+      <nav class="rl-seg" aria-label="Mostrar">
+        <button type="button" class="is-on" data-mostrar="todos" aria-pressed="true">Todos <strong>{{ total }}</strong></button>
+        <button type="button" data-mostrar="prontos" aria-pressed="false">Disponíveis <strong>{{ prontos }}</strong></button>
+        <button type="button" data-mostrar="embreve" aria-pressed="false">Em breve <strong>{{ total - prontos }}</strong></button>
+      </nav>
+      <label class="rl-busca">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" id="rlBusca" placeholder="Buscar relatório" aria-label="Buscar relatório" autocomplete="off">
+      </label>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if erro %}<p class="rl-erro">{{ erro }}</p>{% endif %}
+
+{% if alertas %}
+<section class="rl-secao">
+  <h2 class="rl-rotulo">Pedem atenção agora</h2>
+  <div class="rl-alertas">
+    {% for a in alertas %}
+    <a class="rl-alerta rl-alerta--{{ a.tom }}" href="{{ url_for('relatorios.abrir', slug=a.slug) }}">
+      <strong class="rl-alerta__num">{{ a.num }}</strong>
+      <span><b>{{ a.titulo }}</b><small>{{ a.sub }}</small></span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% for g in grupos %}
+<section class="rl-secao" data-grupo>
+  <h2 class="rl-rotulo">{{ g.nome }} · {{ g.prontos }} de {{ g.itens|length }} disponíveis</h2>
+  <div class="rl-cards">
+    {% for r in g['itens'] %}
+    <article class="rl-card {% if not r.pronto %}is-embreve{% endif %}" data-pronto="{{ 1 if r.pronto else 0 }}"
+             data-busca="{{ (r.nome ~ ' ' ~ r.desc ~ ' ' ~ g.nome)|lower }}">
+      <div class="rl-card__topo">
+        <span class="rl-icone rl-tipo--{{ r.tipo }}"><i class="fa-solid {{ ICONES[r.tipo] }}" aria-hidden="true"></i></span>
+        <span class="rl-selos">
+          <span class="rl-selo rl-tipo--{{ r.tipo }}">{{ TIPOS[r.tipo] }}</span>
+          <span class="rl-selo {% if r.pronto %}rl-selo--ok{% else %}rl-selo--breve{% endif %}">{{ 'Disponível' if r.pronto else 'Em breve' }}</span>
+        </span>
+      </div>
+      {% set _url = r.url or (url_for('relatorios.abrir', slug=r.slug) if r.pronto else '') %}
+      <h3>{% if r.pronto %}<a href="{{ _url }}">{{ r.nome }}</a>{% else %}{{ r.nome }}{% endif %}</h3>
+      <p>{{ r.desc }}</p>
+      {% if r.pronto and r.url %}
+      <div class="rl-card__pe">
+        <a class="rl-abrir" href="{{ _url }}">Abrir</a>
+        <a class="rl-exp rl-exp--excel" href="{{ _url }}?formato=xlsx" title="Exportar em Excel (hoje)">Excel</a>
+        <a class="rl-exp rl-exp--pdf" href="{{ _url }}?formato=pdf" target="_blank" rel="noopener" title="Exportar em PDF (hoje)">PDF</a>
+      </div>
+      {% elif r.pronto %}
+      {# Exportar direto do cartão usa o mês atual quando o relatório pede datas. #}
+      {% set _qs = 'slug=' ~ r.slug ~ (('&data_inicio=' ~ mes_ini ~ '&data_fim=' ~ mes_fim) if r.datas else '') %}
+      <div class="rl-card__pe">
+        <a class="rl-abrir" href="{{ url_for('relatorios.abrir', slug=r.slug) }}">Abrir</a>
+        <a class="rl-exp rl-exp--excel" href="{{ url_for('relatorios.exportar_excel') }}?{{ _qs }}"
+           title="Exportar em Excel{% if r.datas %} (mês atual){% endif %}">Excel</a>
+        <a class="rl-exp rl-exp--pdf" href="{{ url_for('relatorios.exportar_pdf') }}?{{ _qs }}" target="_blank" rel="noopener"
+           title="Exportar em PDF{% if r.datas %} (mês atual){% endif %}">PDF</a>
+      </div>
+      {% else %}
+      <div class="rl-card__pe rl-card__pe--breve">Dados: {{ r.fonte }}</div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+<p class="rl-vazio" id="rlVazio" hidden>Nenhum relatório com esse nome.</p>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var modo = 'todos', termo = '';
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.rl-card'));
+  function aplicar() {
+    var n = 0;
+    cards.forEach(function (c) {
+      var ok = (modo === 'todos' || (modo === 'prontos') === (c.dataset.pronto === '1'))
+            && (!termo || c.dataset.busca.indexOf(termo) >= 0);
+      c.hidden = !ok; if (ok) n++;
+    });
+    document.querySelectorAll('[data-grupo]').forEach(function (s) {
+      s.hidden = !s.querySelector('.rl-card:not([hidden])');
+    });
+    document.getElementById('rlVazio').hidden = n > 0;
+  }
+  document.querySelectorAll('[data-mostrar]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      modo = b.dataset.mostrar;
+      document.querySelectorAll('[data-mostrar]').forEach(function (x) {
+        x.classList.toggle('is-on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+      });
+      aplicar();
+    });
+  });
+  document.getElementById('rlBusca').addEventListener('input', function (e) { termo = e.target.value.trim().toLowerCase(); aplicar(); });
+})();
+</script>
+{% endblock %}

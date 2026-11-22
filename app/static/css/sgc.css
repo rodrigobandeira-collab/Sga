@@ -492,26 +492,22 @@ select.field { cursor: pointer; }
 .rec-fields dd { margin: 0; font-weight: 500; color: var(--ink-2); min-width: 0; }
 .rec-fields dd.is-mono { font-family: var(--mono); font-size: 11.5px; font-weight: 400; }
 
-/* Três botões em card de 276px: a primária cresce, as outras encolhem até o
-   texto, e nenhuma pode estourar a caixa — era o que cortava "Comentar (0)". */
+/* Botões do card em grade de duas colunas, todos do mesmo tamanho. Com três
+   (Agendar, Autorizar, Comentar), o que sobra na linha de baixo ocupa a
+   largura dos dois de cima — em vez de ficar com a metade e um buraco ao lado. */
 .rec-foot {
-    display: flex;
-    /* Quebra em duas linhas quando os três botões não couberem nos 276px do
-       card. Antes o texto era cortado no meio ("Autorizar agor…"), que é pior
-       do que ocupar mais uma linha. */
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
     margin-top: auto;
     padding-top: 2px;
     min-width: 0;
 }
 .rec-foot > * { min-width: 0; }
-.rec-foot .btn { flex: 0 1 auto; }
-.rec-foot .btn-success { flex: 1 1 auto; }
-.rec-foot .btn-secondary { padding-left: 10px; padding-right: 10px; }
-/* O form do fluxo SUS envolve o botão; sem isto ele não participa do flex. */
-.rec-foot form { flex: 1 1 auto; min-width: 0; display: flex; }
-.rec-foot form .btn { width: 100%; }
+.rec-foot > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.rec-foot .btn { width: 100%; justify-content: center; padding-left: 10px; padding-right: 10px; }
+/* O form do Autorizar envolve o botão; ele é o item da grade. */
+.rec-foot form { display: flex; min-width: 0; margin: 0; }
 
 /* =============================================================================
    TABELA DENSA (handoff §4.7)
@@ -525,10 +521,17 @@ select.field { cursor: pointer; }
 
 .dense-head, .dense-row {
     display: grid;
+    /* A coluna de Ações comporta "Agendar" + "Autorizar agora" + dois ícones.
+       Com os 152px de antes os botões não cabiam e, como .dense-actions é
+       overflow:visible, eles vazavam para a esquerda e passavam POR CIMA da
+       coluna Espera — o tempo aparecia atrás dos botões.
+       O column-gap também é novo: sem ele as células se encostavam e o texto
+       de uma parecia continuar na outra. */
     grid-template-columns:
-        minmax(160px, 1.5fr) minmax(180px, 1.7fr) 78px
-        minmax(130px, 1.2fr) minmax(130px, 1.2fr) 80px 152px;
-    min-width: 900px;
+        minmax(150px, 1.4fr) minmax(170px, 1.6fr) 78px
+        minmax(120px, 1.1fr) minmax(120px, 1.1fr) 96px 250px;
+    column-gap: 12px;
+    min-width: 1060px;
     align-items: center;
 }
 
@@ -561,11 +564,27 @@ select.field { cursor: pointer; }
     white-space: nowrap;
 }
 
+/* O chip do tempo precisa poder ser mais largo que o texto puro ("há 3 meses"),
+   e a célula não pode cortá-lo pela metade. */
+.dense-row > .dense-espera { overflow: visible; }
 .dense-strong { font-size: 12.5px; font-weight: 600; color: var(--ink); }
 .dense-sub { font-size: 10.5px; color: var(--label); }
 .dense-sub.is-mono { font-family: var(--mono); }
 
-.dense-actions { display: flex; gap: 4px; justify-content: flex-end; overflow: visible; }
+.dense-actions {
+    display: flex;
+    gap: 4px;
+    justify-content: flex-end;
+    align-items: center;
+    flex-wrap: nowrap;
+    /* visible por causa do badge de comentários, que fica fora do botão. */
+    overflow: visible;
+    min-width: 0;
+}
+/* O formulário do "Autorizar agora" é um item do flex: sem isto ele encolhia
+   a ponto de o botão virar duas linhas. */
+.dense-actions .form-autorizar { display: flex; flex: 0 0 auto; }
+.dense-actions .btn { white-space: nowrap; }
 
 /* =============================================================================
    ESTADOS E RODAPÉ (handoff §4.9 e §4.10)
@@ -708,3 +727,66 @@ select.field { cursor: pointer; }
 
 
 .sync-line { font-size: 11.5px; color: #8a929c; margin: 3px 0 0; }
+
+/* ===================================================================
+   Devolvido pela agenda
+   -------------------------------------------------------------------
+   Paciente que não compareceu, ou agendamento que ninguém baixou depois
+   do prazo (Configurações › Tempos e alertas). O card volta para a fila
+   de entrada, no topo e em vermelho: ele está ali para ser tratado, não
+   para esperar a vez.
+
+   Vermelho na BORDA e numa faixa, não no fundo inteiro: fundo vermelho
+   deixa o texto do card difícil de ler e transforma uma lista com
+   várias devoluções num bloco só.
+   =================================================================== */
+.rec-card.is-retorno {
+    border-color: #e6a79d;
+    box-shadow: inset 3px 0 0 #c0392b;
+}
+.rec-card.is-retorno:hover { border-color: #d98878; }
+
+.rec-retorno {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 9px;
+    border-radius: 7px;
+    background: #fdeceb;
+    color: #8c2a1d;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+.rec-retorno i { font-size: 11px; opacity: .85; }
+
+.dense-row.is-retorno {
+    box-shadow: inset 3px 0 0 #c0392b;
+    background: #fffaf9;
+}
+.dense-row.is-retorno:hover { background: #fdeceb; }
+.dense-sub--retorno { color: #a52f21; font-weight: 600; }
+
+/* Busca de paciente sem resultado: a linha vira a saída, não um beco. */
+.ext-lista-vazia { cursor: pointer; color: #5b6570; }
+.ext-lista-vazia b { color: #1d4f6b; }
+.ext-lista-vazia:hover { background: #eef6fb; }
+
+/* Card atrasado: a cor acompanha o tamanho do atraso (tempos.Alertas.faixa).
+   1 vencido = amarelo · 2 = laranja · 3 = vermelho. Faixa na borda esquerda e
+   fundo bem claro — o texto continua legível. */
+.rec-card.rec-card--atraso-1 { border-color: #f1d27a; box-shadow: inset 4px 0 0 #e0a800; background: #fffcf0; }
+.rec-card.rec-card--atraso-2 { border-color: #f3b27d; box-shadow: inset 4px 0 0 #e8710a; background: #fff7ef; }
+.rec-card.rec-card--atraso-3 { border-color: #e6a79d; box-shadow: inset 4px 0 0 #c0392b; background: #fdf2f1; }
+.dense-row.dense-row--atraso-1 { box-shadow: inset 4px 0 0 #e0a800; background: #fffcf0; }
+.dense-row.dense-row--atraso-2 { box-shadow: inset 4px 0 0 #e8710a; background: #fff7ef; }
+.dense-row.dense-row--atraso-3 { box-shadow: inset 4px 0 0 #c0392b; background: #fdf2f1; }
+
+/* Celular: área de toque de 40px (a casca, com o menu em gaveta, mora em
+   menu-modo.css). */
+@media (max-width: 720px) {
+    .btn { min-height: 40px; }
+    .icon-btn { width: 36px; height: 36px; }
+    .view-opt { min-height: 36px; }
+    .filter-search, .page-header select, .page-header input { min-height: 40px; font-size: 16px; }
+}

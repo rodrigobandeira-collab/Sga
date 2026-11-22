@@ -28,10 +28,15 @@
 .agmv-paciente strong { font-size: 14px; color: #1f2733; }
 .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
 
+.agmv-javem { margin: 2px 0; padding: 9px 11px; font-size: 12.5px; color: #1d4f6b; background: #eef6fb; border: 1px solid #bcd9ea; border-radius: 7px; }
+.agmv-javem b { color: #14405a; }
+.agmv-javem ul { margin: 5px 0 0; padding-left: 17px; }
+.agmv-javem li { margin: 1px 0; }
+.agmv-info { margin: 2px 0; padding: 9px 11px; font-size: 13px; color: #8a5a00; background: #fff8e6; border: 1px solid #f0d79a; border-radius: 7px; }
 .agmv-erro { margin: 2px 0; padding: 9px 11px; font-size: 13px; color: #b23b2e; background: #fdecea; border: 1px solid #f2b8b1; border-radius: 7px; }
 
 .agmv-exame { border: 1px solid #e7eaee; border-radius: 9px; padding: 12px; }
-.agmv-exame__nome { font-size: 13.5px; font-weight: 600; color: #1f2733; margin-bottom: 8px; }
+.agmv-exame__nome { font-size: 13.5px; font-weight: 600; color: #1f2733; min-width: 0; }
 .agmv-exame__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .agmv-exame__grid--3 { grid-template-columns: 1.4fr 1fr 1fr; }
 .agmv-exame__grid label { font-size: 11.5px; font-weight: 600; color: #4a525d; display: block; margin-bottom: 3px; }
@@ -53,7 +58,7 @@
 .avl-label { display:block; font-size:11.5px; font-weight:600; color:#4a525d; margin:8px 0 3px; }
 .avl-opt { color:#97a0aa; font-weight:400; }
 .avl-hint { font-size:11.5px; color:#8a929c; margin:3px 0 0; }
-.avl-ac { position:relative; }
+.avl-ac, .avl-local { position:relative; }
 .avl-ac__lista { position:absolute; z-index:20; left:0; right:0; top:calc(100% + 3px); margin:0; padding:4px;
   list-style:none; max-height:220px; overflow:auto; background:#fff; border:1px solid #e7eaee;
   border-radius:8px; box-shadow:0 10px 26px rgba(20,28,38,.16); }
@@ -65,3 +70,65 @@
 .avl-box { margin:10px 0 6px; padding:9px 11px; font-size:12.5px; border-radius:7px;
   background:#fff7e6; border:1px solid #f0dca8; color:#6b4f12; }
 .avl-box--ok { background:#e9f7ef; border-color:#bfe6cf; color:#1d6b45; }
+
+/* ------------------------------------------------------------------
+   Data e hora únicas do pedido
+   ------------------------------------------------------------------
+   Ficam ACIMA da lista de exames, e destacadas, porque agora são a
+   escolha principal: o que está embaixo é o resultado dela.
+   ------------------------------------------------------------------ */
+.agmv-geral {
+  background: #f6f8fb; border: 1px solid #dde3ea; border-radius: 9px;
+  padding: 12px; margin-bottom: 12px;
+}
+.agmv-geral__campos { display: grid; grid-template-columns: 1.6fr 1fr; gap: 10px; }
+.agmv-geral__campos label {
+  font-size: 11.5px; font-weight: 600; color: #4a525d; display: block; margin-bottom: 3px;
+}
+.agmv-geral__nota { font-size: 12px; color: #6b7480; margin: 9px 0 0; }
+.agmv-geral__nota.is-erro { color: #b23b2e; font-weight: 600; }
+
+/* Exame: nome, sala e horário numa linha só. Antes eram três campos por
+   exame empilhados; agora a linha é o resumo do que foi decidido acima. */
+.agmv-exame__linha {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, .9fr) 118px;
+  gap: 10px; align-items: center;
+}
+.agmv-sala { font-size: 12.5px; color: #4a525d; }
+.agmv-hora-vazia { font-size: 13px; color: #97a0aa; }
+.agmv-exame__hora .agmv-input { padding: 6px 8px; font-size: 13px; }
+
+@media (max-width: 640px) {
+  .agmv-geral__campos { grid-template-columns: 1fr; }
+  .agmv-exame__linha { grid-template-columns: 1fr; }
+}
+
+/* Vaga por ordem de chegada: turno + posição na fila, no lugar do horário.
+   Texto, e não campo: não há o que escolher — a vaga é a próxima da fila. */
+.agmv-vaga { display: flex; flex-direction: column; gap: 1px; font-size: 13px; color: #1f2733; }
+.agmv-vaga__pos { font-size: 11px; color: #6b7480; }
+
+/* Alternar entre "mesmo dia" e "separado". */
+.agmv-geral__topo {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 9px;
+}
+.agmv-geral__titulo { font-size: 12.5px; font-weight: 600; color: #1f2733; }
+.agmv-separar {
+  border: 1px solid #c3cbd5; background: #fff; border-radius: 7px;
+  padding: 5px 11px; font-size: 12px; color: #2f6fe4; cursor: pointer;
+  white-space: nowrap;
+}
+.agmv-separar:hover { background: #eef3fd; border-color: #9fb8e8; }
+
+/* No modo separado a coluna da direita cresce: passa a ter dia, turno e a
+   vaga, em vez de só o resultado. */
+#agmv-exames.is-separado .agmv-exame__linha {
+  grid-template-columns: minmax(0, 1fr) minmax(110px, .8fr) minmax(250px, 1.3fr);
+}
+.agmv-ex-campos { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.agmv-ex-campos .agmv-input { width: auto; min-width: 104px; padding: 6px 8px; font-size: 12.5px; }
+
+@media (max-width: 640px) {
+  #agmv-exames.is-separado .agmv-exame__linha { grid-template-columns: 1fr; }
+}

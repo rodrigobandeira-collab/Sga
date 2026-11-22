@@ -1,0 +1,121 @@
+/* =============================================================================
+   Agendar exames no MV — mapa de vagas (_modal_agendar_mapa.html)
+============================================================================= */
+.agm { position: fixed; inset: 0; z-index: 1000; display: none; }
+.agm.is-open { display: block; }
+.agm [hidden] { display: none !important; }
+.agm__fundo { position: absolute; inset: 0; background: rgba(20, 28, 38, .45); }
+.agm__caixa { position: absolute; inset: 24px 32px; background: #fff; border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(20, 28, 38, .35); display: flex; flex-direction: column; overflow: hidden;
+  color: #1c2126; animation: agm-in .14s ease-out; }
+@keyframes agm-in { from { opacity: 0; transform: translateY(8px); } }
+.agm__topo { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 1px solid #eef0f3; }
+.agm__quem { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.agm__quem h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.agm__sub { font-size: 12.5px; color: #6b7480; }
+.agm__sub strong { color: #1c2126; font-weight: 600; }
+.agm__espaco { flex: 1; }
+.agm__modo { display: flex; padding: 3px; background: #eef0f3; border-radius: 9px; }
+.agm__modo button { height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #4a535e;
+  font: inherit; font-size: 12.5px; cursor: pointer; }
+.agm__modo button[aria-pressed="true"] { background: #fff; color: #1c2126; font-weight: 600; box-shadow: 0 1px 3px rgba(20,28,38,.12); }
+.agm__modo button:focus-visible, .agm-cel:focus-visible, .agm__nav:focus-visible, .agm__sugestao:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(42,117,186,.35); }
+.agm__fechar { width: 32px; height: 32px; border: 0; background: none; border-radius: 6px; font-size: 22px; line-height: 1; color: #8e969f; cursor: pointer; }
+.agm__fechar:hover { background: #f4f5f7; color: #1c2126; }
+
+.agm__corpo { flex: 1; min-height: 0; display: flex; }
+.agm__mapa { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 18px; overflow: auto; }
+.agm__barra { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.agm__instrucao { font-size: 13px; color: #4a535e; }
+.agm__sugestao { height: 30px; padding: 0 12px; border: 1px solid #00723b; background: #dff3e6; color: #00723b;
+  border-radius: 999px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.agm__nav { width: 30px; height: 30px; border: 1px solid #d7dbe1; background: #fff; border-radius: 7px; color: #4a535e; font-size: 16px; cursor: pointer; }
+.agm__nav:disabled { opacity: .4; cursor: default; }
+.agm__periodo { font-size: 12.5px; font-weight: 600; min-width: 92px; text-align: center; }
+.agm__aviso { margin: 0; padding: 8px 12px; border-radius: 8px; background: #e0f1ff; color: #004f8b; font-size: 12.5px; }
+.agm__aviso--erro { background: #ffe3db; color: #af2c1f; font-weight: 600; }
+
+/* Grade: coluna do exame + um bloco por dia (manhã | tarde). */
+.agm__grade { --agm-dias: 10; --agm-turnos: 2; border: 1px solid #e2e5ea; border-radius: 10px; overflow: hidden; }
+.agm-linha { display: grid; grid-template-columns: 230px repeat(var(--agm-dias), minmax(64px, 1fr)); border-bottom: 1px solid #eef0f3; }
+.agm-linha:last-child { border-bottom: 0; }
+.agm-linha--cab { background: #f7f8fa; border-bottom: 1px solid #e2e5ea; }
+.agm-linha--todos { background: #fbfcfd; border-bottom: 2px solid #e2e5ea; }
+.agm-nome { padding: 7px 12px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.agm-nome strong { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agm-nome > span { font-size: 11px; color: #6b7480; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agm-nome > span.is-falta { color: #7b4800; }
+.agm-nome > span.is-erro { color: #af2c1f; font-weight: 600; }
+.agm-nome--cab { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #8e969f; justify-content: flex-end; }
+.agm-sala { max-width: 100%; height: 24px; border: 1px solid #d7dbe1; border-radius: 6px; font: inherit; font-size: 11px; background: #fff; }
+.agm-dia { padding: 6px 3px 5px; border-left: 1px solid #eef0f3; display: flex; flex-direction: column; align-items: center; gap: 1px; position: relative; }
+.agm-dia strong { font-size: 13px; font-weight: 600; }
+.agm-dia__sem { font-size: 10.5px; color: #8e969f; text-transform: uppercase; }
+.agm-dia__turnos { display: grid; grid-template-columns: repeat(var(--agm-turnos), 1fr); width: 100%; margin-top: 3px; font-size: 9.5px; color: #8e969f; text-align: center; }
+.agm-dia.is-javem { background: #efe4fb; box-shadow: inset 0 -3px 0 #534ab7; cursor: help; }
+.agm-dia.is-javem::after { content: "já vem"; position: absolute; top: 3px; right: 4px; font-size: 9px; font-weight: 600; color: #534ab7; }
+.agm-turnos { padding: 5px 3px; border-left: 1px solid #eef0f3; display: grid; grid-template-columns: repeat(var(--agm-turnos), 1fr); gap: 3px; }
+
+.agm-cel { position: relative; height: 30px; min-width: 0; padding: 0; border-radius: 5px; overflow: hidden;
+  font-family: 'IBM Plex Mono', var(--mono, monospace); font-size: 11px; font-weight: 600; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; transition: opacity .12s; }
+.agm-cel.is-muitas { border: 1px solid #aedcbf; background: #dff3e6; color: #00723b; }
+.agm-cel.is-poucas { border: 1px solid #efd29a; background: #fbedd1; color: #7b4800; }
+.agm-cel.is-sem { border: 1px dashed #d7dbe1; background: #f4f5f7; color: #b8bfc8; cursor: not-allowed; }
+.agm-cel.is-sel { border: 1px solid #12609f; background: #2a75ba; color: #fff; }
+.agm-cel:not(:disabled):not(.is-sel):hover { filter: brightness(.96); box-shadow: 0 0 0 1px currentColor; }
+.agm-cel__barra { position: absolute; left: 0; bottom: 0; height: 3px; background: currentColor; opacity: .35; }
+.agm-cel--todos { font-family: inherit; font-size: 11.5px; }
+.agm-cel--todos.is-todos { border: 1px solid #00723b; background: #dff3e6; color: #00723b; }
+.agm-cel--todos.is-parcial { border: 1px solid #efd29a; background: #fff8ec; color: #7b4800; }
+.agm__grade.is-focado .agm-cel.is-apagado { opacity: .45; }
+.agm-carregando { margin: 0; padding: 40px; text-align: center; color: #6b7480; font-size: 13px; }
+
+.agm__legenda { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: #6b7480; }
+.agm__legenda > span { display: inline-flex; align-items: center; gap: 6px; }
+.agm-l { display: inline-block; width: 14px; height: 10px; border-radius: 3px; }
+.agm-l--muitas { background: #dff3e6; border: 1px solid #aedcbf; }
+.agm-l--poucas { background: #fbedd1; border: 1px solid #efd29a; }
+.agm-l--sem { background: #f4f5f7; border: 1px dashed #d7dbe1; }
+.agm-l--sel { background: #2a75ba; }
+.agm-l--javem { background: #efe4fb; border-bottom: 3px solid #534ab7; }
+
+/* Resumo */
+.agm__resumo { width: 320px; flex-shrink: 0; border-left: 1px solid #eef0f3; background: #fbfcfd; display: flex; flex-direction: column; }
+.agm__resumo-topo { padding: 14px 18px 10px; display: flex; flex-direction: column; gap: 4px; }
+.agm__rotulo { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #8e969f; }
+.agm__resumo-topo strong { font-size: 15px; font-weight: 600; }
+.agm__resumo-topo span:last-child { font-size: 12.5px; color: #6b7480; }
+.agm__resumo-topo .is-ok { color: #00723b !important; }
+.agm__resumo-topo .is-alerta { color: #7b4800 !important; }
+.agm__visitas { flex: 1; overflow: auto; padding: 0 18px 12px; display: flex; flex-direction: column; gap: 10px; }
+.agm-visita { border: 1px solid #e2e5ea; background: #fff; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; }
+.agm-visita__topo { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.agm-visita__topo strong { font-size: 13.5px; font-weight: 600; }
+.agm-visita__topo span { font-size: 11.5px; color: #6b7480; font-family: 'IBM Plex Mono', var(--mono, monospace); }
+.agm-visita__ex { font-size: 12.5px; color: #4a535e; display: flex; gap: 6px; }
+.agm-visita__ex i { font-style: normal; color: #00723b; }
+.agm-visita__javem { font-size: 11.5px; color: #534ab7; font-weight: 600; }
+.agm-falta { border: 1px dashed #efd29a; background: #fff8ec; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #7b4800; }
+.agm-falta--erro { border-color: #f5c9bd; background: #fff5f2; color: #af2c1f; }
+.agm-falta__dica { font-size: 11.5px; }
+.agm__pe { padding: 12px 18px; border-top: 1px solid #eef0f3; display: flex; gap: 8px; }
+.agm__pe .btn { height: 38px; }
+.agm__pe .btn--primary { flex: 1; }
+.agm__pe .btn--primary:disabled { background: #e2e5ea; border-color: #e2e5ea; color: #8e969f; cursor: not-allowed; }
+
+@media (max-width: 1100px) {
+  .agm__caixa { inset: 8px; }
+  .agm__corpo { flex-direction: column; }
+  .agm__resumo { width: auto; border-left: 0; border-top: 1px solid #eef0f3; max-height: 40vh; }
+  .agm-linha { grid-template-columns: 170px repeat(var(--agm-dias), minmax(58px, 1fr)); }
+}
+
+/* Passo 2: o que fazer com cada exame que ficou sem data. */
+.agm-motivo { border: 1px solid #efd29a; background: #fff8ec; border-radius: 10px; padding: 10px 12px;
+  margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.agm-motivo legend { font-weight: 600; padding: 0 4px; color: #7b4800; }
+.agm-motivo__op { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+.agm-motivo__op small { color: var(--label, #8e969f); }
+.agm-motivo__txt { width: 100%; resize: vertical; font-size: 12.5px; }
+.agm-motivo__voltar { align-self: flex-start; }

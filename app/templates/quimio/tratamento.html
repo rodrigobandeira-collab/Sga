@@ -1,0 +1,389 @@
+{% extends "base_sga.html" %}
+{% set active = 'quimio' %}
+{% block title %}{{ t.PacienteNome or t.Codigo }} · Quimio Ocular · SGA Max Day{% endblock %}
+
+{# Tela de um tratamento: régua das aplicações, aplicações agrupadas por guia
+   (cada guia com o card da Autorização — mesmo parcial, mesmos botões, mesmo
+   JS) e o histórico como linha do tempo. Visual em quimio-tratamento.css/js;
+   quimio.css/js continuam carregados (previstas, cancelar, chips). #}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/quimio.css', v='20261001a') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/quimio-lista.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/quimio-tratamento.css') }}">
+{# Os modais incluídos no fim da página (anexos, status, desfazer, auditoria,
+   vínculos, comentários) só ficam ESCONDIDOS por causa destes arquivos: é o CSS
+   deles que traz o display:none e o posicionamento. Sem estes links eles
+   apareciam abertos e crus no pé da tela. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-comentarios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css', v='20260929b') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-desfazer.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_vincular.css') }}">
+{% endblock %}
+
+{% set _pn = (t.PacienteNome or t.Codigo or '?').split() %}
+{% set _tel = (autorizacoes[0].PacienteTelefone if autorizacoes else '') %}
+{% set _vivas = itens|rejectattr('Cancelada')|list %}
+{% set _com_guia = _vivas|selectattr('SolicitacaoID')|rejectattr('Baixada')|list %}
+{# Baixadas: sessões feitas antes do sistema — realizadas e sem guia. Não são
+   "sem guia" no sentido de falta pedir, por isso saem da conta de _sem_guia. #}
+{% set _baixadas = _vivas|selectattr('Baixada')|list %}
+{% set _sem_guia = _vivas|rejectattr('SolicitacaoID')|rejectattr('Baixada')|list %}
+{% set _canceladas = itens|selectattr('Cancelada')|list %}
+{# Numeração só das vivas (quimio.aplicacoes): a cancelada não ocupa lugar. #}
+{% set _maior = (_vivas|map(attribute='Ordem')|max) if _vivas else 0 %}
+
+{% block header %}
+<header class="page-header qt-topo">
+  <nav class="qt-trilha" aria-label="Caminho">
+    <a href="{{ url_for('quimio.index') }}">Quimio ocular</a> › <span class="qt-mono">{{ t.Codigo }}</span>
+  </nav>
+  <div class="qt-quem">
+    <span class="qt-ini" aria-hidden="true">{{ (_pn[0][0] ~ (_pn[-1][0] if _pn|length > 1 else ''))|upper }}</span>
+    <div class="qt-quem__txt">
+      <h1 class="page-title">{{ t.PacienteNome or t.PacienteID }}</h1>
+      <div class="qt-meta">
+        <span>pront. <span class="qt-mono">{{ t.PacienteID }}</span></span>
+        {% if _tel %}<span class="qt-mono">{{ _tel }}</span>{% endif %}
+        {% if t.ConvenioNome %}<span>{{ t.ConvenioNome }}</span>{% endif %}
+        {% if t.MedicoNome %}<span>{{ t.MedicoNome }}</span>{% endif %}
+      </div>
+      <div class="qt-etiquetas">
+        {% if t.Medicamento or t.ProcedimentoNome %}<span class="qt-etq">{{ t.Medicamento or t.ProcedimentoNome }}</span>{% endif %}
+        <span class="qt-ciclo">Ciclo {{ t.Ciclo or 1 }}</span>
+        {% if t.Olho %}<span class="qt-olho">{{ t.Olho }}</span>{% endif %}
+        {% if t.Diagnostico %}<span class="qt-etq">{{ t.Diagnostico }}</span>{% endif %}
+        {% if t.DataInicio or t.CriadoEm %}<span class="qt-fraco">início {{ (t.DataInicio or t.CriadoEm).strftime('%d/%m/%Y') }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="qt-quem__acoes">
+      <a class="btn" href="{{ url_for('quimio.index') }}">← Tratamentos</a>
+      {% if resumo.faltam_solicitar %}{% set _pedir_id = 'qtPedirTopo' %}{% include 'quimio/_pedir.html' %}{% endif %}
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{# ---------------------------------------------------------------- régua #}
+<section class="qt-regua-caixa">
+  <div class="qt-regua-topo">
+    <strong class="qt-prog">{{ resumo.realizadas }} <span>de {{ resumo.previstas }} sessões realizadas</span></strong>
+    {% if resumo.faltam_solicitar %}
+    <span class="qt-falta">{{ resumo.faltam_solicitar }} ainda não pedida{{ 's' if resumo.faltam_solicitar != 1 else '' }} ao convênio</span>
+    {% endif %}
+    <span class="qt-espaco"></span>
+    <span class="qt-fraco">Ciclo {{ t.Ciclo or 1 }} · bloco de {{ resumo.previstas }} sessões</span>
+    <button type="button" class="btn btn--sm" id="qtAlterarPrev" aria-expanded="false"
+            aria-controls="qtAjuste">Ajustar sessões</button>
+  </div>
+  {# O total de sessões é o que o médico indicou (informado no cadastro; o
+     detectado do MV nasce com 3). Aqui se corrige o total e se dá baixa nas
+     sessões que o paciente fez antes de o tratamento existir no sistema. #}
+  {% set _cabe = resumo.previstas - _vivas|length %}
+  <div class="qt-ajuste" id="qtAjuste" hidden>
+    <div>
+      <h4>Total de sessões do bloco</h4>
+      <form class="qm-previstas" id="qmPrevistas" data-codigo="{{ t.Codigo }}">
+        <label for="qmQtd">Sessões indicadas</label>
+        <input type="number" id="qmQtd" min="{{ [_vivas|length, 1]|max }}" max="60" value="{{ resumo.previstas }}">
+        <button type="submit" class="btn btn--primary btn--sm">Salvar total</button>
+        <span class="qm-sub">Não dá para ficar abaixo das {{ _vivas|length }} sessão(ões) que já existem; para reduzir, cancele as que não vão acontecer.</span>
+      </form>
+    </div>
+    <div>
+      <h4>Sessões feitas antes do sistema</h4>
+      {% if _cabe > 0 %}
+      <form id="qtBaixar" data-codigo="{{ t.Codigo }}">
+        <label for="qtBaixarQtd">Quantas</label>
+        <input type="number" id="qtBaixarQtd" min="1" max="{{ _cabe }}" value="1">
+        <button type="submit" class="btn btn--primary btn--sm">Dar baixa</button>
+        <div class="qt-ajuste__datas" id="qtBaixarDatas"></div>
+        <span class="qm-sub">Entram como as primeiras sessões do bloco, já realizadas, sem guia. As que já existem andam para frente na numeração (a guia que era a 1ª vira a 2ª, a 3ª…). Datas são opcionais.</span>
+      </form>
+      {% else %}
+      <p class="qm-sub">O bloco está completo ({{ _vivas|length }} de {{ resumo.previstas }}).
+        Se alguma guia abaixo é de uma sessão que o paciente já fez antes do sistema, use
+        <strong>Feita antes do sistema</strong> no rodapé dela. Para lançar sessões a mais, aumente o total acima.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <ol class="qt-regua" aria-label="Aplicações do tratamento">
+    {% for i in _vivas|sort(attribute='Ordem') %}
+    <li class="qt-passo is-{{ i.Situacao }}">
+      <button type="button" class="qt-passo__btn" data-guia="{{ i.SolicitacaoID or '' }}"
+              title="{{ i.Ordem }}ª · {{ i.SituacaoNome }}">
+        <span class="ql-bola qt-bola is-{{ i.Situacao }}">{{ i.Ordem }}</span>
+        <strong>{{ i.Ordem }}ª · {{ i.SituacaoNome }}</strong>
+        <span class="qt-fraco">{% if i.Quando %}{{ i.Quando.strftime('%d/%m/%Y') }}{% else %}sem data{% endif %}</span>
+      </button>
+    </li>
+    {% endfor %}
+    {% for n in range(1, resumo.faltam_solicitar - _sem_guia|length + 1) %}
+    <li class="qt-passo is-nao_solicitada">
+      <button type="button" class="qt-passo__btn" data-guia="" title="{{ _maior + n }}ª · Não solicitada">
+        <span class="ql-bola qt-bola is-nao_solicitada">{{ _maior + n }}</span>
+        <strong>{{ _maior + n }}ª · Não solicitada</strong>
+        <span class="qt-fraco">sem data</span>
+      </button>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+<div class="qt-duas">
+  {# ------------------------------------------------------------ aplicações #}
+  <section class="qt-aplic" aria-label="Aplicações">
+    <span class="qt-rotulo">Aplicações</span>
+
+    {% for g in _com_guia|groupby('SolicitacaoID') %}
+    {% set ords = g.list|map(attribute='Ordem')|sort %}
+    {% set i0 = g.list[0] %}
+    {% set card = autorizacoes|selectattr('SolicitacaoID', 'equalto', g.grouper)|list %}
+    <article class="qt-guia is-{{ i0.Situacao }}" data-guia="{{ g.grouper }}">
+      <div class="qt-guia__topo">
+        <span class="qt-guia__bolas">{% for i in g.list %}<span class="ql-bola qt-bola is-{{ i.Situacao }}">{{ i.Ordem }}</span>{% endfor %}</span>
+        <span class="qt-guia__txt">
+          <strong>{% if ords|length == 1 %}{{ ords[0] }}ª aplicação{% elif ords|length == 2 %}{{ ords[0] }}ª e {{ ords[1] }}ª aplicação{% else %}{{ ords[0] }}ª a {{ ords[-1] }}ª aplicação{% endif %}
+            · guia <span class="qt-mono">{{ g.grouper }}</span></strong>
+          <span class="qt-fraco">{% if ords|length > 1 %}uma guia com {{ ords|length }} procedimentos{% endif %}{% if i0.StatusNome %}{{ ' · ' if ords|length > 1 else '' }}etapa {{ i0.StatusNome }}{% endif %}</span>
+        </span>
+        <span class="ql-selo is-{{ i0.Situacao }}">{{ i0.SituacaoNome }}</span>
+      </div>
+      <dl class="qt-guia__dados">
+        {% if i0.DataSolicitacao %}<div><dt>Pedida em</dt><dd>{{ i0.DataSolicitacao.strftime('%d/%m/%Y') }}</dd></div>{% endif %}
+        {# CirurgiaISN é o número do aviso no centro cirúrgico: é ele que prova
+           que o agendamento existe no MV, e não o status daqui. #}
+        <div><dt>Aviso no MV</dt><dd class="qt-mono">{{ i0.CirurgiaISN or '—' }}</dd></div>
+        <div><dt>Marcada para</dt><dd>{% if i0.DataCirurgia %}{{ i0.DataCirurgia.strftime('%d/%m/%Y') }}{% if i0.CIR_HoraIni %} às {{ i0.CIR_HoraIni }}{% endif %}{% else %}—{% endif %}</dd></div>
+        <div><dt>Atendimento</dt><dd class="qt-mono">{{ i0.Atendimento or '—' }}</dd></div>
+      </dl>
+      {% if card %}
+      {# O card da Autorização desta guia: só as etiquetas e os botões ficam à
+         mostra (nome, procedimento e dados já estão acima). #}
+      <div class="qt-guia__card cards-grid">
+        {% with autorizacoes=card, view='cards', sem_pendencia_desfazer=true %}{% include 'autorizacao/_lista.html' %}{% endwith %}
+      </div>
+      {% endif %}
+      <div class="qt-guia__pe">
+        {# Agendar no MV: o mesmo caminho do card na etapa Liberada (cria o aviso
+           de cirurgia no MV e move para Cirurgia Agendada). Antes disso, o botão
+           diz por que ainda não dá. #}
+        {% set c0 = card[0] if card else none %}
+        {% if i0.CirurgiaISN %}
+        <span class="qt-agendada">✓ Agendada no MV · aviso <span class="qt-mono">{{ i0.CirurgiaISN }}</span></span>
+        {% elif c0 and c0.StatusID == 12 and c0.ConvenioCod %}
+        <a class="btn btn--primary btn--sm" href="{{ url_for('cirurgia.agendar_cirurgia', solicitacao_id=c0.SolicitacaoID, autorizacao=c0.AutorizacaoID, origem='autorizacao_orientador') }}">Agendar no MV</a>
+        {% else %}
+        <button type="button" class="btn btn--sm" disabled
+                title="{% if c0 and not c0.ConvenioCod %}Informe o convênio na solicitação{% else %}Disponível quando a guia chegar em Liberada{% endif %}">Agendar no MV</button>
+        <span class="qt-fraco">{% if c0 and not c0.ConvenioCod %}falta o convênio{% else %}libera na etapa Liberada{% endif %}</span>
+        {% endif %}
+        <span class="qt-espaco"></span>
+        {# O cabeçalho do card (lápis, anexos, #) fica escondido nesta tela: as
+           mesmas ações vêm para o rodapé da guia. #}
+        {% if ords|length > 1 %}
+        <button type="button" class="btn btn--sm btn--outline-primary"
+                onclick="abrirSeparacaoGuia('{{ g.grouper }}')"
+                title="Um procedimento em cada olho, ou sessões do mesmo olho">Separar olhos ou sessões</button>
+        {% endif %}
+        <button type="button" class="btn btn--sm" onclick="abrirModalEdicao('{{ g.grouper }}')">Ajustar dados</button>
+        {% set c0 = card[0] if card else none %}
+        <button type="button" class="btn btn--sm js-operadora" title="Nº do pedido e da autorização na operadora"
+                data-solicitacao="{{ g.grouper }}" data-paciente="{{ t.PacienteNome }}"
+                data-pedido="{{ (c0.NumeroPedido if c0 else '') or '' }}"
+                data-autorizacao="{{ (c0.NumeroAutorizacao if c0 else '') or '' }}">Nº operadora</button>
+        {% if 'Orcamentos' in modulos %}
+        <a class="btn btn--sm btn--outline-primary"
+           href="{{ url_for('orcamento.novo', solicitacao=g.grouper, voltar=request.path) }}">Novo orçamento</a>
+        {% endif %}
+        <a class="link-btn" href="/historico?solicitacao={{ g.grouper }}">Ver no Histórico</a>
+        {% for i in g.list if i.Situacao not in ('realizada', 'agendada') %}
+        <button type="button" class="link-btn js-qt-feita-antes" data-id="{{ i.AplicacaoID }}" data-ordem="{{ i.Ordem }}"
+                title="O paciente já fez esta sessão antes do sistema: conta como realizada e a guia sai do fluxo">Feita antes do sistema</button>
+        {% endfor %}
+        {% for i in g.list if i.Situacao not in ('realizada',) %}
+        <button type="button" class="link-btn qt-cancelar js-qm-cancelar" data-id="{{ i.AplicacaoID }}">Cancelar a {{ i.Ordem }}ª</button>
+        {% endfor %}
+      </div>
+      {# Orçamentos desta guia e o crédito de cada um — o mesmo par de ações
+         do card da Agenda (Gerar crédito volta para esta tela). #}
+      {% set _orcs = (orcamentos or {}).get(g.grouper, []) %}
+      {% if _orcs %}
+      <ul class="qt-orcs">
+        {% for o in _orcs %}
+        <li class="qt-orc{{ ' is-cancelado' if o.cancelado }}">
+          <a class="qt-mono" href="{{ url_for('orcamento.impressao', numero=o.NumeroMV) }}" title="Abrir orçamento">Orçamento {{ o.NumeroMV }}</a>
+          <span>{{ o.valor_fmt }}</span>
+          {% if o.cancelado %}
+            <span class="chip chip--muted">cancelado</span>
+          {% elif o.CreditoID %}
+            <span class="chip chip--{{ o.tom }}">Crédito #{{ o.CreditoID }} · {{ o.CreditoStatus }}</span>
+          {% elif 'Orcamentos' in modulos or 'Creditos' in modulos %}
+            <form method="post" action="/orcamento/{{ o.NumeroMV }}/credito">
+              <button class="btn btn--sm btn--ok" type="submit">Gerar crédito</button>
+            </form>
+          {% else %}
+            <span class="chip chip--muted">sem crédito</span>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </article>
+    {% endfor %}
+
+    {% if _baixadas %}
+    <article class="qt-guia is-realizada" data-guia="">
+      <div class="qt-guia__topo">
+        <span class="qt-guia__bolas">{% for i in _baixadas %}<span class="ql-bola qt-bola is-realizada">{{ i.Ordem }}</span>{% endfor %}</span>
+        <span class="qt-guia__txt">
+          <strong>{{ _baixadas|length }} sess{{ 'ão realizada' if _baixadas|length == 1 else 'ões realizadas' }} antes do sistema</strong>
+          <span class="qt-fraco">baixa manual — não passam pela autorização no SGA</span>
+        </span>
+        <span class="ql-selo is-realizada">Realizada</span>
+      </div>
+      {% for i in _baixadas %}
+      <div class="qt-guia__pe">
+        <span>{{ i.Ordem }}ª · {% if i.DataRealizada %}{{ i.DataRealizada.strftime('%d/%m/%Y') }}{% else %}data não informada{% endif %}{% if i.SolicitacaoID %} · guia <span class="qt-mono">{{ i.SolicitacaoID }}</span> fora do fluxo{% endif %}</span>
+        <span class="qt-espaco"></span>
+        <button type="button" class="link-btn qt-cancelar js-qt-remover-baixa" data-id="{{ i.AplicacaoID }}">Desfazer baixa da {{ i.Ordem }}ª</button>
+      </div>
+      {% endfor %}
+    </article>
+    {% endif %}
+
+    {% if resumo.faltam_solicitar %}
+    {% set _ini = (_sem_guia|map(attribute='Ordem')|min) if _sem_guia else _maior + 1 %}
+    {% set _fim = _maior + resumo.faltam_solicitar - _sem_guia|length %}
+    <article class="qt-guia qt-guia--falta" data-guia="">
+      <div class="qt-guia__topo">
+        <span class="qt-guia__bolas">{% for n in range(resumo.faltam_solicitar) %}<span class="ql-bola qt-bola is-nao_solicitada"></span>{% endfor %}</span>
+        <span class="qt-guia__txt">
+          <strong>{{ resumo.faltam_solicitar }} aplicaç{{ 'ão' if resumo.faltam_solicitar == 1 else 'ões' }} ainda não pedida{{ 's' if resumo.faltam_solicitar != 1 else '' }}</strong>
+          <span class="qt-fraco">previstas no tratamento e sem solicitação no convênio</span>
+        </span>
+        <span class="ql-selo is-nao_solicitada">Não solicitada</span>
+      </div>
+      <div class="qt-guia__pe">
+        {% set _pedir_id = 'qtPedirBloco' %}{% include 'quimio/_pedir.html' %}
+        <span class="qt-fraco">Completa o bloco de {{ resumo.previstas }} sessões deste ciclo.</span>
+      </div>
+      {% for i in _sem_guia %}
+      <div class="qt-guia__pe"><button type="button" class="link-btn qt-cancelar js-qm-cancelar" data-id="{{ i.AplicacaoID }}">Cancelar a {{ i.Ordem }}ª</button></div>
+      {% endfor %}
+    </article>
+    {% endif %}
+
+    {% if _canceladas %}
+    <details class="qt-canceladas">
+      <summary>{{ _canceladas|length }} cancelada{{ 's' if _canceladas|length != 1 else '' }}</summary>
+      <ul>
+        {% for i in _canceladas %}<li><strong>{{ ('guia ' ~ i.SolicitacaoID) if i.SolicitacaoID else 'Aplicação' }}</strong> · {{ i.MotivoCancelamento or 'sem motivo informado' }}</li>{% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+
+  {# ------------------------------------------------------------ histórico #}
+  <aside class="qt-hist" aria-label="Histórico">
+    <div class="qt-hist__topo"><strong>Histórico</strong><span class="qt-fraco" id="qtHistFiltro">todas as guias</span></div>
+    {% if not historico %}
+    <p class="qt-fraco qt-hist__vazio">Sem movimentação registrada — nenhuma solicitação deste tratamento
+      entrou no fluxo de autorização ainda.</p>
+    {% else %}
+    <ol class="qt-linha">
+      {% for h in historico %}
+      {% set nome = (h.StatusNome or '')|lower %}
+      {% set tom = 'alerta' if ('falt' in nome or 'negad' in nome or 'cancel' in nome or 'desist' in nome)
+               else 'ok' if ('realizad' in nome)
+               else 'agd' if ('agendad' in nome or 'confirmad' in nome)
+               else 'aut' if ('autoriz' in nome and 'aguard' not in nome and 'pré' not in nome and 'pre ' not in nome) or 'liberad' in nome
+               else 'ag' if ('analise' in nome or 'análise' in nome or 'pendent' in nome or 'exig' in nome or 'operadora' in nome)
+               else 'tri' %}
+      <li class="qt-ev is-{{ tom }}" data-guia="{{ h.SolicitacaoID }}">
+        <span class="qt-ev__ponto" aria-hidden="true"></span>
+        <div class="qt-ev__txt">
+          <div><strong>{{ h.StatusNome or '—' }}</strong>
+            <time class="qt-mono">{{ h.DataRegistro.strftime('%d/%m %H:%M') }}</time></div>
+          {% if h.Comentario %}<p>{{ h.Comentario }}</p>{% endif %}
+          <span class="qt-fraco qt-mono">guia {{ h.SolicitacaoID }}</span>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+  </aside>
+</div>
+
+{# Os cards desta tela são os da Autorização, e os botões deles falam com estes
+   modais por id. Os mesmos do index do módulo, de propósito. #}
+{% include 'componentes/modal_anexos.html' %}
+{% include 'modal-edicao.html' %}
+{% include 'modal_auditoria.html' %}
+{% include 'componentes/modal_lembrete.html' %}
+{% include 'partials/modal_pendencia.html' %}
+{% include 'partials/modal_vincular.html' %}
+<div id="comentarioModal" class="modal"></div>
+
+{# "Enviar para" e "Desfazer": mesma marcação da tela de Autorização (os ids são
+   contrato do autorizacao.js / modal-status-orientacao.js). #}
+<div id="modalStatus" class="modal-status" role="dialog" aria-modal="true" aria-labelledby="tituloModalStatus">
+    <div class="modal-content">
+        <header class="mst-topo">
+            <div>
+                <h3 id="tituloModalStatus">Enviar para outra etapa</h3>
+                <p class="mst-sub" id="mst-sub"></p>
+            </div>
+            <button type="button" class="mst-fechar" id="btnFecharStatus" title="Fechar" aria-label="Fechar">&times;</button>
+        </header>
+        <div class="mst-corpo">
+            <label class="mst-rotulo" for="selectStatus">Próxima etapa</label>
+            <select id="selectStatus" class="mst-select">
+                {% for e in etapas %}<option value="{{ e.StatusID }}">{{ e.StatusNome }}</option>{% endfor %}
+            </select>
+            <p class="mst-nota">A guia sai da etapa atual e passa a contar o tempo na nova.</p>
+        </div>
+        <footer class="mst-rodape">
+            <button type="button" id="btnCancelStatus" class="mst-btn">Cancelar</button>
+            <button type="button" id="btnConfirmStatus" class="mst-btn mst-btn--ok">Confirmar</button>
+        </footer>
+    </div>
+</div>
+
+<div id="modalDesfazer" class="modal-desfazer" role="dialog" aria-modal="true">
+    <div class="modal-content">
+        <h3>Confirmar Desfazer</h3>
+        <p>Digite sua senha para confirmar:</p>
+        <form id="formDesfazer" autocomplete="off" onsubmit="return false;">
+            <input type="password" id="senhaDesfazer" name="senhaDesfazer" placeholder="Senha" autocomplete="new-password" class="field">
+        </form>
+        <div id="feedbackDesfazer" style="margin-top:10px;font-weight:bold;"></div>
+        <div class="modal-actions">
+            <button class="confirmar btn btn--primary" id="confirmarDesfazer">Confirmar</button>
+            <button class="cancelar btn" id="cancelarDesfazer">Cancelar</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Depois de mover a etapa, o JS da Autorização volta para a página de
+    // origem: aqui, o tratamento em que se estava, e não a lista.
+    window.SERVER_TABS = true;
+    window.ORIENTADOR_BASE_URL = "{{ url_for('quimio.tratamento', codigo=t.Codigo) }}";
+</script>
+<script src="{{ url_for('static', filename='js/autorizacao.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-edicao.js', v='20261116a') }}"></script>
+<script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261019c') }}"></script>
+<script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
+<script src="{{ url_for('static', filename='js/lembretes.js', v='20260930a') }}"></script>
+<script src="{{ url_for('static', filename='js/quimio.js', v='20261001a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/quimio-tratamento.js', v='20261001b') }}" defer></script>
+{% endblock %}

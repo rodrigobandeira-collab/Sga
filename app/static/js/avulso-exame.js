@@ -14,9 +14,8 @@
 
   /* ---- typeahead genérico por .avl-ac ---- */
   function fmt(url, it) {
-    if (url === '/buscar_paciente') return { t: it.PacienteNome, s: (it.PacienteCPF || '') + (it.PacienteNascimento ? ' · ' + it.PacienteNascimento : '') };
+    if (url === '/buscar_paciente') return { t: it.PacienteNome, s: ['cód. MV ' + it.PacienteID, it.PacienteCPF && 'CPF ' + it.PacienteCPF, it.PacienteNascimento].filter(Boolean).join(' · ') };
     if (url === '/buscar_convenio_externo') return { t: it.ConvenioNome, s: 'cód. ' + it.ConvenioCod };
-    if (url === '/exames/buscar_exame') return { t: it.nome, s: it.tipo + ' · cód. ' + it.codigo };
     if (url === '/buscar_medico') return { t: it.MedicoNome, s: 'cód. ' + it.MedicoCod + (it.MedicoConselho ? ' · ' + it.MedicoConselho : '') };
     return { t: '', s: '' };
   }
@@ -30,11 +29,6 @@
       el('avl-conv-cod').value = it.ConvenioCod;
       el('avl-conv-busca').value = it.ConvenioNome;
       st._convNome = it.ConvenioNome;
-    } else if (url === '/exames/buscar_exame') {
-      el('avl-exame-tipo').value = it.tipo;
-      el('avl-exame-codigo').value = it.codigo;
-      el('avl-exame-busca').value = it.nome;
-      st._exameNome = it.nome;
     } else if (url === '/buscar_medico') {
       el('avl-medico-cod').value = it.MedicoCod;
       el('avl-medico-busca').value = it.MedicoNome;
@@ -71,6 +65,77 @@
       onPick(url, itens[parseInt(li.getAttribute('data-i'), 10)]); fechar();
     });
     document.addEventListener('click', function (ev) { if (!box.contains(ev.target)) fechar(); });
+  }
+
+  /* ---- exame: grupos e exames liberados no catálogo (lista local) ---- */
+  var opcoes = null;     // [{nome, exames:[{tipo, codigo, nome, codigos}]}]
+
+  function carregarOpcoes() {
+    if (opcoes) { return Promise.resolve(opcoes); }
+    return fetch('/exames/avulso/opcoes', { headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        opcoes = (d && d.grupos) || [];
+        var sel = el('avl-grupo');
+        sel.innerHTML = '<option value="">Todos os grupos</option>' + opcoes.map(function (g, i) {
+          return '<option value="' + i + '">' + g.nome + ' (' + g.exames.length + ')</option>';
+        }).join('');
+        return opcoes;
+      });
+  }
+
+  function escolherExame(it) {
+    el('avl-exame-tipo').value = it.tipo;
+    el('avl-exame-codigo').value = it.codigo;
+    el('avl-exame-busca').value = it.nome;
+    st._exameNome = it.nome;
+    resetVerificacao();
+  }
+
+  function ligarExames() {
+    var box = modal().querySelector('.avl-local');
+    var input = box.querySelector('input'), lista = box.querySelector('.avl-ac__lista');
+    var itens = [];
+    function fechar() { lista.hidden = true; lista.innerHTML = ''; }
+    function mostrar() {
+      if (!opcoes) { return; }
+      var gi = el('avl-grupo').value;
+      var termos = input.value.trim().toUpperCase().split(/\s+/).filter(Boolean);
+      itens = [];
+      opcoes.forEach(function (g, i) {
+        if (gi !== '' && +gi !== i) { return; }
+        g.exames.forEach(function (ex) {
+          var alvo = (ex.nome + ' ' + ex.codigos.join(' ')).toUpperCase();
+          if (termos.every(function (t) { return alvo.indexOf(t) >= 0; })) { itens.push({ ex: ex, grupo: g.nome }); }
+        });
+      });
+      itens = itens.slice(0, 60);
+      if (!itens.length) { lista.innerHTML = '<li class="avl-ac__item"><span class="avl-ac__t">Nenhum exame liberado</span></li>'; lista.hidden = false; itens = []; return; }
+      lista.innerHTML = itens.map(function (_, i) { return '<li class="avl-ac__item" data-i="' + i + '"><span class="avl-ac__t"></span><span class="avl-ac__s mono"></span></li>'; }).join('');
+      Array.prototype.forEach.call(lista.querySelectorAll('.avl-ac__item'), function (li, i) {
+        var it = itens[i];
+        li.querySelector('.avl-ac__t').textContent = it.ex.nome;
+        li.querySelector('.avl-ac__s').textContent = (gi === '' ? it.grupo + ' · ' : '') +
+          (it.ex.codigos.length > 1 ? 'códs. ' : 'cód. ') + it.ex.codigos.join(', ');
+      });
+      lista.hidden = false;
+    }
+    input.addEventListener('focus', function () { carregarOpcoes().then(mostrar); });
+    input.addEventListener('input', function () {
+      el('avl-exame-tipo').value = ''; el('avl-exame-codigo').value = '';
+      resetVerificacao(); mostrar();
+    });
+    lista.addEventListener('mousedown', function (ev) {
+      var li = ev.target.closest('[data-i]');
+      if (!li) { return; }
+      ev.preventDefault();
+      escolherExame(itens[+li.getAttribute('data-i')].ex); fechar();
+    });
+    el('avl-grupo').addEventListener('change', function () {
+      el('avl-exame-busca').value = ''; el('avl-exame-tipo').value = ''; el('avl-exame-codigo').value = '';
+      resetVerificacao(); input.focus();
+    });
+    document.addEventListener('click', function (ev) { if (!box.contains(ev.target)) { fechar(); } });
   }
 
   function resetVerificacao() {
@@ -177,6 +242,9 @@
     ['avl-cd-paciente', 'avl-conv-cod', 'avl-exame-tipo', 'avl-exame-codigo', 'avl-medico-cod',
      'avl-paciente-busca', 'avl-conv-busca', 'avl-exame-busca', 'avl-medico-busca'].forEach(function (id) { var e = el(id); if (e) e.value = ''; });
     el('avl-paciente-sel').textContent = ''; el('avl-lat').value = '';
+    if (el('avl-grupo')) { el('avl-grupo').value = ''; }
+    opcoes = null;     // reabriu: relê o catálogo (pode ter mudado)
+    carregarOpcoes().catch(function () { erro('Falha ao carregar os exames liberados.'); });
     st = { agendas: [], item: null, selAg: null, selData: null, selSlot: null, requer: null };
     resetVerificacao();
     modal().classList.add('is-open'); modal().setAttribute('aria-hidden', 'false');
@@ -186,6 +254,7 @@
   document.addEventListener('DOMContentLoaded', function () {
     if (!modal()) return;
     modal().querySelectorAll('.avl-ac').forEach(ligarTypeahead);
+    ligarExames();
     document.addEventListener('click', function (ev) {
       if (ev.target.closest('.js-avulso')) { ev.preventDefault(); abrirModalAvulso(); }
     });

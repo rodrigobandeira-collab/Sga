@@ -1,0 +1,90 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'email' %}
+{% block title %}E-mail (SMTP) · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-tempos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+<style>
+  .sm-form { display: grid; grid-template-columns: 200px minmax(0, 420px); gap: 12px 16px; align-items: center; }
+  .sm-form label { font-size: 12.5px; font-weight: 500; }
+  .sm-form .field { width: 100%; box-sizing: border-box; }
+  .sm-dica { grid-column: 2; font-size: 11.5px; color: var(--ink-3); margin-top: -6px; }
+  @media (max-width: 640px) { .sm-form { grid-template-columns: 1fr; } .sm-dica { grid-column: 1; } }
+</style>
+{% endblock %}
+
+{% block header %}{% endblock %}
+
+{% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Sistema</span>
+    <h1 class="cf-topo__titulo">E-mail (SMTP)</h1>
+    <p class="cf-topo__desc">Servidor que o SGA usa para mandar e-mail — hoje, o resumo diário de guias com prazo vencido da régua de escalonamento. A senha fica gravada cifrada e não aparece de volta nesta tela.</p>
+  </div>
+</header>
+<div class="cf-corpo">
+<section class="tm-bloco" style="max-width:720px">
+  {% if usa_env %}<p class="tm-ajuda">Hoje o envio usa a configuração do arquivo .env. Salvar aqui passa a valer no lugar dela.</p>{% endif %}
+  <div class="sm-form" id="smForm">
+    <label for="smHost">Servidor (host)</label>
+    <input class="field" id="smHost" value="{{ smtp.host or '' }}" placeholder="smtp.office365.com" autocomplete="off">
+    <label for="smPorta">Porta</label>
+    <input class="field" id="smPorta" type="number" min="1" max="65535" value="{{ smtp.porta or 587 }}" style="max-width:140px">
+    <span class="sm-dica">587 com TLS (mais comum) · 465 com SSL · 25 sem segurança</span>
+    <label for="smTls">Usar TLS (STARTTLS)</label>
+    <label style="font-weight:400"><input type="checkbox" id="smTls" {% if smtp.tls is not defined or smtp.tls %}checked{% endif %}> sim</label>
+    <label for="smUsuario">Usuário</label>
+    <input class="field" id="smUsuario" value="{{ smtp.usuario or '' }}" placeholder="avisos@maxdayhospital.com" autocomplete="off">
+    <label for="smSenha">Senha</label>
+    <input class="field" id="smSenha" type="password" autocomplete="new-password"
+           placeholder="{{ '•••••••• (gravada — deixe em branco para manter)' if smtp.tem_senha else 'senha do usuário de e-mail' }}">
+    <label for="smRemetente">Remetente (From)</label>
+    <input class="field" id="smRemetente" value="{{ smtp.remetente or '' }}" placeholder="SGA <avisos@maxdayhospital.com>" autocomplete="off">
+    <span class="sm-dica">Em branco, usa o usuário.</span>
+  </div>
+  <div class="tm-rodape">
+    <button type="button" class="btn btn--primary" id="smSalvar">Salvar</button>
+    <button type="button" class="btn" id="smTeste">Enviar e-mail de teste para mim</button>
+    <span class="tm-estado" id="smEstado" role="status">{% if smtp.atualizado_em %}Última alteração {{ smtp.atualizado_em.strftime('%d/%m/%Y %H:%M') }}{% if smtp.atualizado_por %} por {{ smtp.atualizado_por }}{% endif %}{% endif %}</span>
+  </div>
+</section>
+</div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); }, estado = $('smEstado');
+  $('smSalvar').addEventListener('click', async function () {
+    estado.textContent = 'Salvando…';
+    var senha = $('smSenha').value;
+    try {
+      var r = await fetch('/configuracoes/email', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host: $('smHost').value, porta: $('smPorta').value, tls: $('smTls').checked,
+                               usuario: $('smUsuario').value, remetente: $('smRemetente').value,
+                               trocar_senha: senha !== '', senha: senha }) });
+      var j = await r.json(); if (!r.ok || !j.success) { throw new Error(j.error || ('HTTP ' + r.status)); }
+      $('smSenha').value = '';
+      if (senha) { $('smSenha').placeholder = '•••••••• (gravada — deixe em branco para manter)'; }
+      estado.textContent = 'Salvo. Use o teste para conferir.';
+    } catch (e) { estado.textContent = 'Não foi possível salvar: ' + e.message; }
+  });
+  $('smTeste').addEventListener('click', async function () {
+    estado.textContent = 'Enviando teste…';
+    try {
+      var r = await fetch('/configuracoes/regua/teste_email', { method: 'POST' });
+      var j = await r.json(); if (!r.ok || !j.success) { throw new Error(j.error || ('HTTP ' + r.status)); }
+      estado.textContent = 'E-mail de teste enviado para ' + j.email + '.';
+    } catch (e) { estado.textContent = e.message; }
+  });
+})();
+</script>
+{% endblock %}

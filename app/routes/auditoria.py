@@ -6,9 +6,10 @@ import io
 import re
 from itertools import groupby
 
-from flask import Blueprint, jsonify, session, render_template, request, Response
+from flask import Blueprint, jsonify, session, render_template, request, Response, abort
 from app.utils.database import get_mysql_connection
 from app.utils.decorators import login_required
+from app.utils import modo_medico
 from datetime import datetime
 import json
 
@@ -92,8 +93,12 @@ def _safe_decode_json(raw_value):
 # 🔹 Rota — Auditoria por Solicitação
 # ======================================================
 @bp.route("/auditoria/<string:solicitacao_id>")
+@login_required     # dados de paciente: sem isto a rota respondia sem login
 def listar_auditoria(solicitacao_id):
     """Retorna registros de auditoria de uma solicitação."""
+    # Modo médico: auditoria só das solicitações do próprio médico.
+    if modo_medico.referencia_alheia(solicitacao_id):
+        return jsonify({"erro": "Solicitação não encontrada"}), 404
     try:
         conn = get_mysql_connection()
         cur = conn.cursor(dictionary=True)
@@ -410,6 +415,10 @@ def _carregar_eventos(solicitacao_id, cursor):
 @login_required
 def auditoria_modal(solicitacao_id):
     """Devolve o HTML do modal já montado, para o JS inserir na página."""
+    # A aba Auditoria da gaveta do Histórico chama esta rota: no modo médico,
+    # só para as solicitações do próprio médico.
+    if modo_medico.referencia_alheia(solicitacao_id):
+        abort(404)
     conn = cur = None
     try:
         conn = get_mysql_connection()
@@ -460,6 +469,8 @@ def auditoria_modal(solicitacao_id):
 @login_required
 def auditoria_csv(solicitacao_id):
     """Exporta a linha do tempo completa — sem os filtros da tela."""
+    if modo_medico.referencia_alheia(solicitacao_id):
+        abort(404)
     conn = cur = None
     try:
         conn = get_mysql_connection()

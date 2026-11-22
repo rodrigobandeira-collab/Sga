@@ -1,0 +1,100 @@
+/* Aviso de lembretes vencidos, no canto inferior direito.
+
+   Canto, e não topo: o topo já tem o cabeçalho fixo das telas, e um aviso ali
+   empurraria o conteúdo. Cor de alerta para separar do que é informação. */
+.lem-alerta {
+  position: fixed;
+  right: 18px; bottom: 18px;
+  z-index: 3000;
+  width: 340px; max-width: calc(100vw - 36px);
+  background: #fff;
+  border: 1px solid #f0b8ae;
+  border-left: 4px solid #c0392b;
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(20, 28, 38, .18);
+  font-family: 'IBM Plex Sans', Helvetica, Arial, sans-serif;
+  overflow: hidden;
+  animation: lem-entra .18s ease-out;
+}
+@keyframes lem-entra { from { opacity: 0; transform: translateY(8px); } }
+
+.lem-alerta__topo {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px; background: #fdf2f0; color: #8c2a1d;
+  font-size: 13px; border-bottom: 1px solid #f7ded9;
+}
+.lem-alerta__x {
+  border: 0; background: transparent; cursor: pointer;
+  font-size: 18px; line-height: 1; color: #8c2a1d; padding: 0 2px;
+}
+.lem-alerta__lista { list-style: none; margin: 0; padding: 4px 0; max-height: 46vh; overflow-y: auto; }
+.lem-alerta__lista li + li { border-top: 1px solid #f2f3f5; }
+.lem-alerta__lista a {
+  display: grid; gap: 1px; padding: 9px 12px; text-decoration: none; color: #1c2126;
+}
+.lem-alerta__lista a:hover { background: #fafbfc; }
+.lem-alerta__paciente { font-size: 13px; font-weight: 600; }
+.lem-alerta__msg { font-size: 12px; color: #4a535e; }
+.lem-alerta__quando { font-size: 11px; color: #8e969f; font-family: 'IBM Plex Mono', monospace; }
+.lem-alerta__resto { padding: 8px 12px; font-size: 11.5px; color: #8e969f; }
+
+/* Card que o alerta trouxe: sobe para o topo e fica marcado até o clique. */
+.card.lembrete-foco,
+.hs-linha.lembrete-foco {
+  box-shadow: 0 0 0 2px #c0392b, 0 6px 18px rgba(192, 57, 43, .18);
+  animation: lem-pulsa 1.1s ease-out 2;
+}
+@keyframes lem-pulsa {
+  0%   { box-shadow: 0 0 0 2px #c0392b, 0 0 0 0 rgba(192, 57, 43, .38); }
+  100% { box-shadow: 0 0 0 2px #c0392b, 0 0 0 14px rgba(192, 57, 43, 0); }
+}
+
+/* Rodapé: diz, dentro do próprio aviso, o que faz ele ir embora. Sem isto o
+   "−" parece um fechar definitivo, e a pessoa reclama que o aviso voltou. */
+.lem-alerta__rodape {
+  padding: 8px 12px;
+  border-top: 1px solid #f2f3f5;
+  background: #fcfcfd;
+  font-size: 11px;
+  color: #8e969f;
+}
+
+/* Encolhido: o aviso nunca é dispensado, só sai da frente. Vira uma etiqueta
+   no mesmo canto, que reabre no clique. */
+.lem-alerta--min {
+  width: auto;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+.lem-alerta__badge {
+  display: flex; align-items: center; gap: 7px;
+  border: 0; background: #c0392b; color: #fff;
+  padding: 9px 13px; border-radius: 999px;
+  font: 600 12.5px/1 'IBM Plex Sans', Helvetica, Arial, sans-serif;
+  cursor: pointer;
+}
+.lem-alerta__badge:hover { background: #a93226; }
+
+/* Toasts de lembrete (lembretes.js / modal_lembrete.html): pilha no canto
+   SUPERIOR direito — o inferior é do aviso acima. Sem este bloco eles entravam
+   soltos no fim da página, sem estilo, embaixo da tela. */
+.toasts-lembrete {
+  position: fixed; top: 16px; right: 18px; z-index: 3100;
+  display: flex; flex-direction: column; gap: 8px;
+  width: 360px; max-width: calc(100vw - 36px);
+  max-height: calc(100vh - 32px); overflow-y: auto;
+  pointer-events: none;
+}
+.toasts-lembrete .toast-lembrete {
+  pointer-events: auto;
+  background: #fff; color: #1c2126;
+  border: 1px solid #f3d19e; border-left: 4px solid #e08e0b;
+  border-radius: 10px; padding: 10px 12px;
+  box-shadow: 0 10px 30px rgba(20, 28, 38, .18);
+  font: 500 13px/1.35 'IBM Plex Sans', Helvetica, Arial, sans-serif;
+  cursor: pointer; word-break: break-word;
+  animation: lem-entra .18s ease-out;
+}
+.toasts-lembrete .toast-lembrete span[style*="opacity"] { color: #8e969f !important; }

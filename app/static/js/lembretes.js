@@ -162,6 +162,22 @@ async function atualizarCardsLembretes() {
 // ======================================================
 // 🔹 Função para criar toast com menu rápido
 // ======================================================
+// Toasts de lembrete: uma pilha fixa no canto (lembrete-alerta.css). Antes cada
+// toast entrava solto no fim do <body>, sem estilo, e aparecia embaixo da tela,
+// fora do layout. No máximo 3 de uma vez: o resto já está no aviso do canto.
+function caixaToastsLembrete() {
+  let c = document.getElementById("toastsLembrete");
+  if (!c) {
+    c = document.createElement("div");
+    c.id = "toastsLembrete";
+    c.className = "toasts-lembrete";
+    document.body.appendChild(c);
+  }
+  while (c.children.length >= 3) { c.firstElementChild.remove(); }
+  return c;
+}
+window.caixaToastsLembrete = window.caixaToastsLembrete || caixaToastsLembrete;
+
 function criarToastComMenu(texto, lembrete) {
   const toast = document.createElement("div");
   toast.className = "toast-lembrete";
@@ -190,7 +206,7 @@ function criarToastComMenu(texto, lembrete) {
     }
   });
   
-  document.body.appendChild(toast);
+  window.caixaToastsLembrete().appendChild(toast);
   setTimeout(() => toast.remove(), 30000);
 }
 
@@ -281,6 +297,12 @@ async function executarAcaoRapida(acao, lembrete) {
         if (typeof atualizarCardsLembretes === "function") {
           atualizarCardsLembretes();
         }
+        // Desligar e reagendar sao as DUAS acoes que tiram o aviso do canto da
+        // tela (static/js/lembretes-alerta.js). Avisar aqui faz ele sumir na
+        // hora, em vez de so no proximo ciclo de 1 minuto.
+        if (typeof window.SGA_LEMBRETES_RECARREGAR === "function") {
+          window.SGA_LEMBRETES_RECARREGAR();
+        }
       } else {
         alert("Erro: " + (data.error || "Erro desconhecido"));
       }
@@ -306,6 +328,12 @@ async function executarAcaoRapida(acao, lembrete) {
         alert(`Lembrete adiado em ${minutos} minutos!`);
         if (typeof atualizarCardsLembretes === "function") {
           atualizarCardsLembretes();
+        }
+        // Desligar e reagendar sao as DUAS acoes que tiram o aviso do canto da
+        // tela (static/js/lembretes-alerta.js). Avisar aqui faz ele sumir na
+        // hora, em vez de so no proximo ciclo de 1 minuto.
+        if (typeof window.SGA_LEMBRETES_RECARREGAR === "function") {
+          window.SGA_LEMBRETES_RECARREGAR();
         }
       } else {
         alert("Erro: " + (data.error || "Erro desconhecido"));

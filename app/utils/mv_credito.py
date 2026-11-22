@@ -81,20 +81,25 @@ def _setor_rateio() -> int:
 
 
 def _usuario_mv() -> str:
-    """CD_USUARIO gravado no cancelamento — precisa ser usuário REAL do MV.
+    """Matrícula do MV de quem está usando o SGC, para assinar o que gravamos.
 
-    Não herda o SGC_AVISO_MV_USUARIO: aquele está como 'INTEGRACAO', que não
-    existe em DBASGU.USUARIOS. A coluna não tem FK, então o valor entraria sem
-    reclamar e o cancelamento ficaria assinado por um usuário inexistente —
-    todos os cancelamentos reais trazem matrícula de gente (MS000120, GA00027).
-    'SGA' foi criado no MV justamente para as gravações do SGC.
+    Precisa ser usuário REAL do MV: a coluna não tem FK, então um código
+    inventado entraria sem reclamar e o registro ficaria assinado por alguém
+    que não existe — todos os cancelamentos reais trazem matrícula de gente
+    (MS000120, GA00027). Sem vínculo, vale o usuário de integração ('SGA').
     """
-    return os.getenv("SGC_MV_USUARIO", "").strip() or "SGA"
+    try:
+        from app.utils import mv_usuario
+        return mv_usuario.do_usuario_logado()
+    except Exception:
+        return os.getenv("SGC_MV_USUARIO", "").strip() or "SGA"
 
 
 def gravacao_habilitada() -> bool:
-    return (os.getenv("SGC_CREDITO_MV", "0").strip().lower()
-            in ("1", "true", "sim", "on"))
+    """Gravação liberada? Em modo treinamento sempre — a base é de teste,
+    e é justamente gravar que se quer exercitar (ver app/utils/mv_modo.py)."""
+    from app.utils import mv_modo
+    return mv_modo.escrita_liberada("SGC_CREDITO_MV")
 
 
 def _fetch(sql, params=None):
@@ -166,12 +171,18 @@ def criar(cd_paciente, nm_paciente, valor, descricao=None, vencimento=None):
                 CD_CON_REC, DT_EMISSAO, TP_CON_REC, DS_CON_REC, VL_PREVISTO,
                 CD_REDUZIDO, CD_MULTI_EMPRESA, CD_TIP_DOC, NR_DOCUMENTO, NM_CLIENTE,
                 SN_CONTABILIZA, DT_LANCAMENTO, TP_VENCIMENTO, SN_AGRUPAMENTO,
-                VL_MOEDA, CD_MOEDA, CD_PROCESSO, SN_GLOSA_ACEITA, CD_CONTRATO_ADIANT)
+                VL_MOEDA, CD_MOEDA, CD_PROCESSO, SN_GLOSA_ACEITA, CD_CONTRATO_ADIANT,
+                CD_USUARIO)
             VALUES (:cr, TRUNC(SYSDATE), :tp, :ds, :vl,
                     :red, :emp, :tipdoc, :nrdoc, :nome,
                     'N', TRUNC(SYSDATE), 'V', 'N',
-                    :vl, 'R$', :proc, 'N', :cd)
+                    :vl, 'R$', :proc, 'N', :cd,
+                    :usr)
         """, cr=cd_con_rec, tp=CON_REC_TP,
+             # A tela do MV deixa CD_USUARIO nulo nos 1.334 contratos do
+             # período; preencher é informação a mais, e é o único lugar da
+             # conta a receber que guarda quem gerou.
+             usr=_usuario_mv()[:20],
              ds=f"{nome} {cd_contrato} {date.today():%d/%m/%Y}"[:60],
              vl=float(valor), red=CON_REC_REDUZIDO, emp=EMPRESA,
              tipdoc=CON_REC_TIP_DOC, nrdoc=str(cd_paciente), nome=nome,

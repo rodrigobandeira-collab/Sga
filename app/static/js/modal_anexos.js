@@ -375,7 +375,7 @@
                           '<span class="anx-stage-nome" title="' + escapar(arq.name) + '">' + escapar(arq.name) + "</span>" +
                           '<select class="anx-tipo" data-i="' + i + '">' + opcoes + "</select>" +
                           '<input type="text" class="anx-tipo-outro" data-i="' + i + '" placeholder="Nome do documento" hidden>' +
-                          (ehPdf ? '<button type="button" class="anx-sep-btn" data-i="' + i + '" hidden>Separar…</button>' : "") +
+                          (ehPdf ? '<button type="button" class="anx-sep-btn is-checando" data-i="' + i + '" disabled>Verificando páginas…</button>' : "") +
                         "</div>" +
                         '<div class="anx-sep-grid" data-i="' + i + '" hidden></div>' +
                     "</div>";
@@ -387,22 +387,37 @@
                 "</div></div>";
         envio.innerHTML = html;
 
-        // Descobre o número de páginas dos PDFs e libera "Separar" só se > 1.
+        /* Conta as páginas de cada PDF e libera "Separar" quando há mais de uma.
+
+           O botão nasce VISÍVEL, como "Verificando páginas…" desabilitado, em
+           vez de escondido. Escondido, um PDF grande levava alguns segundos
+           para a contagem voltar e, nesse tempo, a tela não dava sinal de que
+           separar era possível — quem estava anexando concluía que a opção não
+           existia e seguia em frente. */
         lista.forEach(function (arq, i) {
             if (!/\.pdf$/i.test(arq.name)) { return; }
+            var btn = envio.querySelector('.anx-sep-btn[data-i="' + i + '"]');
             var fd = new FormData(); fd.append("arquivo", arq);
-            fetch("/pdf_info", { method: "POST", body: fd })
-                .then(function (r) { return r.json(); })
+            // Teto de 25 s: sem ele, um PDF que o servidor não consegue ler a
+            // tempo deixava o botão em "Verificando páginas…" para sempre.
+            var ctrl = window.AbortController ? new AbortController() : null;
+            var teto = ctrl ? setTimeout(function () { ctrl.abort(); }, 25000) : null;
+            fetch("/pdf_info", { method: "POST", body: fd, signal: ctrl ? ctrl.signal : undefined })
+                .then(function (r) { clearTimeout(teto); return r.json(); })
                 .then(function (info) {
+                    if (!btn) { return; }
+                    btn.classList.remove("is-checando");
                     if (info && info.ok && info.paginas > 1) {
-                        var btn = envio.querySelector('.anx-sep-btn[data-i="' + i + '"]');
-                        if (btn) {
-                            btn.hidden = false;
-                            btn.dataset.paginas = info.paginas;
-                            btn.textContent = "Separar páginas (" + info.paginas + ")";
-                        }
+                        btn.disabled = false;
+                        btn.hidden = false;
+                        btn.dataset.paginas = info.paginas;
+                        btn.textContent = "Separar páginas (" + info.paginas + ")";
+                    } else {
+                        // Uma página só, ou PDF ilegível: não há o que separar.
+                        btn.hidden = true;
                     }
-                }).catch(function () {});
+                })
+                .catch(function () { if (btn) { btn.hidden = true; } });
         });
 
         // Interações do preparo: ligadas UMA vez ao container (innerHTML troca,
@@ -410,6 +425,15 @@
         if (!envio._stageChange) {
             envio._stageChange = true;
             envio.addEventListener("change", function (ev) {
+                var pgSel = ev.target.closest(".anx-pg-tipo");
+                if (pgSel) {
+                    var pgCampo = pgSel.parentNode.querySelector(".anx-pg-outro");
+                    if (pgCampo) {
+                        pgCampo.hidden = pgSel.value !== "__outro__";
+                        if (!pgCampo.hidden) { pgCampo.focus(); }
+                    }
+                    return;
+                }
                 var sel = ev.target.closest(".anx-tipo");
                 if (!sel) { return; }
                 var campo = envio.querySelector('.anx-tipo-outro[data-i="' + sel.dataset.i + '"]');
@@ -444,7 +468,11 @@
         var linhas = "";
         for (var pg = 1; pg <= n; pg++) {
             linhas += '<div class="anx-pg"><span class="anx-pg-rot">Página ' + pg + "</span>" +
-                      '<select class="anx-pg-tipo" data-pg="' + (pg - 1) + '">' + estado.stage.opcoes + "</select></div>";
+                      '<select class="anx-pg-tipo" data-pg="' + (pg - 1) + '">' + estado.stage.opcoes + "</select>" +
+                      // "Outro (digitar nome)" precisa de onde digitar — antes
+                      // a opção existia na página mas o campo, não.
+                      '<input type="text" class="anx-tipo-outro anx-pg-outro" data-pg="' + (pg - 1) +
+                      '" placeholder="Nome do documento" maxlength="150" hidden></div>';
         }
         grid.innerHTML = '<div class="anx-sep-dica">Informe o documento de cada página. ' +
                          "Páginas do mesmo tipo viram um anexo só.</div>" + linhas;
@@ -468,6 +496,11 @@
                 var sels = envio.querySelectorAll('.anx-sep-grid[data-i="' + i + '"] .anx-pg-tipo');
                 var faltou = Array.prototype.some.call(sels, function (x) { return !x.value; });
                 if (faltou) { erroStage('Informe o documento de cada página de "' + lista[i].name + '".'); return; }
+                var semNome = Array.prototype.some.call(sels, function (x) {
+                    var c = x.parentNode.querySelector(".anx-pg-outro");
+                    return x.value === "__outro__" && !(c && c.value.trim());
+                });
+                if (semNome) { erroStage('Digite o nome do documento nas páginas marcadas como "Outro" de "' + lista[i].name + '".'); return; }
             }
         }
 
@@ -494,7 +527,11 @@
             for (var i = 0; i < lista.length; i++) {
                 if (!split[i]) { continue; }
                 var sels = envio.querySelectorAll('.anx-sep-grid[data-i="' + i + '"] .anx-pg-tipo');
-                var paginas = Array.prototype.map.call(sels, function (x) { return x.value; });
+                var paginas = Array.prototype.map.call(sels, function (x) {
+                    if (x.value !== "__outro__") { return x.value; }
+                    var c = x.parentNode.querySelector(".anx-pg-outro");
+                    return { nome: (c && c.value.trim()) || "" };
+                });
                 var fd = new FormData();
                 fd.append("solicitacao_id", estado.solicitacaoID);
                 fd.append("paciente_id", estado.pacienteID);

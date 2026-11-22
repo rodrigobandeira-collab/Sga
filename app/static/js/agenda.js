@@ -477,7 +477,7 @@ function salvarReagendamento() {
 
     function abrirPaginaAgendarCirurgia(agendamentoID) {
         // Redireciona para a página agendar_cirurgia.html passando o AgendamentoID
-        window.location.href = `/agendar_cirurgia.html?AgendamentoID=${agendamentoID}`;
+        window.location.href = SGA_URL(`/agendar_cirurgia.html?AgendamentoID=${agendamentoID}`);
     }
     // ======================
     // Ícone pelo tipo de arquivo

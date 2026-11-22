@@ -9,10 +9,10 @@
     <div class="agmv-body">
       <p class="agmv-erro" id="avl-erro" hidden></p>
 
-      <label class="avl-label">Paciente (CPF ou nome)</label>
+      <label class="avl-label">Paciente (nome, CPF ou código MV)</label>
       <div class="avl-ac" data-url="/buscar_paciente">
         <input class="agmv-input" id="avl-paciente-busca" autocomplete="off"
-               placeholder="Buscar paciente no MV">
+               placeholder="Nome, CPF ou código MV">
         <ul class="avl-ac__lista" hidden></ul>
       </div>
       <input type="hidden" id="avl-cd-paciente">
@@ -35,10 +35,20 @@
         </div>
       </div>
 
-      <label class="avl-label">Exame</label>
-      <div class="avl-ac" data-url="/exames/buscar_exame">
-        <input class="agmv-input" id="avl-exame-busca" autocomplete="off" placeholder="Buscar exame no catálogo">
-        <ul class="avl-ac__lista" hidden></ul>
+      {# Só o que está liberado no catálogo de exames (exame e grupo no fluxo);
+         o exame unificado aparece uma vez, pelo nome do agrupamento. #}
+      <div class="agmv-exame__grid">
+        <div>
+          <label class="avl-label" for="avl-grupo">Grupo de procedimento</label>
+          <select class="agmv-input" id="avl-grupo"><option value="">Todos os grupos</option></select>
+        </div>
+        <div>
+          <label class="avl-label" for="avl-exame-busca">Exame</label>
+          <div class="avl-local">
+            <input class="agmv-input" id="avl-exame-busca" autocomplete="off" placeholder="Buscar exame liberado">
+            <ul class="avl-ac__lista" hidden></ul>
+          </div>
+        </div>
       </div>
       <input type="hidden" id="avl-exame-tipo">
       <input type="hidden" id="avl-exame-codigo">

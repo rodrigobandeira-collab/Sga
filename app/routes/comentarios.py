@@ -3,9 +3,10 @@ Blueprint de comentários
 """
 from datetime import datetime
 
-from flask import Blueprint, render_template, request, jsonify, session
+from flask import Blueprint, render_template, request, jsonify, session, abort
 from app.utils.decorators import login_required
 from app.utils.database import get_mysql_connection
+from app.utils import modo_medico
 
 bp = Blueprint('comentarios', __name__)
 
@@ -33,6 +34,16 @@ def ancora(valor):
     if texto.isdigit():
         return "etapa", int(texto)
     return "pedido", texto
+
+
+def _alheio_ao_medico(tipo, chave):
+    """Modo médico: a âncora do comentário é de solicitação/pedido de outro médico?
+
+    Recebe o par de ancora(). Para usuário comum é sempre False.
+    """
+    if tipo == "etapa":
+        return modo_medico.etapa_alheia(chave)
+    return modo_medico.pedido_exame_alheio(str(chave).upper())
 
 
 def _quando(data):
@@ -81,6 +92,8 @@ def _cor_avatar(nome):
 @login_required
 def comentarios(referencia):
     tipo, chave = ancora(referencia)
+    if _alheio_ao_medico(tipo, chave):
+        abort(404)
     db = get_mysql_connection()
     cursor = db.cursor(dictionary=True)
 
@@ -163,6 +176,11 @@ def salvar_comentario():
 
     if not status_historico_id or not comentario_texto:
         return jsonify({"error": "Campos obrigatórios não preenchidos"}), 400
+
+    # A gaveta do Histórico comenta daqui: no modo médico, só nas solicitações
+    # do próprio médico — o id vem do formulário e pode ser trocado à mão.
+    if _alheio_ao_medico(*ancora(status_historico_id)):
+        return jsonify({"error": "Solicitação não encontrada"}), 404
 
     conn = get_mysql_connection()
     cursor = conn.cursor(dictionary=True)
@@ -350,7 +368,10 @@ def excluir_comentario():
 # Histórico completo de comentários por solicitação
 # -------------------------
 @bp.route("/comentarios/historico/<string:solicitacao_id>")
+@login_required     # dados de paciente: sem isto a rota respondia sem login
 def historico_completo(solicitacao_id):
+    if modo_medico.solicitacao_alheia(solicitacao_id):
+        abort(404)
     db = get_mysql_connection()
     cursor = db.cursor(dictionary=True)
 

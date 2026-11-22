@@ -5,6 +5,7 @@ from flask import Blueprint, request, jsonify, session
 from flask_login import login_required, current_user
 from app.utils.database import get_mysql_connection
 import datetime # ⬅️ IMPORTANTE: Adicionado para usar datetime.now()
+import re
 
 bp = Blueprint('pendencia', __name__, url_prefix='/pendencia')
 
@@ -36,12 +37,19 @@ def _coluna_ancora(referencia):
 
     Cirurgias usam SolicitacaoID; pedidos de exame usam PedidoChave, porque não
     existem em `solicitacoes` e a FK recusaria o insert. A mesma decisão dos
-    comentários — ver comentarios.ancora.
-    """
-    from app.routes.comentarios import ancora
+    comentários.
 
-    tipo, chave = ancora(referencia)
-    return ("SolicitacaoID" if tipo == "etapa" else "PedidoChave"), chave, tipo
+    Aqui não dá para usar comentarios.ancora ("só dígitos = etapa"): lá a
+    cirurgia chega como StatusHistoricoID, numérico; aqui chega o SolicitacaoID
+    (M97835, Q00034, E00027…), que também tem letra. Com a regra dos
+    comentários toda pendência de cirurgia ia para o caminho de exame: gravava
+    em PedidoChave e não mudava a etapa (resolver "não fazia nada").
+    A chave de pedido de exame é EX + inicial do tipo + PedidoID (EXI3097).
+    """
+    ref = str(referencia or "").strip()
+    if re.fullmatch(r"EX[A-Z]\d+", ref.upper()):
+        return "PedidoChave", ref, "pedido"
+    return "SolicitacaoID", ref, "etapa"
 
 
 def _mover_status_exame(chave, novo_status, usuario_nome="Sistema"):
@@ -259,6 +267,21 @@ def registrar_pendencia():
 
     usuario_id = getattr(current_user, "id", 0)
     usuario_nome = getattr(current_user, "nome", "Usuário")
+
+    # Saúde Recife: guia que a integração do portal conduz não recebe pendência à mão (app/utils/sauderecife_auto.py).
+    if session.get("perfil_id") not in (1, 2):
+        try:
+            from app.utils import sauderecife_auto
+            _c = get_mysql_connection(); _cur = _c.cursor(dictionary=True, buffered=True)
+            try:
+                sauderecife_auto.garantir(_cur)
+                _msg = sauderecife_auto.bloqueio_da_guia(_cur, solicitacao_id)
+            finally:
+                _cur.close(); _c.close()
+            if _msg:
+                return jsonify(success=False, error=_msg)
+        except Exception as e:
+            print(f"[PENDENCIA] bloqueio do Saúde Recife não avaliado: {e}")
 
     descricao_final = atualizar_pendencia(usuario_id, solicitacao_id, descricao, concluido=0, confirmada=0)
 

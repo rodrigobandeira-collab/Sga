@@ -125,7 +125,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             // ✅ Redireciona corretamente com ambos os IDs
-            window.location.href = `/cirurgia/agendar/${solicitacaoID}?autorizacao=${currentAutorizacaoID}`;
+            window.location.href = SGA_URL(`/cirurgia/agendar/${solicitacaoID}?autorizacao=${currentAutorizacaoID}`);
             return;
         }
 

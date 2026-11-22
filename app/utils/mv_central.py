@@ -36,12 +36,20 @@ def recursos(somente_com_escala=False):
     """Recursos ativos, com quantas escalas e quantas agendas futuras têm."""
     sql = """
         SELECT r.CD_RECURSO_CENTRAL COD, r.DS_RECURSO_CENTRAL NOME, r.TP_RECURSO TIPO,
-               (SELECT COUNT(*) FROM DBAMV.ESCALA_CENTRAL e
-                 WHERE e.CD_RECURSO_CENTRAL = r.CD_RECURSO_CENTRAL AND e.SN_ATIVO = 'S') QT_ESCALAS,
-               (SELECT COUNT(*) FROM DBAMV.AGENDA_CENTRAL a
-                 WHERE a.CD_RECURSO_CENTRAL = r.CD_RECURSO_CENTRAL
-                   AND a.DT_AGENDA >= TRUNC(SYSDATE)) QT_AGENDAS
+               NVL(esc.QT, 0) QT_ESCALAS, NVL(agd.QT, 0) QT_AGENDAS
           FROM DBAMV.RECURSO_CENTRAL r
+          -- Contagens AGRUPADAS, e não duas subconsultas por recurso. Eram 27
+          -- recursos x 2 = 54 varreduras, uma delas na AGENDA_CENTRAL, que é a
+          -- tabela de vagas do hospital inteiro: 3.635 ms. Agrupando, cada
+          -- tabela é lida UMA vez e o mesmo resultado sai em 77 ms.
+          LEFT JOIN (SELECT CD_RECURSO_CENTRAL, COUNT(*) QT
+                       FROM DBAMV.ESCALA_CENTRAL WHERE SN_ATIVO = 'S'
+                      GROUP BY CD_RECURSO_CENTRAL) esc
+                 ON esc.CD_RECURSO_CENTRAL = r.CD_RECURSO_CENTRAL
+          LEFT JOIN (SELECT CD_RECURSO_CENTRAL, COUNT(*) QT
+                       FROM DBAMV.AGENDA_CENTRAL WHERE DT_AGENDA >= TRUNC(SYSDATE)
+                      GROUP BY CD_RECURSO_CENTRAL) agd
+                 ON agd.CD_RECURSO_CENTRAL = r.CD_RECURSO_CENTRAL
          WHERE r.SN_ATIVO = 'S'
          ORDER BY r.DS_RECURSO_CENTRAL
     """

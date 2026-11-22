@@ -1,0 +1,39 @@
+# Rotação dos logs do SGA (sgc.service e sincronizadores).
+# Instalar:  sudo cp deploy/logrotate-sga /etc/logrotate.d/sga && sudo chown root:root /etc/logrotate.d/sga
+# Testar:    sudo logrotate -d /etc/logrotate.d/sga
+#
+# Os serviços gravam com StandardOutput=append: do systemd e mantêm o arquivo
+# aberto, por isso copytruncate (copia e zera no lugar) em vez de mover — sem
+# precisar reiniciar nada. O sgc.log chegou a 168 MB sem rotação.
+#
+# A pasta do projeto é gravável pelo grupo, e o logrotate exige "su" nesse caso.
+# O sincronizacao_exames.log é do root (as units de exames gravam como root).
+
+/home/administrador/www/Cirurgia/sgc.log
+/home/administrador/www/Cirurgia/sincronizacao_mv.log {
+    su administrador administrador
+    daily
+    rotate 14
+    maxsize 50M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+    dateext
+    dateformat -%Y%m%d
+}
+
+/home/administrador/www/Cirurgia/sincronizacao_exames.log {
+    su root root
+    daily
+    rotate 14
+    maxsize 50M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+    dateext
+    dateformat -%Y%m%d
+}

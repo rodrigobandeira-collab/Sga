@@ -1,0 +1,144 @@
+{% extends "base_sga.html" %}
+{% set active = 'equipe_cirurgias' %}
+{% block title %}Cirurgias do dia · Equipe · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-equipe.css', v='20261112a') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row"><h1 class="page-title">Cirurgias do dia</h1></div>
+      <div class="page-counters">
+        <span>{{ dia_extenso }}</span><span class="sep"></span>
+        <span><strong>{{ cirurgias|length }}</strong> paciente{{ 's' if cirurgias|length != 1 }}</span>
+        {% for nome, n in contagem.items() %}<span class="sep"></span><span>{{ n }} {{ nome|lower }}{{ 's' if n != 1 and not nome.endswith('s') }}</span>{% endfor %}
+        {% if com_alergia %}<span class="sep"></span><span class="eq-cont-alergia"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{ com_alergia }} com alergia</span>{% endif %}
+      </div>
+    </div>
+    <form class="page-actions eq-filtros" method="get" action="">
+      <a class="btn" href="?data={{ anterior }}&centro={{ filtros.centro }}&sala={{ filtros.sala }}" aria-label="Dia anterior" title="Dia anterior"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></a>
+      <input class="eq-data" type="date" name="data" value="{{ dia.isoformat() }}" aria-label="Dia" onchange="this.form.submit()">
+      <a class="btn" href="?data={{ seguinte }}&centro={{ filtros.centro }}&sala={{ filtros.sala }}" aria-label="Dia seguinte" title="Dia seguinte"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+      {% if dia != hoje %}<a class="btn" href="?centro={{ filtros.centro }}&sala={{ filtros.sala }}">Hoje</a>{% endif %}
+      <select name="centro" aria-label="Centro cirúrgico" onchange="this.form.sala.value='';this.form.submit()">
+        <option value="">Todos os centros</option>
+        {% for c in centros %}<option value="{{ c.COD }}" {{ 'selected' if filtros.centro == c.COD|string }}>{{ c.NOME }}</option>{% endfor %}
+      </select>
+      <select name="sala" aria-label="Sala" onchange="this.form.submit()">
+        <option value="">Todas as salas</option>
+        {% for s in salas %}<option value="{{ s.COD }}" {{ 'selected' if filtros.sala == s.COD|string }}>{{ s.NOME }}</option>{% endfor %}
+      </select>
+      <label class="eq-chk"><input type="checkbox" name="canceladas" value="1" {{ 'checked' if filtros.canceladas }} onchange="this.form.submit()"> Canceladas e suspensas</label>
+    </form>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="eq">
+  <div class="eq-busca">
+    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+    <input type="search" id="eqBusca" placeholder="Filtrar por paciente, prontuário, procedimento, médico ou sala" aria-label="Filtrar a lista">
+  </div>
+
+  {% if erro %}<div class="eq-aviso eq-aviso--erro">{{ erro }}</div>{% endif %}
+  {% if not cirurgias and not erro %}
+    <div class="eq-vazio"><i class="fa-regular fa-calendar-xmark" aria-hidden="true"></i><p>Nenhuma cirurgia neste dia{{ ' nesta sala' if filtros.sala }}.</p></div>
+  {% endif %}
+
+  <ul class="eq-lista" id="eqLista">
+  {% for c in cirurgias %}
+    {% set a = c.ALERGIA %}
+    <li class="eq-card eq-card--{{ c.SITUACAO }}{{ ' eq-card--agora' if c.AGORA }}"
+        data-aviso="{{ c.COD }}" data-pac="{{ c.CD_PACIENTE or '' }}" data-atend="{{ c.ATENDIMENTO or '' }}"
+        data-busca="{{ [c.PACIENTE, c.CD_PACIENTE, c.PROCEDIMENTOS, c.CIRURGIAO, c.ANESTESISTA, c.SALA_NOME, c.COD]|select|join(' ')|lower }}">
+      <button type="button" class="eq-card__abrir" aria-label="Abrir ficha de {{ c.PACIENTE }}">
+        <div class="eq-card__hora">
+          {% if c.SEM_HORA %}<strong>—</strong><small>sem hora</small>
+          {% else %}<strong>{{ c.HORA }}</strong><small>até {{ c.FIM }}</small>{% endif %}
+          <span class="eq-sala">{{ c.SALA_NOME or 'Sem sala' }}</span>
+        </div>
+        <div class="eq-card__corpo">
+          <div class="eq-card__topo">
+            <span class="eq-pac">{{ c.PACIENTE }}</span>
+            <span class="eq-pac-info">{% if c.IDADE is not none %}{{ c.IDADE }} anos · {% endif %}Pront. {{ c.CD_PACIENTE }}{% if c.ATENDIMENTO %} · Atend. {{ c.ATENDIMENTO }}{% endif %}</span>
+            <span class="eq-sit eq-sit--{{ c.SITUACAO }}">{{ 'Em andamento' if c.AGORA else c.SITUACAO_NOME }}</span>
+          </div>
+          <div class="eq-proc">{{ c.PROCEDIMENTOS or 'Procedimento não informado' }}{% if c.SGA.lateralidade %} <span class="eq-lat">{{ c.SGA.lateralidade }}</span>{% endif %}</div>
+          <div class="eq-equipe">
+            <span><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> {{ c.CIRURGIAO or 'Cirurgião não informado' }}</span>
+            <span><i class="fa-solid fa-syringe" aria-hidden="true"></i> {{ c.ANESTESISTA or c.PRE.Anestesista or 'Anestesista não informado' }}</span>
+            {% if c.CONVENIO %}<span><i class="fa-regular fa-id-card" aria-hidden="true"></i> {{ c.CONVENIO }}</span>{% endif %}
+          </div>
+          <div class="eq-tags">
+            {% if a and a['itens'] %}
+              <span class="eq-tag eq-tag--alergia"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Alergia: {{ a['itens']|map(attribute='nome')|join(', ') }}</span>
+            {% elif a and a['negada'] %}
+              <span class="eq-tag eq-tag--ok">Nega alergias</span>
+            {% else %}
+              <span class="eq-tag eq-tag--neutro">Alergia não informada</span>
+            {% endif %}
+            {% for rot, ic in c.ALERTAS_TXT %}<span class="eq-tag"><i class="fa-solid {{ ic }}" aria-hidden="true"></i> {{ rot }}</span>{% endfor %}
+            {% if c.SGA.opme %}<span class="eq-tag eq-tag--info"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> OPME: {{ c.SGA.opme.etapa_nome }}</span>{% endif %}
+            {% if c.SGA.anexos %}<span class="eq-tag eq-tag--info"><i class="fa-solid fa-paperclip" aria-hidden="true"></i> {{ c.SGA.anexos }} anexo{{ 's' if c.SGA.anexos != 1 }}</span>{% endif %}
+            {% if c.SGA.comentarios %}<span class="eq-tag eq-tag--info"><i class="fa-regular fa-comment" aria-hidden="true"></i> {{ c.SGA.comentarios }}</span>{% endif %}
+          </div>
+          {% set obs = [c.OBS, c.SGA.obs, c.PRE.Observacoes]|select|unique|list %}
+          {% if obs %}<p class="eq-obs"><i class="fa-regular fa-note-sticky" aria-hidden="true"></i> {{ obs|join(' · ') }}</p>{% endif %}
+        </div>
+        <i class="fa-solid fa-chevron-right eq-card__seta" aria-hidden="true"></i>
+      </button>
+    </li>
+  {% endfor %}
+  </ul>
+  <p class="eq-vazio eq-vazio--filtro" id="eqSemResultado" hidden>Nenhum paciente com esse filtro.</p>
+</div>
+
+{# Ficha do paciente (gaveta) #}
+<div class="eq-gaveta" id="eqGaveta" hidden>
+  <div class="eq-gaveta__fundo" data-fechar></div>
+  <aside class="eq-gaveta__painel" role="dialog" aria-modal="true" aria-labelledby="eqGTitulo">
+    <header class="eq-gaveta__topo">
+      <div>
+        <h2 id="eqGTitulo"></h2>
+        <p id="eqGSub"></p>
+      </div>
+      <button type="button" class="btn eq-gaveta__fechar" data-fechar aria-label="Fechar"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    </header>
+    <div class="eq-gaveta__corpo" id="eqGCorpo"></div>
+  </aside>
+</div>
+
+{# Visualizador de anexo #}
+<div class="eq-visu" id="eqVisu" hidden>
+  <div class="eq-visu__barra">
+    <strong id="eqVisuNome"></strong>
+    <a class="btn" id="eqVisuNova" target="_blank" rel="noopener"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i> Abrir em nova aba</a>
+    <button type="button" class="btn" id="eqVisuFechar" aria-label="Fechar visualização"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+  </div>
+  <div class="eq-visu__area" id="eqVisuArea"></div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+window.EQ_CIRURGIAS = {
+{% for c in cirurgias %}
+  "{{ c.COD }}": {{ {
+    "paciente": c.PACIENTE, "idade": c.IDADE, "nascimento": c.NASCIMENTO_TXT, "pront": c.CD_PACIENTE,
+    "atend": c.ATENDIMENTO, "aviso": c.COD, "hora": c.HORA, "fim": c.FIM, "sem_hora": c.SEM_HORA,
+    "duracao": c.DURACAO, "sala": c.SALA_NOME, "centro": c.CENTRO_NOME, "situacao": c.SITUACAO_NOME,
+    "procedimentos": c.PROCEDIMENTOS, "cirurgiao": c.CIRURGIAO, "crm": c.CRM, "anestesista": c.ANESTESISTA,
+    "convenio": c.CONVENIO, "natureza": c.NATUREZA_NOME, "obs_mv": c.OBS,
+    "regime": 'Ambulatorial' if c.SN_AMBULATORIAL == 'S' else 'Internação / hospital-dia',
+    "alertas": c.ALERTAS_TXT|map('first')|list
+  }|tojson }}{{ ',' if not loop.last }}
+{% endfor %}
+};
+</script>
+<script src="{{ url_for('static', filename='js/equipe-cirurgias.js', v='20261112c') }}"></script>
+{% endblock %}

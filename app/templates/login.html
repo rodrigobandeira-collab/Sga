@@ -1,9 +1,11 @@
 <!doctype html>
-<html lang="pt-br">
+<html lang="pt-BR" translate="no">
 <head>
     <meta charset="utf-8">
+    <meta name="google" content="notranslate">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Entrar — SGC</title>
+    <title>Entrar · SGA Max Day</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/maxday-simbolo.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/sgc.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
 </head>
@@ -13,12 +15,13 @@
     {# ---------------- painel de apresentação ---------------- #}
     <section class="login-brand">
         <div class="login-brand-top">
-            <span class="nav-brand-mark">S</span>
-            <span class="login-brand-name">SGC</span>
+            <img class="login-brand-logo" src="{{ url_for('static', filename='img/maxday-logo-horizontal-claro.png') }}"
+                 alt="Max Day Hospital" width="150" height="36">
+            <span class="login-brand-name">SGA</span>
         </div>
 
         <div class="login-brand-mid">
-            <h1 class="login-brand-title">Sistema de Gestão de Cirurgias</h1>
+            <h1 class="login-brand-title">Sistema de Gestão Assistencial</h1>
             <p class="login-brand-sub">Solicitações, autorizações e agenda cirúrgica em um só lugar.</p>
             <ol class="login-steps">
                 <li><span class="login-step-num">01</span> Triagem diária de solicitações</li>

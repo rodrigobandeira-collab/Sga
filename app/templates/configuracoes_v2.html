@@ -1,0 +1,411 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cf_na_pagina = true %}
+{% block title %}Configurações · SGA Max Day{% endblock %}
+
+{# Configurações por seções (Acesso · Cadastros · Fluxo das solicitações).
+   Substitui as 10 abas de config_usuarios.html. Os modais e as funções de
+   criar/editar continuam os mesmos (partials/config_modais.html + config_*.js);
+   o que é novo está em config_v2.js. Convênios, Tipos de anexo e Tempos são
+   telas próprias com o mesmo menu (partials/config_nav.html). #}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/config_usuarios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+{% endblock %}
+
+{% block content %}
+{% set _sem_modulo = perfis|selectattr('ModulosLista', 'equalto', [])|list %}
+{% set _qt_base = cf_qt if cf_qt is defined and cf_qt else {} %}
+{% set cf_qt = dict(_qt_base, usuarios=usuarios|length, perfis=perfis|length, perfis_alerta=(_sem_modulo|length > 0),
+                    profissionais=orientadores|length + (autorizadores|length if autorizadores else 0) + medicos|length) %}
+{% set _inativos = _qt_base.get('usuarios_inativos') or 0 %}
+<div class="cf">
+  {% include 'partials/config_nav.html' %}
+
+  <div class="cf-area">
+    <header class="cf-topo">
+      <div class="cf-topo__txt">
+        <span class="cf-topo__grupo" id="cfGrupo"></span>
+        <h1 class="cf-topo__titulo" id="cfTitulo">Configurações</h1>
+        <p class="cf-topo__desc" id="cfDesc"></p>
+      </div>
+      <div class="cf-topo__acoes">
+        <button type="button" class="btn btn--primary cf-acao" data-secao="usuarios" onclick="abrirModalUsuario()">Novo usuário</button>
+        <button type="button" class="btn btn--primary cf-acao" data-secao="perfis" onclick="abrirModalPerfil()">Novo perfil</button>
+        <button type="button" class="btn btn--primary cf-acao" data-secao="profissionais" id="cfNovoProf">Novo orientador</button>
+        <button type="button" class="btn btn--primary cf-acao" data-secao="fluxo" onclick="abrirModalStatus()">Novo status</button>
+        <button type="button" class="btn btn--primary cf-acao" data-secao="menus" onclick="window.cfNovoMenu &amp;&amp; cfNovoMenu()">Novo menu</button>
+      </div>
+    </header>
+
+    {# ================================================================ USUÁRIOS #}
+    <section class="cf-secao" id="sec-usuarios" data-titulo="Usuários" data-grupo="Acesso"
+             data-desc="Quem entra no sistema, com que perfil, e quem cada pessoa representa.">
+      <div class="cf-barra">
+        <input type="search" class="cf-campo cf-busca" id="cfBuscaUsu" placeholder="Buscar por nome, login ou e-mail" aria-label="Buscar usuário" autocomplete="off">
+        <select class="cf-campo" id="cfFiltroPerfil" aria-label="Perfil">
+          <option value="">Todos os perfis</option>
+          {% for p in perfis %}<option value="{{ p.PerfilNome }}">{{ p.PerfilNome }}</option>{% endfor %}
+        </select>
+        <span class="cf-contagem" id="cfContUsu" data-inativos="{{ _inativos }}">{{ usuarios|length }} usuário{{ 's' if usuarios|length != 1 else '' }} ativo{{ 's' if usuarios|length != 1 else '' }}{% if _inativos %} · {{ _inativos }} desativado{{ 's' if _inativos != 1 else '' }}{% endif %}</span>
+      </div>
+      <div class="cf-duas">
+        <div class="cf-tabela" id="cfTabelaUsu">
+          <div class="cf-tabela__head cf-usu"><span>Usuário</span><span>Login</span><span>Perfil</span><span>Vínculo</span><span>Última atividade</span></div>
+          {% for u in usuarios %}
+          {% set _v = [] %}
+          {% if u.OrientadorNome %}{% set _ = _v.append('Orientador: ' ~ u.OrientadorNome) %}{% endif %}
+          {% if u.AutorizadorNome %}{% set _ = _v.append('Autorizador: ' ~ u.AutorizadorNome) %}{% endif %}
+          {% if u.MedicoNome %}{% set _ = _v.append('Médico: ' ~ u.MedicoNome) %}{% endif %}
+          {% set _pn = (u.Nome or '?').split() %}
+          {% set _ini = (_pn[0][0] ~ (_pn[-1][0] if _pn|length > 1 else ''))|upper %}
+          <button type="button" class="cf-linha cf-usu" data-id="{{ u.UsuarioID }}" data-perfil="{{ u.PerfilNome or '' }}"
+                  data-orientador="{{ u.OrientadorID or '' }}" data-autorizador="{{ u.AutorizadorID or '' }}" data-medico="{{ u.MedicoCod or '' }}" data-medicos="{{ (u.MedicosCods or [])|join(',') }}"
+                  data-cor="{{ loop.index0 % 6 }}" data-ini="{{ _ini }}" data-nome="{{ u.Nome }}" data-email="{{ u.Email or '' }}">
+            <span class="cf-pessoa">
+              <span class="cf-avatar cf-cor--{{ loop.index0 % 6 }}" aria-hidden="true">{{ _ini }}</span>
+              <span class="cf-pessoa__txt"><strong>{{ u.Nome }}</strong><small>{{ u.Email or 'Sem e-mail' }}</small></span>
+            </span>
+            <span class="cf-mono cf-sub cf-trunca">{{ u.Login or '—' }}</span>
+            <span>{% if u.PerfilNome %}<span class="cf-selo cf-perfil--{{ u.PerfilNome|length % 5 }}">{{ u.PerfilNome }}</span>{% else %}<span class="cf-selo cf-selo--alerta">Sem perfil</span>{% endif %}</span>
+            <span class="cf-trunca cf-sub" title="{{ _v|join(' · ') }}">{{ _v|join(' · ') or '—' }}</span>
+            <span class="cf-fraco">{{ u.UltimaAtividade or 'sem registro' }}</span>
+          </button>
+          {% else %}
+          <p class="cf-vazio">Nenhum usuário ativo. Cadastre o primeiro em "Novo usuário".</p>
+          {% endfor %}
+          <p class="cf-vazio" id="cfVazioUsu" hidden>Nenhum usuário com esses filtros.</p>
+        </div>
+
+        {# Painel do usuário: o formulário de sempre (mesmos ids que o
+           config_usuarios.js lê e grava), ao lado da lista, com os vínculos
+           que antes ficavam na aba Vínculos. #}
+        <div id="modalUsuario" class="cf-painel" role="region" aria-labelledby="tituloModalUsuario" style="display:none">
+          <form id="formUsuario" class="cf-painel__caixa" onsubmit="salvarUsuario(event)">
+            <div class="cf-painel__topo">
+              <span class="cf-avatar cf-avatar--g cf-cor--0" id="cfPainelAvatar" aria-hidden="true">+</span>
+              <div class="cf-painel__quem">
+                <strong id="tituloModalUsuario">Novo usuário</strong>
+                <span id="cfPainelEmail">Preencha os dados e salve.</span>
+              </div>
+              <button type="button" class="cf-fechar" aria-label="Fechar" onclick="fecharModalUsuario()">&times;</button>
+            </div>
+            <div class="cf-painel__corpo">
+              <input type="hidden" id="usuarioId">
+
+              <div class="cf-bloco">
+                <span class="cf-rotulo">Dados</span>
+                <div class="cf-grade">
+                  <label for="nomeUsuario">Nome</label><input type="text" id="nomeUsuario" class="cf-campo" required autocomplete="name">
+                  <label for="emailUsuario">E-mail</label><input type="email" id="emailUsuario" class="cf-campo" autocomplete="email">
+                  <label for="telefoneUsuario">Telefone</label><input type="tel" id="telefoneUsuario" class="cf-campo" autocomplete="tel">
+                </div>
+              </div>
+
+              <div class="cf-bloco">
+                <span class="cf-rotulo">Acesso</span>
+                <div class="cf-grade">
+                  <label for="loginUsuario">Login</label>
+                  <div id="grupoLoginUsuario"><input type="text" id="loginUsuario" class="cf-campo cf-mono" required placeholder="joao.silva" autocomplete="username">
+                    <p class="cf-dica" id="hintLoginUsuario" hidden>Nome de usuário único no SGA.</p></div>
+                  <label for="senhaUsuario">Senha</label>
+                  <div id="grupoSenhaUsuario">
+                    <span class="cf-senha" id="cfSenhaFechada">••••••••<button type="button" class="link-btn" id="cfRedefinir">Redefinir</button></span>
+                    <input type="password" id="senhaUsuario" class="cf-campo" autocomplete="new-password" placeholder="Nova senha" hidden>
+                    <p class="cf-dica" id="hintSenhaUsuario" hidden>Obrigatória no cadastro.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="cf-bloco">
+                <span class="cf-rotulo">Perfil</span>
+                <select id="perfilUsuario" class="cf-campo" required aria-label="Perfil do usuário">
+                  <option value="">Selecione o perfil</option>
+                  {% for p in perfis %}<option value="{{ p.PerfilID }}" data-modulos="{{ p.ModulosLista|join(',') }}" data-marcas="{{ p.Marcas or '' }}">{{ p.PerfilNome }}</option>{% endfor %}
+                </select>
+                <span class="cf-dica" id="cfPerfilVe">Vê: —</span>
+                <span class="cf-dica" id="cfPerfilMarcas">Marcas do perfil: —</span>
+
+                {# As duas categorias do menu. É atributo do PERFIL (o menu lê
+                   perfil_modulo — ver app/utils/modo.py), por isso o aviso de
+                   quantas pessoas usam o mesmo perfil fica à vista. #}
+                <div id="grupoAcessoUsuario" hidden>
+                  <span class="cf-rotulo">Acessa</span>
+                  <div class="acesso-opcoes">
+                    <label class="acesso-op">
+                      <input type="checkbox" id="acessoCirurgias">
+                      <span><i class="fa-solid fa-hospital"></i> Cirurgias</span>
+                    </label>
+                    <label class="acesso-op">
+                      <input type="checkbox" id="acessoExames">
+                      <span><i class="fa-solid fa-vials"></i> Exames</span>
+                    </label>
+                  </div>
+                  <span class="cf-dica" id="hintAcessoUsuario">Escolha um perfil para ver o acesso.</span>
+                </div>
+              </div>
+
+              <div class="cf-bloco">
+                <span class="cf-rotulo">Representa no sistema</span>
+                <div class="cf-grade">
+                  <label for="cfVincOrientador">Orientador</label>
+                  <select id="cfVincOrientador" class="cf-campo" data-tipo="orientador"><option value="">Nenhum</option>
+                    {% for o in orientadores %}<option value="{{ o.OrientadorID }}">{{ o.OrientadorNome }}</option>{% endfor %}</select>
+                  <label for="cfVincAutorizador">Autorizador</label>
+                  <select id="cfVincAutorizador" class="cf-campo" data-tipo="autorizador"><option value="">Nenhum</option>
+                    {% for a in (autorizadores or []) %}<option value="{{ a.AutorizadorID if a.AutorizadorID is defined else a.OrientadorID }}">{{ a.AutorizadorNome if a.AutorizadorNome is defined else a.OrientadorNome }}</option>{% endfor %}</select>
+                  <label for="cfVincMedico" id="cfVincMedicoRot">Médico</label>
+                  <select id="cfVincMedico" class="cf-campo" data-tipo="medico"><option value="">Nenhum</option>
+                    {% for m in medicos %}<option value="{{ m.MedicoCod }}">{{ m.MedicoNome }} ({{ m.MedicoCod }})</option>{% endfor %}</select>
+                  {# Perfil Secretária: no lugar do médico único, os médicos
+                     (um ou mais) de quem ela acompanha as solicitações. #}
+                  <label for="cfVincSecBusca" id="cfVincSecRot" hidden>Médicos <small id="cfVincSecQtd" class="cf-fraco"></small></label>
+                  <div id="cfVincSec" hidden>
+                    <input type="search" id="cfVincSecBusca" class="cf-campo" placeholder="Filtrar médicos" autocomplete="off">
+                    <div id="cfVincSecLista" role="group" aria-label="Médicos da secretária"
+                         style="max-height:200px;overflow:auto;border:1px solid var(--cf-borda, #d9dee5);border-radius:8px;padding:6px 8px;margin-top:6px">
+                      {% for m in medicos %}
+                      <label style="display:flex;gap:8px;align-items:center;padding:3px 0;font-weight:400" data-nome="{{ (m.MedicoNome or '')|lower }}">
+                        <input type="checkbox" value="{{ m.MedicoCod }}">
+                        <span>{{ m.MedicoNome }} <small class="cf-mono cf-fraco">({{ m.MedicoCod }})</small></span>
+                      </label>
+                      {% else %}
+                      <span class="cf-fraco">Nenhum médico cadastrado.</span>
+                      {% endfor %}
+                    </div>
+                  </div>
+                  <label for="usuarioMV">Usuário MV</label>
+                  <div><input type="text" id="usuarioMV" class="cf-campo cf-mono" list="listaUsuariosMV" placeholder="ex.: RB000269" autocomplete="off">
+                    <datalist id="listaUsuariosMV"></datalist></div>
+                </div>
+                <span class="cf-dica" id="cfVincDica">Tudo do usuário num lugar só. Ligado a um médico, o usuário vê só as solicitações dele no Histórico.</span>
+              </div>
+            </div>
+            <div class="cf-painel__pe">
+              <button type="button" class="cf-btn-perigo" id="cfDesativarUsu" hidden>Desativar</button>
+              <span class="cf-espaco"></span>
+              <button type="submit" class="btn btn--primary">Salvar</button>
+            </div>
+          </form>
+        </div>
+        <div class="cf-painel-vazio" id="cfPainelVazio">
+          <p>Clique num usuário para ver e mudar acesso, perfil e vínculos.</p>
+        </div>
+      </div>
+    </section>
+
+    {# ================================================================ PERFIS #}
+    <section class="cf-secao" id="sec-perfis" data-titulo="Perfis" data-grupo="Acesso"
+             data-desc="O que cada perfil enxerga. Mudar aqui vale para todos os usuários do perfil.">
+      {% if _sem_modulo %}
+      <div class="cf-alerta"><strong>Atenção:</strong>
+        {% for p in _sem_modulo %}o perfil {{ p.PerfilNome }}{% if not loop.last %}, {% endif %}{% endfor %}
+        não {{ 'tem' if _sem_modulo|length == 1 else 'têm' }} nenhum módulo — quem receber {{ 'esse perfil' if _sem_modulo|length == 1 else 'esses perfis' }} entra e não vê nenhuma tela.</div>
+      {% endif %}
+      <div class="cf-tabela cf-matriz-wrap">
+        <table class="cf-matriz">
+          <thead><tr><th scope="col">Perfil</th>
+            {# Rótulos curtos para as 13 colunas caberem; o nome inteiro fica no título. #}
+            {% set _curto = {'Solicitacao': 'Solicit.', 'Autorizacao': 'Autoriz.', 'AutorizacaoOrientador': 'Aut. Orient.',
+                             'MapaCirurgico': 'Mapa cirúrg.', 'EquipeAssistencial': 'Equipe', 'Opme': 'OPME', 'OpmeSetor': 'Setor OPME', 'CentroCirurgico': 'Centro cirúrg.', 'Orcamentos': 'Orçam.', 'Central': 'Central',
+                             'Relatorios': 'Relatórios', 'Configuracoes': 'Config.'} %}
+            {% for chave, rotulo, desc in modulos_sistema %}<th scope="col" title="{{ rotulo }} — {{ desc }}"><abbr title="{{ rotulo }}">{{ _curto.get(chave, rotulo) }}</abbr></th>{% endfor %}
+</tr></thead>
+          <tbody>
+            {% for p in perfis %}
+            <tr data-perfil="{{ p.PerfilID }}">
+              <th scope="row"><span class="cf-matriz__nome"><strong>{{ p.PerfilNome }}</strong>
+                <button type="button" class="cf-icone cf-icone--mini" aria-label="Renomear e marcas de {{ p.PerfilNome }}" title="Renomear e marcas" onclick="editarPerfil('{{ p.PerfilID }}')"><i class="fa-solid fa-pen" aria-hidden="true"></i></button></span>
+                <small class="{% if not p.ModulosLista %}cf-vermelho{% endif %}">{{ (p.Usuarios ~ ' usuário' ~ ('s' if p.Usuarios != 1 else '')) if p.Usuarios else 'nenhum usuário' }}{% if not p.ModulosLista %} · sem módulos{% endif %}</small>
+                {% if p.Marcas %}<small class="cf-matriz__marcas" title="{{ p.Marcas }}">{{ p.Marcas }}</small>{% endif %}</th>
+              {% for chave, rotulo, desc in modulos_sistema %}
+              <td><button type="button" class="cf-chave" role="switch" aria-checked="{{ 'true' if chave in p.ModulosLista else 'false' }}"
+                          data-modulo="{{ chave }}" aria-label="{{ rotulo }} para {{ p.PerfilNome }}"><span></span></button></td>
+              {% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="cf-nota">Cada chave liga um módulo — um por item do menu — para todos os usuários daquele perfil, e salva na hora. Quem já está logado vê a mudança no próximo login.</p>
+    </section>
+
+    {# ============================================================ PROFISSIONAIS #}
+    <section class="cf-secao" id="sec-profissionais" data-titulo="Profissionais" data-grupo="Cadastros"
+             data-desc="Orientadores, autorizadores e médicos que aparecem nas solicitações e agendas.">
+      <div class="cf-barra">
+        <div class="cf-seg" role="group" aria-label="Tipo de profissional">
+          <button type="button" data-prof="orientadores" class="is-on" aria-pressed="true">Orientadores <strong>{{ orientadores|length }}</strong></button>
+          <button type="button" data-prof="autorizadores" aria-pressed="false">Autorizadores <strong>{{ autorizadores|length if autorizadores else 0 }}</strong></button>
+          <button type="button" data-prof="medicos" aria-pressed="false">Médicos <strong>{{ medicos|length }}</strong></button>
+        </div>
+        <input type="search" class="cf-campo cf-busca cf-busca--p" id="cfBuscaProf" placeholder="Buscar pelo nome" aria-label="Buscar profissional" autocomplete="off">
+      </div>
+
+      <div class="cf-tabela" data-lista-prof="orientadores">
+        <div class="cf-tabela__head cf-prof"><span>Orientador</span><span>Marcas</span><span>Usuário que o representa</span><span>Agendamentos (30 dias)</span><span></span></div>
+        {% for o in orientadores %}
+        {% set _usu = usuarios|selectattr('OrientadorID', 'equalto', o.OrientadorID)|map(attribute='Nome')|list %}
+        <div class="cf-linha cf-prof"><strong>{{ o.OrientadorNome }}</strong><span class="cf-sub">{{ o.Marcas or '—' }}</span>
+          <span class="{% if not _usu %}cf-ambar{% else %}cf-sub{% endif %}">{{ _usu|join(', ') or 'nenhum usuário' }}</span>
+          <span class="cf-mono">{{ o.Agendamentos30 or 0 }}</span>
+          <span class="cf-acoes"><button type="button" class="cf-icone" aria-label="Editar {{ o.OrientadorNome }}" title="Editar" onclick="editarOrientador('{{ o.OrientadorID }}')"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+          <button type="button" class="cf-icone cf-icone--perigo" aria-label="Desativar {{ o.OrientadorNome }}" title="Desativar" onclick="desativarOrientador('{{ o.OrientadorID }}')"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></div>
+        {% else %}
+        <div class="cf-explica"><strong>Nenhum orientador.</strong> Orientadores atendem o paciente antes da cirurgia e aparecem na Agenda.</div>
+        {% endfor %}
+      </div>
+      <div class="cf-tabela" data-lista-prof="autorizadores" hidden>
+        <div class="cf-tabela__head cf-prof"><span>Autorizador</span><span>Situação</span><span>Usuário que o representa</span><span></span><span></span></div>
+        {% for a in (autorizadores or []) %}
+        {% set _aid = a.AutorizadorID if a.AutorizadorID is defined else a.OrientadorID %}
+        {% set _an = a.AutorizadorNome if a.AutorizadorNome is defined else a.OrientadorNome %}
+        {% set _usu = usuarios|selectattr('AutorizadorID', 'equalto', _aid)|map(attribute='Nome')|list %}
+        <div class="cf-linha cf-prof"><strong>{{ _an }}</strong><span class="cf-sub">Ativo</span>
+          <span class="{% if not _usu %}cf-ambar{% else %}cf-sub{% endif %}">{{ _usu|join(', ') or 'nenhum usuário' }}</span><span></span>
+          <span class="cf-acoes"><button type="button" class="cf-icone" aria-label="Editar {{ _an }}" title="Editar" onclick="editarAutorizador('{{ _aid }}')"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+          <button type="button" class="cf-icone cf-icone--perigo" aria-label="Desativar {{ _an }}" title="Desativar" onclick="desativarAutorizador('{{ _aid }}')"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></div>
+        {% else %}
+        <div class="cf-explica"><strong>Nenhum autorizador.</strong> Autorizadores cuidam da liberação junto às operadoras. Cadastre em "Novo autorizador" e ligue ao usuário em Usuários › Representa no sistema.</div>
+        {% endfor %}
+      </div>
+      <div class="cf-tabela" data-lista-prof="medicos" hidden>
+        <div class="cf-tabela__head cf-prof"><span>Médico</span><span>Código MV</span><span>Usuário que o representa</span><span></span><span></span></div>
+        {% for m in medicos %}
+        {% set _usu = usuarios|selectattr('MedicoCod', 'equalto', m.MedicoCod)|map(attribute='Nome')|list %}
+        <div class="cf-linha cf-prof"><strong>{{ m.MedicoNome }}</strong>
+          {% if (m.MedicoCod|string).isdigit() %}<span class="cf-mono cf-sub">MV {{ m.MedicoCod }}</span>
+          {% else %}<span class="cf-ambar" title="Cadastro antigo, só com nome. Edite para ligar ao código do MV.">sem código do MV</span>{% endif %}
+          <span class="{% if not _usu %}cf-ambar{% else %}cf-sub{% endif %}">{{ _usu|join(', ') or 'nenhum usuário' }}</span><span></span>
+          <span class="cf-acoes"><button type="button" class="cf-icone" aria-label="Editar {{ m.MedicoNome }}" title="Editar" onclick="editarMedico('{{ m.MedicoCod }}')"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+          <button type="button" class="cf-icone cf-icone--perigo" aria-label="Excluir {{ m.MedicoNome }}" title="Excluir" onclick="excluirMedico('{{ m.MedicoCod }}')"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></span></div>
+        {% else %}
+        <div class="cf-explica"><strong>Nenhum médico.</strong> Em "Novo médico", busque pelo nome ou código do MV. Ligado a um médico, o usuário vê no Histórico só as solicitações dele.</div>
+        {% endfor %}
+      </div>
+    </section>
+
+    {# ======================================================= STATUS E TRANSIÇÕES #}
+    <section class="cf-secao" id="sec-fluxo" data-titulo="Status e transições" data-grupo="Fluxo das solicitações"
+             data-desc="Os status e para onde cada um pode seguir.">
+      <div class="cf-fluxo">
+        <div class="cf-fluxo__lista">
+          {# Cirurgias e Exames têm fluxos próprios (ver app/utils/fluxo.py).
+             Sem escolher um lado, configurar um módulo mexia no outro. #}
+          <div class="fluxo-modo" role="group" aria-label="Módulo do fluxo">
+            <button type="button" class="fluxo-modo__btn is-active" data-modo="cirurgia">
+              <i class="fa-solid fa-hospital"></i> Cirurgias</button>
+            <button type="button" class="fluxo-modo__btn" data-modo="exames">
+              <i class="fa-solid fa-vials"></i> Exames</button>
+          </div>
+          <div class="cf-fluxo__busca"><input type="search" class="cf-campo" id="fxBusca" placeholder="Buscar status" aria-label="Buscar status" autocomplete="off"></div>
+          <div id="fxLista" class="cf-fluxo__itens"><p class="cf-vazio">Carregando…</p></div>
+        </div>
+        <div class="cf-fluxo__detalhe" id="fxDetalhe"><p class="cf-vazio">Escolha um status à esquerda.</p></div>
+      </div>
+      {# O config_fluxo_status.js antigo ainda desenha aqui; fica escondido. #}
+      <div id="fluxoStatusCards" hidden></div>
+    </section>
+
+    {# ============================================================ ETAPAS POR TELA #}
+    <section class="cf-secao" id="sec-etapas" data-titulo="Etapas por tela" data-grupo="Fluxo das solicitações"
+             data-desc="Quais status viram abas em cada tela, e em que ordem.">
+      <div class="cf-telas" id="etTelas" role="group" aria-label="Tela"></div>
+      <div class="cf-etapas">
+        <div class="cf-etapas__lista">
+          <p class="cf-etapas__dica" id="etStatus">Arraste para mudar a ordem · salva sozinho</p>
+          <ol id="etLista" class="cf-etapas__itens"></ol>
+          <div class="cf-etapas__add"><select class="cf-campo" id="etAdd" aria-label="Adicionar status à tela"><option value="">+ Adicionar status à tela</option></select></div>
+        </div>
+        <div class="cf-etapas__previa">
+          <span class="cf-rotulo" id="etPreviaTitulo">Como fica na tela</span>
+          <div class="cf-etapas__abas" id="etPrevia"></div>
+          <p class="cf-nota">A prévia mostra as abas exatamente como a equipe vai ver. Sem modo "Editar/Salvar": arrastou, está salvo.</p>
+        </div>
+      </div>
+    </section>
+
+    {# ============================================================ MENUS E TELAS #}
+    <section class="cf-secao" id="sec-menus" data-titulo="Menus e telas" data-grupo="Fluxo das solicitações"
+             data-desc="Menus agrupam etapas de uma tela e definem quais perfis os veem.">
+      {# Edição na própria tela, no padrão de "Etapas por tela": escolhe o menu
+         nos chips, mexe na lista e nos perfis, e salva sozinho. #}
+      <div class="cf-telas" id="mnChips" role="group" aria-label="Menu"></div>
+      <div class="cf-etapas mn-editor" id="mnEditor" hidden>
+        <div class="cf-etapas__lista">
+          <div class="mn-campos">
+            <label class="mn-campo"><span>Nome do menu</span><input type="text" class="cf-campo" id="mnNome" placeholder="Ex.: Autorização Convênio"></label>
+            <label class="mn-campo"><span>Tela</span><select class="cf-campo" id="mnTela"></select></label>
+          </div>
+          <p class="cf-etapas__dica" id="mnDica">Arraste para mudar a ordem · salva sozinho</p>
+          <ol id="mnLista" class="cf-etapas__itens"></ol>
+          <div class="cf-etapas__add"><select class="cf-campo" id="mnAdd" aria-label="Adicionar etapa ao menu"></select></div>
+        </div>
+        <div class="cf-etapas__previa">
+          <div class="mn-topo">
+            <span class="cf-rotulo">Perfis com acesso</span>
+            <label class="mn-ativo"><button type="button" class="cf-chave" role="switch" id="mnAtivo" aria-checked="true" aria-label="Menu ativo"><span></span></button><span id="mnAtivoTxt">Ativo</span></label>
+          </div>
+          <div class="mn-perfis" id="mnPerfis" role="group" aria-label="Perfis com acesso"></div>
+          <span class="cf-rotulo" id="mnPreviaTitulo">Como fica o menu</span>
+          <div class="cf-etapas__abas" id="mnPrevia"></div>
+          <div class="mn-pe">
+            <span class="cf-fraco" id="mnStatus"></span>
+            <span class="cf-espaco"></span>
+            <button type="button" class="cf-btn-perigo" id="mnExcluir">Excluir menu</button>
+            <button type="button" class="btn btn--primary" id="mnCriar" hidden>Criar menu</button>
+          </div>
+          <p class="cf-nota">Desativar o menu ou tirar um perfil tira a tela de quem tem esse perfil já na próxima página que abrir.</p>
+        </div>
+      </div>
+      <div class="cf-telasbar">
+        <strong>Telas</strong><span class="cf-fraco" id="cfTelasQt"></span>
+        <span class="cf-telasbar__lista" id="cfTelasLista"></span>
+        <button type="button" class="link-btn cf-telasbar__nova" onclick="abrirModalTela()">+ Nova tela</button>
+      </div>
+      {# Os scripts antigos de menus e telas desenham aqui (escondido); a seção
+         lê os mesmos dados e desenha os cartões acima. #}
+      <div id="menuEtapaLista" hidden></div>
+      <div id="telasLista" hidden></div>
+    </section>
+
+    {# ============================================================== TREINAMENTO #}
+    {% if mv_treinamento_disponivel %}
+    <section class="cf-secao" id="sec-treinamento" data-titulo="Modo treinamento" data-grupo="Sistema"
+             data-desc="Usar o sistema contra o MV de homologação, sem tocar no hospital.">
+      <div class="cf-treino">
+        <div class="cf-treino__texto">
+          <p>
+            Ligado, <strong>tudo que você fizer vai para o MV de homologação</strong> — aviso de
+            cirurgia, orçamento, crédito, agendamento de exame. O MV de produção não é tocado,
+            e uma faixa no topo de toda tela lembra disso o tempo inteiro.
+          </p>
+          <p class="cf-nota">
+            Vale só para você. Quem estiver atendendo continua em produção, mesmo enquanto você treina.
+          </p>
+          <p class="cf-fraco cf-mono" id="cfTreinoBase">—</p>
+        </div>
+        <button type="button" class="btn btn--primary" id="cfTreinoBtn">Entrar no modo treinamento</button>
+      </div>
+    </section>
+    {% endif %}
+  </div>
+</div>
+
+{# Os scripts antigos só carregam as listas quando "a aba" deles é clicada;
+   estes botões escondidos são clicados ao abrir a seção. #}
+<button type="button" id="tab-fluxo-status" hidden></button>
+<button type="button" id="tab-telas" hidden></button>
+<button type="button" id="tab-menu-etapa" hidden></button>
+<script type="application/json" id="cfModulos">{{ modulos_sistema|tojson }}</script>
+{% include 'partials/config_modais.html' %}
+{% endblock %}
+
+{% block scripts %}
+<script defer src="{{ url_for('static', filename='js/config_usuarios.js', v='20261110b') }}"></script>
+<script defer src="{{ url_for('static', filename='js/config_fluxo_status.js') }}"></script>
+<script defer src="{{ url_for('static', filename='js/config_tela.js') }}"></script>
+<script defer src="{{ url_for('static', filename='js/config_menu_etapa.js') }}"></script>
+<script defer src="{{ url_for('static', filename='js/config_v2.js', v='20261110b') }}"></script>
+{% endblock %}

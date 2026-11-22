@@ -157,3 +157,20 @@
   .cr-det { position: static; flex-basis: auto; }
   .cr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Celular: filtros empilhados; a lista rola dentro do próprio quadro. */
+@media (max-width: 640px) {
+  .cr-busca { flex: 1 1 100%; }
+  .cr-busca input { width: 100%; height: 44px; font-size: 16px; }
+  .cr-rotulo { flex: 1 1 100%; justify-content: space-between; }
+  .cr-rotulo .field, .cr-datas .field { height: 44px; font-size: 16px; }
+  .cr-datas { flex: 1 1 100%; flex-wrap: wrap; }
+  .cr-datas .field { flex: 1 1 0; min-width: 0; }
+  .cr-sep { display: none; }
+  .cr-chip { height: 40px; }
+  .cr-contagem { flex: 1 1 100%; margin-left: 0; }
+  .cr-kpi { min-width: 0; padding: 10px 12px; }
+  .cr-kpi strong { font-size: 19px; overflow-wrap: anywhere; }
+  .cr-tabela { overflow-x: auto; }
+  .cr-tabela__head, .cr-linha { min-width: 680px; }
+}

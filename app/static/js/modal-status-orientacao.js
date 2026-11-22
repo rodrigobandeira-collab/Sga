@@ -1,3 +1,22 @@
+/* Nº do pedido / da autorização: só números (pedido do hospital, 22/11/2026). Mesma regra de
+   app/utils/operadora.py:somente_numero — texto colado do portal vira o número; sem letras, ficam os dígitos. */
+if (!window.soNumeroOperadora) {
+  window.soNumeroOperadora = function (valor, autorizacao) {
+    var s = String(valor || "").trim();
+    if (!s) { return ""; }
+    if (!/[A-Za-zÀ-ÿ]/.test(s)) { return s.replace(/\D/g, "").slice(0, 60); }
+    if (autorizacao) { var m = /senha\D{0,40}?(\d{4,})/i.exec(s); if (m) { return m[1]; } }
+    var n = /\d{5,}/.exec(s);
+    return n ? n[0] : "";
+  };
+  document.addEventListener("input", function (ev) {
+    var el = ev.target;
+    if (!el || !el.classList || !el.classList.contains("js-so-numero")) { return; }
+    var limpo = window.soNumeroOperadora(el.value, el.dataset.campo === "autorizacao");
+    if (limpo !== el.value) { el.value = limpo; }
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
 
     // ======================
@@ -8,6 +27,11 @@ document.addEventListener('DOMContentLoaded', () => {
         AUTORIZACAO_URL = '/autorizacao_sus_orientador';
     } else if (window.location.pathname.includes('orientador')) {
         AUTORIZACAO_URL = '/autorizacao_orientador';
+    }
+    // Telas que reusam a listagem com rota própria (ex.: Etapas do painel)
+    // dizem para onde o formulário de status vai.
+    if (window.AUTORIZACAO_POST_URL) {
+        AUTORIZACAO_URL = window.AUTORIZACAO_POST_URL;
     }
 
     // ======================
@@ -76,7 +100,9 @@ document.addEventListener('DOMContentLoaded', () => {
         console.error(`[MODAL-ORIENTACAO] ❌ SelectStatus não encontrado no DOM!`);
     }
 
-    const statusList = [
+    // Só fallback: a lista que vale vem de /configuracoes/fluxo_status/regras,
+    // senão etapa criada em Configurações (28+) nunca aparecia como destino.
+    let statusList = [
         { id: 1, nome: 'Solicitação Recebida' },
         { id: 2, nome: 'Solicitação Agendada' },
         { id: 4, nome: 'Documentação' },
@@ -117,10 +143,78 @@ document.addEventListener('DOMContentLoaded', () => {
         14: [15, 20], 15: [], 16: [12, 5, 13], 17: [4], 19: [12], 20: [15], 21: [4],
         22: [5,24], 23: [12,24], 24: [4], 25: [12, 14], 26: [12, 14]
     };
+    // ======================
+    // Nº do pedido / da autorização na operadora (app/utils/operadora.py)
+    // ======================
+    // Cada campo só aparece nas etapas configuradas em Configurações › Nº da
+    // operadora ("Pede" ou "Obrigatório"); obrigatório não deixa enviar vazio.
+    // O servidor confere de novo — isto é só para a pessoa não perder a viagem.
+    let cfgOperadora = { pedido: { mostrar: [], obrigatorio: [] },
+                         autorizacao: { mostrar: [], obrigatorio: [] } };
+    const opBloco = (!isSusPage && modal) ? (function () {
+        const corpo = modal.querySelector('.mst-corpo');
+        if (!corpo) { return null; }
+        const bloco = document.createElement('div');
+        bloco.className = 'mst-operadora';
+        bloco.innerHTML =
+            '<div class="mst-op-campo" data-campo="pedido"><label class="mst-rotulo" for="mstNumPedido">Nº do pedido na operadora <span class="mst-obrig" data-op="pedido" hidden>*</span></label>' +
+            '<input type="text" id="mstNumPedido" class="mst-select mst-input js-so-numero" data-campo="pedido" inputmode="numeric" maxlength="60" autocomplete="off" placeholder="Só o número"></div>' +
+            '<div class="mst-op-campo" data-campo="autorizacao"><label class="mst-rotulo" for="mstNumAutorizacao">Nº da autorização <span class="mst-obrig" data-op="autorizacao" hidden>*</span></label>' +
+            '<input type="text" id="mstNumAutorizacao" class="mst-select mst-input js-so-numero" data-campo="autorizacao" inputmode="numeric" maxlength="60" autocomplete="off" placeholder="Só o número"></div>' +
+            '<p class="mst-op-erro" hidden></p>';
+        const nota = corpo.querySelector('.mst-nota');
+        corpo.insertBefore(bloco, nota || null);
+        return bloco;
+    })() : null;
+    if (opBloco) {
+        fetch('/operadora/exigencias').then(r => r.json()).then(d => {
+            ['pedido', 'autorizacao'].forEach(k => {
+                cfgOperadora[k] = { mostrar: (d[k] && d[k].mostrar) || [], obrigatorio: (d[k] && d[k].obrigatorio) || [] };
+            });
+            marcarObrigatoriosOperadora();
+        }).catch(() => {});
+        selectStatus && selectStatus.addEventListener('change', marcarObrigatoriosOperadora);
+    }
+    function marcarObrigatoriosOperadora() {
+        if (!opBloco) { return; }
+        const destino = parseInt(selectStatus && selectStatus.value);
+        let algum = false;
+        ['pedido', 'autorizacao'].forEach(k => {
+            const mostra = cfgOperadora[k].mostrar.includes(destino);
+            opBloco.querySelector(`.mst-op-campo[data-campo="${k}"]`).hidden = !mostra;
+            opBloco.querySelector(`[data-op="${k}"]`).hidden = !cfgOperadora[k].obrigatorio.includes(destino);
+            algum = algum || mostra;
+        });
+        opBloco.hidden = !algum;
+        opBloco.querySelector('.mst-op-erro').hidden = true;
+    }
+    function preencherOperadora() {
+        if (!opBloco) { return; }
+        const sid = window.currentSolicitacaoID || '';
+        const origem = sid ? document.querySelector(`.js-operadora[data-solicitacao="${sid}"]`) : null;
+        document.getElementById('mstNumPedido').value = (origem && origem.dataset.pedido) || '';
+        document.getElementById('mstNumAutorizacao').value = (origem && origem.dataset.autorizacao) || '';
+        marcarObrigatoriosOperadora();
+    }
+    function faltaOperadora(destino) {
+        if (!opBloco) { return null; }
+        const faltam = [];
+        if (cfgOperadora.pedido.obrigatorio.includes(destino) && !document.getElementById('mstNumPedido').value.trim()) {
+            faltam.push('o nº do pedido na operadora');
+        }
+        if (cfgOperadora.autorizacao.obrigatorio.includes(destino) && !document.getElementById('mstNumAutorizacao').value.trim()) {
+            faltam.push('o nº da autorização');
+        }
+        return faltam.length ? 'Para enviar para esta etapa, informe ' + faltam.join(' e ') + '.' : null;
+    }
+
     fetch("/configuracoes/fluxo_status/regras").then(r => r.json()).then(data => {
         if (data.success && data.regras && Object.keys(data.regras).length > 0) {
             regrasTransicao = data.regras;
             console.log("[MODAL-ORIENTACAO] Regras carregadas da API");
+        }
+        if (data.success && Array.isArray(data.status) && data.status.length) {
+            statusList = data.status;
         }
     }).catch(() => {});
 
@@ -146,7 +240,10 @@ document.addEventListener('DOMContentLoaded', () => {
         console.log(`[MODAL-ORIENTACAO] Status atual: ${statusAtualID}, Transições permitidas: ${permitidos}`);
         console.log(`[MODAL-ORIENTACAO] Página SUS detectada: ${isSusPage}, Regras aplicadas: ${isSusPage ? 'SUS' : 'Padrão'}`);
         
-        const options = statusList.filter(s => permitidos.includes(s.id));
+        // Cirurgia Agendada (14) não é destino manual: só o "Agendar cirurgia"
+        // leva até lá, porque é ele que cria o aviso no MV. Na tela SUS o 12→14
+        // já abre o agendamento (caso especial abaixo) e continua.
+        const options = statusList.filter(s => permitidos.includes(s.id) && (isSusPage || s.id !== 14));
         console.log(`[MODAL-ORIENTACAO] Opções disponíveis: ${options.length}`);
 
         selectStatus.innerHTML = '';
@@ -167,6 +264,8 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             console.log(`[MODAL-ORIENTACAO] ✅ ${options.length} opções adicionadas ao select`);
         }
+
+        preencherOperadora();
 
         // Mostra o modal
         modal.style.display = 'flex';
@@ -246,6 +345,15 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!statusID || isNaN(statusID)) {
                 console.error(`[MODAL-ORIENTACAO] ❌ Status inválido: ${selectStatus.value}`);
                 alert("❌ Status inválido.");
+                return;
+            }
+
+            const faltaOp = faltaOperadora(statusID);
+            if (faltaOp) {
+                const erro = opBloco.querySelector('.mst-op-erro');
+                erro.textContent = faltaOp; erro.hidden = false;
+                (cfgOperadora.pedido.obrigatorio.includes(statusID) && !document.getElementById('mstNumPedido').value.trim()
+                    ? document.getElementById('mstNumPedido') : document.getElementById('mstNumAutorizacao')).focus();
                 return;
             }
 
@@ -391,6 +499,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
             console.log(`[MODAL-ORIENTACAO] Formulário criado: action=${form.action}, method=${form.method}`);
             console.log(`[MODAL-ORIENTACAO] Campos: AutorizacaoID=${currentAutorizacaoID}, StatusID=${statusID}, status_id_atual=${statusIdFinal || 'não definido'}`);
+
+            if (opBloco) {
+                // Só o que está à mostra: campo escondido não apaga o número já gravado.
+                [['NumeroPedido', 'mstNumPedido', 'pedido'], ['NumeroAutorizacao', 'mstNumAutorizacao', 'autorizacao']]
+                  .filter(([, , k]) => cfgOperadora[k].mostrar.includes(statusID))
+                  .forEach(([nome, id]) => {
+                    const campo = document.createElement('input');
+                    campo.type = 'hidden'; campo.name = nome;
+                    campo.value = document.getElementById(id).value.trim();
+                    form.appendChild(campo);
+                });
+            }
 
             document.body.appendChild(form);
             form.submit();

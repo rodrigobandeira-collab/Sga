@@ -1,0 +1,85 @@
+{% extends "base_sga.html" %}
+{% set active = 'painel_atrasos' %}
+{% block title %}Atrasos · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
+<style>
+  .at-filtros { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 0 0 14px; }
+  .at-tab { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 13px; }
+  .at-tab th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--label); background: var(--surface-2); padding: 8px 10px; }
+  .at-tab td { padding: 8px 10px; border-top: 1px solid var(--divider, #eef0f3); vertical-align: top; }
+  .at-nivel { display: inline-block; min-width: 26px; text-align: center; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 12px; }
+  .at-nivel.n0 { background: #eef1f5; color: #6b7480; }
+  .at-nivel.n1 { background: #fff4d6; color: #8a5a00; }
+  .at-nivel.n2 { background: #ffe3cc; color: #9a3d00; }
+  .at-nivel.n3, .at-nivel.n4, .at-nivel.n5 { background: #fde2e1; color: #af2c1f; }
+  .at-sub { font-size: 11.5px; color: var(--label); }
+  .at-proc { max-width: 320px; font-size: 12.5px; }
+  .at-vazio { padding: 30px; text-align: center; color: var(--label); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  @media (max-width: 800px) { .at-tab .at-opc { display: none; } }
+</style>
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row"><h1 class="page-title">Atrasos</h1></div>
+      <div class="page-counters">
+        <span><strong>{{ lista|length }}</strong> guias com prazo vencido</span>
+        {% for n, q in por_nivel|dictsort %}
+        <span class="sep"></span><span>{{ q }} {{ 'sem nível da régua' if n == 0 else 'no nível ' ~ n }}</span>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="page-actions">
+      <a class="btn" href="{{ url_for('configuracoes.tempos_alertas') }}#regua">Régua e prazos</a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<form class="at-filtros" method="get">
+  <select class="field" name="etapa" onchange="this.form.submit()">
+    <option value="">Todas as etapas</option>
+    {% for sid, nome in etapas %}<option value="{{ sid }}" {% if filtros.etapa == sid %}selected{% endif %}>{{ nome }}</option>{% endfor %}
+  </select>
+  <select class="field" name="convenio" onchange="this.form.submit()">
+    <option value="">Todos os convênios</option>
+    {% for cod, nome in convenios %}<option value="{{ cod }}" {% if filtros.convenio == cod %}selected{% endif %}>{{ nome }}</option>{% endfor %}
+  </select>
+  <select class="field" name="nivel" onchange="this.form.submit()">
+    <option value="">Todos os níveis</option>
+    {% for n in por_nivel|sort %}<option value="{{ n }}" {% if filtros.nivel == n %}selected{% endif %}>{{ 'Sem nível' if n == 0 else 'Nível ' ~ n }}</option>{% endfor %}
+  </select>
+  <a class="link-btn" href="{{ url_for('painel.atrasos') }}">Limpar</a>
+</form>
+
+{% if not lista %}
+<div class="at-vazio">Nenhuma guia com prazo vencido{% if filtros.etapa or filtros.convenio or filtros.nivel is not none %} nesse filtro{% endif %}.</div>
+{% else %}
+<table class="at-tab">
+  <thead><tr><th>Nível</th><th>Paciente</th><th>Procedimento</th><th>Etapa</th><th class="at-opc">Convênio</th>
+    <th>Parada há</th><th class="at-opc">Prazo</th><th>Atraso</th><th class="at-opc">Próximo</th></tr></thead>
+  <tbody>
+  {% for g in lista %}
+  <tr>
+    <td><span class="at-nivel n{{ g.NivelAtual }}">{{ g.NivelAtual or '—' }}</span></td>
+    <td><strong>{{ g.PacienteNome }}</strong><div class="at-sub mono">guia {{ g.SolicitacaoID }}</div></td>
+    <td class="at-proc">{{ g.Procedimentos or '—' }}
+      {% if g.Quimio %}<div class="at-sub"><a href="/quimio?paciente={{ g.PacienteNome|urlencode }}"
+         title="Guias de quimio ocular ficam na tela Tratamento Quimio Ocular, não em Solicitações">Na tela da Quimio ocular</a></div>{% endif %}</td>
+    <td>{{ g.StatusNome or g.StatusID }}</td>
+    <td class="at-opc">{{ g.ConvenioNome or '—' }}</td>
+    <td>{{ g.ParadoTxt }}</td>
+    <td class="at-opc">{{ g.PrazoTxt }}</td>
+    <td><strong>{{ g.AtrasoTxt }}</strong></td>
+    <td class="at-opc at-sub">{{ g.ProximaTxt or '—' }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

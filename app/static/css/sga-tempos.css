@@ -1,0 +1,75 @@
+/* Configurações › Tempos e alertas. */
+
+.tm-form { display: flex; flex-direction: column; gap: 16px; max-width: 980px; }
+
+.tm-bloco {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 16px 18px;
+}
+.tm-titulo { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.tm-ajuda { margin: 0 0 14px; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); max-width: 72ch; }
+.tm-ajuda strong { color: var(--ink); }
+
+.tm-campo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tm-campo__rotulo { font-size: 12.5px; font-weight: 500; min-width: 250px; }
+.tm-campo__input { width: 110px; }
+.tm-campo__nota { font-size: 11.5px; color: var(--ink-3); font-family: 'IBM Plex Mono', monospace; }
+.tm-campo--destaque {
+  padding: 10px 12px; border-radius: 8px; background: var(--surface-2);
+  margin-bottom: 14px;
+}
+
+/* Grade em vez de <table>: as três colunas precisam alinhar com a cabeçalho e
+   a última encolher para caber o campo, o que numa table exigiria largura fixa. */
+.tm-tabela { border: 1px solid var(--divider); border-radius: 8px; overflow: hidden; }
+.tm-tabela__head, .tm-linha {
+  display: grid; grid-template-columns: minmax(180px, 1.2fr) minmax(140px, 1fr) 110px;
+  gap: 12px; align-items: center; padding: 8px 12px;
+}
+.tm-tabela__head {
+  background: var(--surface-2); border-bottom: 1px solid var(--divider);
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em;
+  font-weight: 600; color: var(--label);
+}
+.tm-linha { border-bottom: 1px solid var(--divider); font-size: 12.5px; }
+.tm-linha:last-child { border-bottom: 0; }
+.tm-linha:hover { background: var(--row-hover, #fafbfc); }
+/* Etapa com valor próprio: o traço à esquerda separa, de relance, o que foi
+   ajustado do que segue o padrão. */
+.tm-linha.is-ajustada { box-shadow: inset 3px 0 0 var(--primary); }
+.tm-linha__id {
+  display: inline-block; min-width: 22px;
+  font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--placeholder);
+}
+.tm-linha__telas { font-size: 11.5px; color: var(--ink-3); }
+.tm-linha__input { width: 100%; }
+
+.tm-rodape { display: flex; align-items: center; gap: 12px; }
+.tm-estado { font-size: 12.5px; color: var(--ink-3); }
+.tm-estado.is-erro { color: #a52f21; font-weight: 600; }
+
+@media (max-width: 720px) {
+  .tm-tabela__head { display: none; }
+  .tm-linha { grid-template-columns: 1fr 110px; }
+  .tm-linha__telas { display: none; }
+  .tm-campo__rotulo { min-width: 0; }
+}
+
+.tm-ajuda--espaco { margin-top: 16px; }
+.tm-campo__select { min-width: 260px; max-width: 100%; }
+.tm-mono { font-family: 'IBM Plex Mono', monospace; font-size: 11.5px;
+           padding: 1px 5px; border-radius: 4px; background: var(--surface-2); }
+
+/* Régua de escalonamento */
+.rg-lista { display: flex; flex-direction: column; gap: 10px; }
+.rg-linha { display: grid; grid-template-columns: 70px 130px minmax(0,1fr) minmax(0,1fr) auto;
+  gap: 10px 12px; align-items: start; padding: 10px 12px; border: 1px solid var(--divider); border-radius: 8px; background: var(--surface-2); }
+.rg-c--p { grid-column: 1 / 4; }
+.rg-c--k { grid-column: 4 / 6; }
+.rg-x { grid-column: 5; grid-row: 1; }
+.rg-c { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 600; color: var(--label); min-width: 0; }
+.rg-c .field { width: 100%; box-sizing: border-box; }
+.rg-perfis { display: flex; flex-wrap: wrap; gap: 4px 10px; font-weight: 400; color: var(--ink); font-size: 12.5px; }
+.rg-c--k { flex-direction: row; flex-wrap: wrap; gap: 6px 14px; font-weight: 400; color: var(--ink); font-size: 12.5px; padding-top: 16px; }
+.rg-x { align-self: center; color: var(--alert-ink, #af2c1f); }
+@media (max-width: 900px) { .rg-linha { grid-template-columns: 1fr 1fr; } .rg-c--p, .rg-c--k { grid-column: 1 / -1; } .rg-x { grid-column: auto; grid-row: auto; } }

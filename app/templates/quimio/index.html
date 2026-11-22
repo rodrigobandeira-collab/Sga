@@ -1,0 +1,374 @@
+{% extends "base_sga.html" %}
+{% set active = 'quimio' %}
+{% block title %}Quimio ocular · SGA Max Day{% endblock %}
+
+{# Lista do módulo Quimio ocular. Duas visões numa barra de abas só:
+   - "Tratamentos": uma linha por tratamento, com as aplicações em bolinhas. É a
+     única que responde "quantas faltam pedir" — a aplicação que falta não tem
+     solicitação, e por isso nenhuma etapa sabe dela.
+   - uma aba por etapa: os MESMOS cards da tela de Autorização (autorizacao/
+     _lista.html), com o mesmo JS por trás — mover etapa aqui é mover lá.
+   Clicar no paciente abre o modal com o tratamento inteiro (dados vêm prontos
+   da rota, em l.modal). O visual está em quimio-lista.css/js; quimio.css e
+   quimio.js seguem servindo também a tela do paciente (tratamento.html). #}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/quimio.css', v='20261001a') }}">
+{# O cadastro de paciente no MV é o mesmo da Nova solicitação externa. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/cadastro-paciente-mv.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/quimio-lista.css', v='20260928e') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-comentarios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css', v='20260929b') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-desfazer.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_vincular.css') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header ql-topo">
+  <div class="ql-linha">
+    <div class="page-header__id">
+      <h1 class="page-title">Quimio ocular</h1>
+      <p class="page-sub">{{ painel.get('pacientes', 0) }} paciente{{ '' if painel.get('pacientes', 0) == 1 else 's' }}
+        {% if painel.get('blocos') %}· {{ painel.blocos }} bloco{{ '' if painel.blocos == 1 else 's' }} (um por olho) · {{ painel.get('previstas', 0) }} sessões previstas{% else %}· {{ painel.get('previstas', 0) }} aplicações previstas{% endif %}</p>
+    </div>
+    <div class="ql-acoes">
+      <input type="search" class="field ql-busca" id="qlBusca" placeholder="Buscar paciente, médico ou convênio"
+             aria-label="Buscar paciente, médico ou convênio" autocomplete="off" value="{{ filtros.paciente or '' }}">
+      {% if etapa_atual %}
+      {# Cards ou tabela densa — a mesma escolha da Autorização. #}
+      <div class="viewtoggle">
+        <a class="viewtoggle__btn {% if view == 'cards' %}is-active{% endif %}"
+           href="{{ url_for('quimio.index', etapa=etapa_atual, view='cards') }}">Cards</a>
+        <a class="viewtoggle__btn {% if view == 'table' %}is-active{% endif %}"
+           href="{{ url_for('quimio.index', etapa=etapa_atual, view='table') }}">Tabela densa</a>
+      </div>
+      {% endif %}
+      <button type="button" class="btn btn--primary" id="qmNovoBtn">+ Novo tratamento</button>
+    </div>
+  </div>
+
+  {# Indicadores: a barra é o ciclo inteiro (todas as aplicações previstas dos
+     blocos de 3), um pedaço por situação, nas mesmas cores das bolinhas da
+     tabela. "Por pedir" não é atraso: são as sessões seguintes do bloco, que
+     só se pedem depois da anterior — por isso não vai em vermelho de alarme.
+     Cada chip filtra a aba Tratamentos. #}
+  {% set _sit = [('nao_solicitada', 'por pedir'), ('em_triagem', 'em triagem'),
+                 ('aguardando', 'no convênio'), ('autorizada', 'autorizadas'),
+                 ('agendada', 'agendadas no MV'), ('realizada', 'realizadas'),
+                 ('negada', 'negadas'), ('cancelada', 'canceladas')] %}
+  {% set _total = painel.get('previstas', 0) or 0 %}
+  {% set _feitas = painel.get('realizada', 0) or 0 %}
+  <section class="ql-kpis" aria-label="Aplicações do ciclo por situação">
+    <div class="ql-kpis__cab">
+      <span class="ql-kpis__tit">Aplicações do ciclo</span>
+      <span class="ql-kpis__prog"><strong>{{ _feitas }}</strong> de {{ _total }} realizadas
+        {% if _total %}<span class="ql-kpis__pct">{{ ((_feitas * 100) / _total)|round|int }}%</span>{% endif %}</span>
+    </div>
+    <div class="ql-barra" role="img"
+         aria-label="{% for chave, rotulo in _sit if painel.get(chave, 0) %}{{ painel.get(chave) }} {{ rotulo }}{{ ', ' if not loop.last }}{% endfor %}">
+      {% for chave, rotulo in _sit if painel.get(chave, 0) %}
+      <span class="ql-barra__seg is-{{ chave }}" style="flex-grow: {{ painel.get(chave) }}"
+            title="{{ painel.get(chave) }} {{ rotulo }}"></span>
+      {% endfor %}
+    </div>
+    <nav class="ql-chips" aria-label="Filtrar por situação">
+      {% for chave, rotulo in _sit %}
+      {% set n = painel.get(chave, 0) %}
+      {% if n or chave not in ('negada', 'cancelada') %}
+      <a class="ql-chip{% if not n %} is-zero{% endif %}{% if filtros.situacao == chave %} is-on{% endif %}"
+         href="{{ url_for('quimio.index') if filtros.situacao == chave else url_for('quimio.index', situacao=chave) }}"
+         {% if filtros.situacao == chave %}aria-current="true"{% endif %}>
+        <span class="ql-bola is-{{ chave }}" aria-hidden="true"></span>
+        <strong>{{ n }}</strong> {{ rotulo }}</a>
+      {% endif %}
+      {% endfor %}
+      {% if filtros %}<a class="link-btn ql-limpar" href="{{ url_for('quimio.index') }}">Limpar filtro</a>{% endif %}
+    </nav>
+  </section>
+
+  {# As abas de etapa são as da tela de Autorização (Configurações › Etapas por
+     tela, tela `quimio`), com o mesmo visual e as mesmas setas. #}
+  <div class="tabs-wrap">
+    <button type="button" class="tabs-nav tabs-nav--prev" aria-label="Etapas anteriores">&#8249;</button>
+    <button type="button" class="tabs-nav tabs-nav--next" aria-label="Próximas etapas">&#8250;</button>
+    <nav class="tabs" aria-label="Etapas">
+      <a class="tab {% if not etapa_atual %}is-active{% endif %}" href="{{ url_for('quimio.index', **filtros) }}">
+        Tratamentos <span class="tab__n">{{ linhas|length }}</span></a>
+      {% for e in etapas %}
+      <a class="tab {% if etapa_atual == e.StatusID %}is-active{% endif %}"
+         href="{{ url_for('quimio.index', etapa=e.StatusID) }}">
+        {{ e.StatusNome }} <span class="tab__n">{{ contadores.get(e.StatusID, 0) }}</span></a>
+      {% endfor %}
+    </nav>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if erro %}<p class="qm-erro">{{ erro }}</p>{% endif %}
+
+{% if etapa_atual %}
+  {% if autorizacoes %}
+  <div id="lista" class="{% if view == 'table' %}dense{% else %}cards-grid{% endif %}">
+    {% if view == 'table' %}{% include 'autorizacao/_cabecalho_tabela.html' %}{% endif %}
+    {% include 'autorizacao/_lista.html' %}
+  </div>
+  {% else %}
+  <p class="ql-vazio">Nenhuma aplicação nesta etapa.</p>
+  {% endif %}
+{% elif not linhas %}
+<p class="ql-vazio">Nenhum tratamento{% if filtros %} com esse filtro{% else %} em andamento{% endif %}.
+  {% if not filtros %}Tratamentos aparecem aqui sozinhos quando a solicitação de quimio chega do MV,
+  e podem ser cadastrados antes disso em "Novo tratamento".{% endif %}</p>
+{% else %}
+<div class="ql-tabela" id="qlTabela">
+  <div class="ql-cab"><span>Paciente</span><span>Tratamento</span><span>Aplicações</span><span>Próxima</span><span></span></div>
+  {% for l in linhas %}
+  {% set r = l.resumo %}
+  <div class="ql-linha-t" data-busca="{{ (l.PacienteNome ~ ' ' ~ (l.MedicoNome or '') ~ ' ' ~ (l.ConvenioNome or '') ~ ' ' ~ l.Codigo)|lower }}">
+    <span class="ql-pac">
+      <button type="button" class="ql-pac__nome js-ql-paciente" data-codigo="{{ l.Codigo }}">{{ l.PacienteNome or l.PacienteID }}</button>
+      <span class="ql-fraco">{{ l.ConvenioNome or 'sem convênio' }}{% if l.MedicoNome %} · {{ l.MedicoNome }}{% endif %}</span>
+    </span>
+    <span class="ql-trat">
+      {# Cada tratamento é um bloco de sessões (o total que foi informado); o
+         ciclo diz qual bloco é. #}
+      <span class="ql-ciclo">Ciclo {{ l.Ciclo or 1 }}</span>
+      {{ l.Medicamento or l.ProcedimentoNome or '—' }}{% if l.Olho %} · <strong>{{ l.Olho }}</strong>{% endif %}</span>
+    <span class="ql-aplic">
+      <span class="ql-bolas" aria-label="{{ r.realizadas }} de {{ r.previstas }} realizadas">
+        {% for a in (l.modal or {}).get('aplicacoes', []) %}<span class="ql-bola is-{{ a.situacao }}" title="{{ a.ordem }}ª · {{ a.nome }}{% if a.quando %} · {{ a.quando }}{% endif %}"></span>{% endfor %}
+      </span>
+      <span class="ql-fraco">{{ r.progresso }}</span>
+    </span>
+    <span class="ql-prox">
+      {% if r.proxima and r.proxima.Quando %}{{ r.proxima.Quando.strftime('%d/%m/%Y') }} · {{ r.proxima.Ordem }}ª
+      {% elif r.proxima %}{{ r.proxima.Ordem }}ª · sem data
+      {% else %}—{% endif %}
+    </span>
+    <span class="ql-fim">{% if r.faltam_solicitar %}<span class="ql-faltam">{{ r.faltam_solicitar }} por pedir</span>{% endif %}</span>
+  </div>
+  {% endfor %}
+  <p class="ql-vazio" id="qlSemBusca" hidden>Nenhum tratamento com essa busca.</p>
+</div>
+<div class="ql-legenda">
+  {% for chave, rotulo in situacoes.items() %}<span><i class="ql-bola is-{{ chave }}"></i>{{ rotulo }}</span>{% endfor %}
+</div>
+{% endif %}
+
+{# Dados do modal do paciente, prontos da rota. #}
+<script type="application/json" id="qlDados">{{ linhas|map(attribute='modal')|select|list|tojson }}</script>
+<script type="application/json" id="qlRotulos">{{ (rotulo_solicitacao if rotulo_solicitacao is defined else {})|tojson }}</script>
+
+{# ---------------------------------------------------------------- modal do paciente #}
+<div class="ql-modal" id="qlModal" hidden>
+  <div class="ql-modal__fundo" data-ql-fechar></div>
+  <div class="ql-modal__caixa" role="dialog" aria-modal="true" aria-labelledby="qlMNome">
+    <header class="ql-modal__topo">
+      <span class="ql-modal__ini" id="qlMIni" aria-hidden="true"></span>
+      <div class="ql-modal__quem">
+        <h2 id="qlMNome"></h2>
+        <span id="qlMSub"></span>
+      </div>
+      <button type="button" class="ql-modal__x" data-ql-fechar aria-label="Fechar">&times;</button>
+    </header>
+    <div class="ql-modal__corpo">
+      <dl class="ql-modal__dados" id="qlMDados"></dl>
+      <div class="ql-modal__aplic-topo"><span class="ql-rotulo" id="qlMProg"></span><span id="qlMFaltam"></span></div>
+      <ol class="ql-modal__aplic" id="qlMAplic"></ol>
+    </div>
+    <footer class="ql-modal__pe">
+      <a class="link-btn" id="qlMAbrir" href="#">Abrir tratamento completo</a>
+      <span class="ql-espaco"></span>
+      <button type="button" class="btn" data-ql-fechar>Fechar</button>
+    </footer>
+  </div>
+</div>
+
+{# ---------------------------------------------------------------- novo tratamento #}
+<div class="qm-modal" id="qmNovo" hidden>
+  <div class="qm-modal__fundo" data-fechar></div>
+  <form class="qm-modal__caixa" id="qmNovoForm">
+    <header>
+      <h3>Novo tratamento</h3>
+      <button type="button" class="qm-modal__x" data-fechar aria-label="Fechar">&times;</button>
+    </header>
+
+    <p class="qm-erro" id="qmNovoErro" hidden></p>
+
+    <label>Paciente
+      <div class="qm-ac" data-url="/buscar_paciente">
+        <input type="text" id="qmPaciente" placeholder="Nome, CPF ou código MV" autocomplete="off" required>
+        <ul class="qm-ac__lista" hidden></ul>
+      </div>
+    </label>
+
+    {# Telefone vem preenchido do cadastro do MV ao escolher o paciente, e fica
+       editável: é por ele que a central chama para marcar a aplicação, e o
+       número do cadastro nem sempre é o que atende. #}
+    <div class="qm-modal__linha">
+      <label>Telefone
+        <input type="text" id="qmTelefone" placeholder="(DDD) número" maxlength="40">
+      </label>
+      {# Convênio: sem ele a guia nasce sem operadora e ninguém sabe para onde
+         mandar a autorização. Quando o tratamento é detectado numa guia do MV,
+         o convênio vem de lá — aqui é o caminho manual, que não tem de onde
+         herdar. #}
+      <label>Convênio
+        <div class="qm-ac" data-url="/buscar_convenio_externo" data-tipo="convenio">
+          <input type="text" id="qmConvenio" placeholder="Nome ou código do convênio" autocomplete="off">
+          <ul class="qm-ac__lista" hidden></ul>
+        </div>
+      </label>
+    </div>
+
+    {# Médico que indicou: vai na guia de cada sessão, e a operadora recusa
+       guia sem solicitante. Do cadastro do MV, como o paciente. #}
+    <label>Médico
+      <div class="qm-ac" data-url="/buscar_medico" data-tipo="medico">
+        <input type="text" id="qmMedico" placeholder="Nome ou código do médico" autocomplete="off" required>
+        <ul class="qm-ac__lista" hidden></ul>
+      </div>
+    </label>
+
+    <div class="qm-modal__linha">
+      {# Só OD ou OE. Um tratamento é um bloco de sessões DE UM OLHO; dois
+         olhos são dois tratamentos correndo em paralelo. O "AO" aqui era pior
+         que incoerente: criava um tratamento que o próprio módulo recusa
+         depois — separar_por_olho() só aceita OD e OE. #}
+      <label>Olho
+        <select id="qmOlho">
+          <option value="">—</option>
+          <option value="OD">OD</option>
+          <option value="OE">OE</option>
+        </select>
+      </label>
+      {# Quantas sessões o médico indicou e em qual delas o paciente está. Quem
+         chega na 3ª de 3 já fez as duas primeiras antes do sistema: elas entram
+         como realizadas (baixadas) e a guia criada agora é a da 3ª. #}
+      <div class="qm-sessoes">
+        <label>Total de sessões
+          <input type="number" id="qmNovoQtd" min="1" max="60" value="3" required>
+        </label>
+        <label>Sessão atual
+          <select id="qmSessaoAtual"></select>
+        </label>
+      </div>
+    </div>
+    <p class="qm-sub qm-sessoes__nota" id="qmSessoesNota"></p>
+    {# Procedimento direto do catálogo do MV (CIRURGIA), não de uma lista curta
+       daqui: o hospital cria procedimento sem avisar, e um select fixo deixaria
+       de fora o que acabou de nascer. #}
+    <label>Procedimento
+      <div class="qm-ac" data-url="/buscar_cirurgia" data-tipo="procedimento">
+        <input type="text" id="qmProcedimento" placeholder="Buscar procedimento no MV" autocomplete="off" required>
+        <ul class="qm-ac__lista" hidden></ul>
+      </div>
+    </label>
+
+    {# Medicamento saiu daqui: quem diz qual anti-angiogênico foi usado é o
+       consumo do atendimento no MV (ver quimio.atualizar_medicamentos). Pedir
+       para digitar criaria uma segunda verdade, que envelheceria. #}
+    <div class="qm-modal__linha">
+      <label>Diagnóstico
+        <input type="text" id="qmDiagnostico" placeholder="DMRI, EMD…" maxlength="120">
+      </label>
+      {# Data da solicitação: quando o médico indicou o tratamento. Não é a data
+         de hoje — o cadastro costuma ser feito depois da consulta, e é a data
+         da indicação que conta o tempo de espera do paciente. #}
+      <label>Data da solicitação
+        <input type="date" id="qmDataInicio" value="{{ hoje }}">
+      </label>
+    </div>
+
+    {# Unidade e marca não se perguntam: a quimio ocular é feita no hospital, e
+       o valor sai das guias de quimio que já existem (quimio.unidade_padrao).
+       Ficam à vista porque vão na guia — e o que vai na guia não deve ser
+       surpresa para quem a criou. #}
+    {% if unidade %}
+    <p class="qm-sub qm-unidade">Guia em <strong>{{ unidade[1] }}</strong>
+      · marca <strong>{{ unidade[2] }}</strong></p>
+    {% endif %}
+
+    <footer>
+      <button type="button" class="btn" data-fechar>Cancelar</button>
+      <button type="submit" class="btn btn--primary">Criar tratamento</button>
+    </footer>
+  </form>
+</div>
+
+{# Modais que os botões dos cards das etapas abrem — os mesmos da Autorização. #}
+{% if etapa_atual %}
+{% include 'componentes/modal_anexos.html' %}
+{% include 'modal-edicao.html' %}
+{% include 'modal_auditoria.html' %}
+{% include 'componentes/modal_lembrete.html' %}
+{% include 'partials/modal_pendencia.html' %}
+{% include 'partials/modal_vincular.html' %}
+<div id="comentarioModal" class="modal"></div>
+
+{# "Enviar para" e "Desfazer": mesma marcação da tela de Autorização (os ids são
+   contrato do autorizacao.js / modal-status-orientacao.js). As opções são as
+   etapas desta tela. #}
+<div id="modalStatus" class="modal-status" role="dialog" aria-modal="true" aria-labelledby="tituloModalStatus">
+    <div class="modal-content">
+        <header class="mst-topo">
+            <div>
+                <h3 id="tituloModalStatus">Enviar para outra etapa</h3>
+                <p class="mst-sub" id="mst-sub"></p>
+            </div>
+            <button type="button" class="mst-fechar" id="btnFecharStatus" title="Fechar" aria-label="Fechar">&times;</button>
+        </header>
+        <div class="mst-corpo">
+            <label class="mst-rotulo" for="selectStatus">Próxima etapa</label>
+            <select id="selectStatus" class="mst-select">
+                {% for e in etapas %}<option value="{{ e.StatusID }}">{{ e.StatusNome }}</option>{% endfor %}
+            </select>
+            <p class="mst-nota">A guia sai da etapa atual e passa a contar o tempo na nova.</p>
+        </div>
+        <footer class="mst-rodape">
+            <button type="button" id="btnCancelStatus" class="mst-btn">Cancelar</button>
+            <button type="button" id="btnConfirmStatus" class="mst-btn mst-btn--ok">Confirmar</button>
+        </footer>
+    </div>
+</div>
+
+<div id="modalDesfazer" class="modal-desfazer" role="dialog" aria-modal="true">
+    <div class="modal-content">
+        <h3>Confirmar Desfazer</h3>
+        <p>Digite sua senha para confirmar:</p>
+        <form id="formDesfazer" autocomplete="off" onsubmit="return false;">
+            <input type="password" id="senhaDesfazer" name="senhaDesfazer" placeholder="Senha" autocomplete="new-password" class="field">
+        </form>
+        <div id="feedbackDesfazer" style="margin-top:10px;font-weight:bold;"></div>
+        <div class="modal-actions">
+            <button class="confirmar btn btn--primary" id="confirmarDesfazer">Confirmar</button>
+            <button class="cancelar btn" id="cancelarDesfazer">Cancelar</button>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if etapa_atual %}
+<script>
+    // Os cards são os da Autorização; o JS dela já respeita abas resolvidas no
+    // servidor (SERVER_TABS) e volta para esta tela depois de mover a etapa.
+    window.SERVER_TABS = true;
+    window.ORIENTADOR_BASE_URL = "{{ url_for('quimio.index') }}";
+</script>
+<script src="{{ url_for('static', filename='js/autorizacao.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-edicao.js', v='20261116a') }}"></script>
+<script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261019c') }}"></script>
+<script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
+<script src="{{ url_for('static', filename='js/lembretes.js', v='20260930a') }}"></script>
+{% endif %}
+<script src="{{ url_for('static', filename='js/cadastro-paciente-mv.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/quimio.js', v='20261001a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/quimio-lista.js', v='20260930a') }}" defer></script>
+{% endblock %}

@@ -1,0 +1,222 @@
+{# Modais de Configurações: orientador, autorizador, médico, perfil, status,
+   destino de status, tela e menu de etapa. Os ids são os que config_*.js usam. #}
+<!-- Modal Orientador -->
+<div id="modalOrientador" class="modal" role="dialog" aria-modal="true" aria-labelledby="tituloModalOrientador">
+  <div class="modal-content">
+    <button class="close" type="button" aria-label="Fechar" onclick="fecharModalOrientador()">&times;</button>
+    <h2 id="tituloModalOrientador"><i class="fa-solid fa-user-doctor"></i> Novo Orientador</h2>
+    <p class="modal-subtitle">Cadastre o orientador e selecione as marcas de acesso.</p>
+    <form id="formOrientador" onsubmit="salvarOrientador(event)">
+      <input type="hidden" id="orientadorId">
+      <div class="form-grid">
+        <div class="form-group full">
+          <label for="nomeOrientador">Nome do Orientador:</label>
+          <input type="text" id="nomeOrientador" required placeholder="Ex.: Dr. João Silva">
+        </div>
+        <div class="form-group full">
+          <label>Marcas:</label>
+          <div class="checkbox-group">
+            {% for marca in (marcas_disponiveis or ['SUS']) %}
+            <label class="checkbox-item" for="marcaOrientador-{{ marca }}">
+              <input type="checkbox" id="marcaOrientador-{{ marca }}" name="marcasOrientador" value="{{ marca }}"> {{ marca }}
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-save"></i> Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Autorizador -->
+<div id="modalAutorizador" class="modal" role="dialog" aria-modal="true" aria-labelledby="tituloModalAutorizador">
+  <div class="modal-content">
+    <button class="close" type="button" aria-label="Fechar" onclick="fecharModalAutorizador()">&times;</button>
+    <h2 id="tituloModalAutorizador"><i class="fa-solid fa-user-check"></i> Novo Autorizador</h2>
+    <form id="formAutorizador" onsubmit="salvarAutorizador(event)">
+      <input type="hidden" id="autorizadorId">
+      <div class="form-grid">
+        <div class="form-group full">
+          <label for="nomeAutorizador">Nome do Autorizador:</label>
+          <input type="text" id="nomeAutorizador" required placeholder="Ex.: Dr. Maria Silva">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-save"></i> Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Médico -->
+<div id="modalMedico" class="modal" role="dialog" aria-modal="true" aria-labelledby="tituloModalMedico">
+  <div class="modal-content">
+    <button class="close" type="button" aria-label="Fechar" onclick="fecharModalMedico()">&times;</button>
+    <h2 id="tituloModalMedico"><i class="fa-solid fa-user-nurse"></i> Novo Médico</h2>
+    <form id="formMedico" onsubmit="salvarMedicoModal(event)">
+      <input type="hidden" id="medicoCodEdit">
+      {# O médico vem do cadastro de prestadores do MV: código e nome iguais aos
+         das solicitações, que é por onde o modo médico filtra o Histórico. #}
+      <input type="hidden" id="medicoCodMV">
+      <input type="hidden" id="medicoNomeModal">
+      <div class="form-group full cf-mv">
+        <label for="medicoBuscaMV">Médico no MV</label>
+        <input type="search" id="medicoBuscaMV" autocomplete="off" placeholder="Digite o nome ou o código do médico"
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="medicoListaMV">
+        <ul id="medicoListaMV" class="cf-mv__lista" role="listbox" hidden></ul>
+        <p class="cf-mv__estado" id="medicoEstadoMV" aria-live="polite">Busca no cadastro de prestadores ativos do MV.</p>
+      </div>
+      <div class="cf-mv__escolhido" id="medicoEscolhido" hidden>
+        <span class="cf-mv__rotulo">Selecionado</span>
+        <strong id="medicoEscolhidoNome"></strong>
+        <span id="medicoEscolhidoInfo"></span>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-save"></i> Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Perfil -->
+<div id="modalPerfil" class="modal" role="dialog" aria-modal="true" aria-labelledby="tituloModalPerfil">
+  <div class="modal-content">
+    <button class="close" type="button" aria-label="Fechar" onclick="fecharModalPerfil()">&times;</button>
+    <h2 id="tituloModalPerfil"><i class="fa-solid fa-user-tag"></i> Novo Perfil</h2>
+    <p class="modal-subtitle">Cadastre o perfil e selecione os menus de acesso.</p>
+    <form id="formPerfil" onsubmit="salvarPerfil(event)">
+      <input type="hidden" id="perfilId">
+      <div class="form-grid">
+        <div class="form-group full">
+          <label for="nomePerfil">Nome do Perfil:</label>
+          <input type="text" id="nomePerfil" required placeholder="Ex.: Administrador, SUS, etc.">
+        </div>
+        <div class="form-group full">
+          <label><i class="fa-solid fa-bars"></i> Menus de acesso:</label>
+          <p class="form-hint">O que o perfil pode abrir. Vale para todos os usuários do perfil.</p>
+          <div class="checkbox-group">
+            {# Lista única de módulos (app/utils/modulos.py). A antiga, fixa aqui,
+               não tinha Exames: salvar por ela apagava o acesso a Exames. #}
+            {% for chave, rotulo, _desc in modulos_sistema %}
+            <label class="checkbox-item" for="moduloPerfil-{{ chave }}"><input type="checkbox" id="moduloPerfil-{{ chave }}" name="modulosPerfil" value="{{ chave }}"> {{ rotulo }}</label>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-save"></i> Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Status (statusautorizacao) -->
+<div id="modalStatus" class="modal" role="dialog" aria-modal="true" aria-labelledby="tituloModalStatus">
+  <div class="modal-content">
+    <button class="close" type="button" aria-label="Fechar" onclick="fecharModalStatus()">&times;</button>
+    <h2 id="tituloModalStatus"><i class="fa-solid fa-flag"></i> Novo Status</h2>
+    <p class="modal-subtitle">Cadastre um novo status na tabela statusautorizacao (fluxo mover status).</p>
+    <form id="formStatus" onsubmit="salvarStatus(event)">
+      <input type="hidden" id="statusId">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="statusNome">Nome:</label>
+          <input type="text" id="statusNome" required placeholder="Ex.: Aguardando Laudo">
+        </div>
+        <div class="form-group">
+          <label for="statusCategoria">Categoria:</label>
+          <input type="text" id="statusCategoria" placeholder="Opcional">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-save"></i> Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Incluir Destino (inline, por status) -->
+<div id="modalIncluirDestino" class="modal" role="dialog" aria-modal="true">
+  <div class="modal-content" style="max-width: 420px;">
+    <button class="close" type="button" aria-label="Fechar" onclick="fecharModalIncluirDestino()">&times;</button>
+    <h2><i class="fa-solid fa-plus"></i> Incluir destino</h2>
+    <p class="modal-subtitle" id="incluirDestinoTexto">Selecione para onde pode ir:</p>
+    <form id="formIncluirDestino">
+      <input type="hidden" id="incluirOrigemId">
+      <div class="form-group">
+        <label for="incluirDestinoSelect">Status destino:</label>
+        <select id="incluirDestinoSelect" required></select>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-plus"></i> Incluir</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Tela -->
+<div id="modalTela" class="modal" role="dialog" aria-modal="true">
+  <div class="modal-content" style="max-width: 440px;">
+    <button class="close" type="button" aria-label="Fechar" onclick="fecharModalTela()">&times;</button>
+    <h2 id="tituloModalTela"><i class="fa-solid fa-display"></i> Nova Tela</h2>
+    <input type="hidden" id="telaId">
+    <div class="form-group">
+      <label for="telaNome">Nome:</label>
+      <input type="text" id="telaNome" required placeholder="Ex.: Autorização Convênio">
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn-secondary" onclick="fecharModalTela()">Cancelar</button>
+      <button type="button" class="btn-primary" onclick="salvarTela()"><i class="fa-solid fa-save"></i> Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Menu de Etapa -->
+{# Mesmo padrão de "Etapas por tela": lista numerada que se arrasta, × para
+   tirar, "+ Adicionar" tracejado e a prévia das abas. Os ids são os que o
+   config_menu_etapa.js lê e grava; o arrastar e a prévia estão no config_v2.js. #}
+<div id="modalMenuEtapa" class="modal" role="dialog" aria-modal="true" aria-labelledby="tituloModalMenuEtapa">
+  <div class="modal-content me-modal">
+    <div class="me-topo">
+      <h2 id="tituloModalMenuEtapa">Novo menu</h2>
+      <button class="me-fechar" type="button" aria-label="Fechar" onclick="fecharModalMenuEtapa()">&times;</button>
+    </div>
+    <input type="hidden" id="menuEtapaId">
+    <div class="me-corpo">
+      <div class="me-campos">
+        <label class="me-campo"><span>Tela</span>
+          <select id="menuEtapaTela" required>
+            <option value="">Selecione a tela...</option>
+          </select></label>
+        <label class="me-campo"><span>Nome do menu</span>
+          <input type="text" id="menuEtapaNome" required placeholder="Ex.: Autorização Convênio"></label>
+      </div>
+
+      <div class="me-duas">
+        <div class="me-lista">
+          <p class="me-lista__dica" id="menuEtapaDica">Etapas do menu · arraste para mudar a ordem</p>
+          <div id="menuEtapaListaStatus" class="menu-etapa-lista-status" role="list" aria-label="Etapas do menu"></div>
+          <div class="me-lista__add">
+            <select id="menuEtapaAddStatus" class="menu-etapa-add-select" aria-label="Adicionar etapa ao menu"></select>
+            <button type="button" class="me-add-btn" onclick="menuEtapaAdicionarStatus()">Adicionar</button>
+          </div>
+        </div>
+        <div class="me-lado">
+          <span class="me-rotulo">Perfis com acesso</span>
+          <div id="menuEtapaPerfis" class="menu-etapa-perfis-checkboxes checkbox-group"></div>
+          <span class="me-rotulo">Como fica o menu</span>
+          <div class="me-previa" id="menuEtapaPrevia" aria-hidden="true"></div>
+          <p class="me-nota">A ordem da lista é a ordem das abas.</p>
+        </div>
+      </div>
+    </div>
+    <div class="me-pe">
+      <button type="button" class="btn" onclick="fecharModalMenuEtapa()">Cancelar</button>
+      <button type="button" class="btn btn--primary" onclick="salvarMenuEtapa()">Salvar</button>
+    </div>
+  </div>
+</div>
+

@@ -152,8 +152,10 @@ function enviarArquivos() {
 // ===================================================
 // 🔹 Renomear anexo
 // ===================================================
-function editarAnexo(anexoId, nomeAntigo) {
-    const novoNome = prompt('Novo nome do anexo:', nomeAntigo);
+async function editarAnexo(anexoId, nomeAntigo) {
+    const novoNome = window.perguntar
+        ? await window.perguntar({ titulo: "Novo nome do anexo", valor: nomeAntigo || "", linhas: 1, ok: "Renomear" })
+        : prompt('Novo nome do anexo:', nomeAntigo);
     if (!novoNome || !novoNome.trim()) return;
 
     fetch(`/editar_anexo/${anexoId}`, {

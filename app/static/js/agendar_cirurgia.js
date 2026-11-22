@@ -150,18 +150,54 @@ function initAgendarCirurgia() {
   // ======================================================
   // 🔹 Modal de comentários
   // ======================================================
-  if (modal && btnAbrir && btnCancelarComentarios && btnConfirmar && contador) {
-    const atualizarContador = () => {
-      const qtd = document.querySelectorAll(".chkComentarioAgendamento:checked").length;
-      contador.textContent = qtd === 0 ? "Nenhum comentário selecionado (pode enviar sem anotação)" : `${qtd} comentário(s) selecionado(s)`;
-      contador.style.color = qtd === 0 ? "#666" : "#28a745";
-    };
+  // Limpar esvazia o campo inteiro (comentários incluídos e texto digitado).
+  document.getElementById("btnLimparObservacao")?.addEventListener("click", () => {
+    const obs = document.getElementById("observacao");
+    if (!obs) return;
+    obs.value = "";
+    obs.dispatchEvent(new Event("input"));
+    if (contador) {
+      contador.textContent = "Observações limpas";
+      contador.style.color = "#8a919d";
+    }
+    obs.focus();
+  });
 
-    btnAbrir.addEventListener("click", () => modal.style.display = "flex");
-    btnCancelarComentarios.addEventListener("click", () => modal.style.display = "none");
+  // Os marcados entram no fim de "Observações do médico", que é o que vai ao
+  // aviso do MV (e ao mapa impresso). Texto que já está no campo não repete.
+  if (modal && btnAbrir && btnCancelarComentarios && btnConfirmar && contador) {
+    const obs = document.getElementById("observacao");
+    const fechar = () => { modal.hidden = true; };
+
+    btnAbrir.addEventListener("click", () => {
+      modal.querySelectorAll(".chkComentarioAgendamento").forEach(cb => { cb.checked = false; });
+      modal.hidden = false;
+    });
+    btnCancelarComentarios.addEventListener("click", fechar);
+    modal.addEventListener("click", (e) => { if (e.target === modal) fechar(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !modal.hidden) fechar(); });
+
+    modal.querySelectorAll(".sca-cmt-todos").forEach(btn => btn.addEventListener("click", () => {
+      const caixas = btn.closest(".sca-cmt-grupo").querySelectorAll(".chkComentarioAgendamento");
+      const marcar = Array.from(caixas).some(cb => !cb.checked);
+      caixas.forEach(cb => { cb.checked = marcar; });
+    }));
+
     btnConfirmar.addEventListener("click", () => {
-      atualizarContador();
-      modal.style.display = "none";
+      const atual = (obs?.value || "").trim();
+      const novos = Array.from(modal.querySelectorAll(".chkComentarioAgendamento:checked"))
+        .map(cb => (cb.dataset.texto || "").trim())
+        .filter((t, i, todos) => t && todos.indexOf(t) === i && !atual.includes(t));
+      if (obs && novos.length) {
+        obs.value = [atual, ...novos].filter(Boolean).join("\n");
+        obs.dispatchEvent(new Event("input"));
+      }
+      contador.textContent = novos.length
+        ? `${novos.length} comentário(s) incluído(s) nas observações`
+        : "Nenhum comentário novo incluído";
+      contador.style.color = novos.length ? "#28a745" : "#8a919d";
+      fechar();
+      obs?.focus();
     });
   }
 
@@ -173,7 +209,7 @@ function initAgendarCirurgia() {
       e.preventDefault();
       // Voltar sem agendar: a solicitação continua em Liberada (12) — o status só
       // muda ao Finalizar. Retorna à visão Liberada, não à de Agendada.
-      window.location.href = '/autorizacao_orientador?status_id=12';
+      window.location.href = SGA_URL('/autorizacao_orientador?status_id=12');
     });
   }
 
@@ -231,12 +267,10 @@ function initAgendarCirurgia() {
     const comentariosSelecionados = Array.from(
       document.querySelectorAll('.chkComentarioAgendamento:checked')
     ).map(cb => {
-      const label = cb.closest('.comentario-item');
-      if (!label) return null;
       return {
-        UsuarioNome: label.dataset.usuario || 'Usuário',
-        DataRegistro: label.dataset.data || '',
-        ComentarioTexto: label.dataset.texto || ''
+        UsuarioNome: cb.dataset.usuario || 'Usuário',
+        DataRegistro: cb.dataset.data || '',
+        ComentarioTexto: cb.dataset.texto || ''
       };
     }).filter(Boolean);
 
@@ -461,6 +495,7 @@ function init1aCirurgia() {
     { nome: 'dataCirurgia', rotulo: 'data' },
     { nome: 'horaInicio', rotulo: 'hora' },
     { nome: 'salaCodigo', rotulo: 'bloco/sala' },
+    { nome: 'cid', rotulo: 'CID' },
   ];
   const pendCount = document.getElementById('pendCount');
   const pendHint = document.getElementById('pendHint');

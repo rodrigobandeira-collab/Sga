@@ -71,7 +71,7 @@
                 campo("Convênio", dados.convenio ?
                       dados.convenio + (dados.convenioCod ? " (" + dados.convenioCod + ")" : "") : "") +
                 campo("Atendimento", dados.atendimento, true) +
-                campo("Etapa no SGC", dados.etapa) +
+                campo("Etapa no SGA", dados.etapa) +
             "</dl>" +
             '<h4 class="dtl-rotulo">' + (dados.exames || []).length + " exame" +
                 ((dados.exames || []).length === 1 ? "" : "s") + " no pedido</h4>" +

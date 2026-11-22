@@ -46,12 +46,23 @@ body { font-family: var(--font); font-size: 13px; line-height: 1.45; background:
 .page-header { margin-bottom: 0; }
 .page-header .page-title { font-size: 21px; }
 
-/* Abas: sublinhado, como as de Convênios e Tipos de anexo. */
+/* Abas: sublinhado, como as de Convênios e Tipos de anexo.
+
+   SEM rolagem horizontal. São doze abas: com overflow-x:auto elas passavam do
+   fim da tela e nasciam uma barrinha logo abaixo do sublinhado da aba ativa —
+   duas linhas horizontais quase coladas, e as últimas abas escondidas atrás de
+   um arrasto que ninguém adivinha. Deixando quebrar, a barra some e nenhuma
+   aba fica fora de alcance; em tela larga elas cabem numa linha só, como antes.
+
+   O overflow/scrollbar-width vêm zerados de propósito: config_usuarios.css
+   ainda desenha ::-webkit-scrollbar para .tabs, e sem anular aqui o Chrome
+   continuava mostrando o trilho. */
 .page-header .tabs {
-  display: flex; gap: 2px; margin: 14px 0 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 0 2px; margin: 14px 0 0; padding: 0;
   background: none; border: 0; border-radius: 0; box-shadow: none;
-  overflow-x: auto; scrollbar-width: thin;
+  overflow: visible; scrollbar-width: none;
 }
+.page-header .tabs::-webkit-scrollbar { display: none; height: 0; }
 .page-header .tab {
   flex: none; display: inline-flex; align-items: center; gap: 7px;
   padding: 9px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
@@ -350,4 +361,33 @@ td .badge:not(.badge-info):not(.badge-alerta):not(.badge-success) {
 .etapas-preview-container:empty::before {
   content: "Escolha uma tela acima para ver as etapas dela.";
   display: block; padding: 18px 0; text-align: center; color: var(--ink-3);
+}
+
+/* ---- Modal de médico: busca no cadastro de prestadores do MV ---- */
+#modalMedico .cf-mv { position: relative; }
+.cf-mv__lista { position: absolute; left: 0; right: 0; top: 64px; z-index: 5; margin: 0; padding: 4px; list-style: none;
+  background: #fff; border: 1px solid #d7dbe1; border-radius: 8px; box-shadow: 0 10px 28px rgba(20,28,38,.16);
+  max-height: 260px; overflow-y: auto; }
+.cf-mv__lista li { display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+.cf-mv__lista li strong { font-size: 13px; font-weight: 600; color: #1c2126; }
+.cf-mv__lista li span { font-size: 12px; color: #6b7480; }
+.cf-mv__lista li:hover, .cf-mv__lista li.is-ativo { background: #f2f8fe; }
+.cf-mv__estado { margin: 4px 0 0; font-size: 12px; color: #6b7480; }
+.cf-mv__escolhido { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #dff3e6; color: #00723b;
+  display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+.cf-mv__escolhido strong { font-size: 14px; color: #1c2126; }
+.cf-mv__rotulo { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+.cf-mv__escolhido[hidden] { display: none; }
+#medicoBuscaMV { width: 100%; height: 38px; box-sizing: border-box; border: 1px solid #d7dbe1; border-radius: 8px; padding: 0 12px;
+  font: inherit; font-size: 13px; background: #fff; }
+#medicoBuscaMV:focus { outline: none; border-color: #418ad1; box-shadow: 0 0 0 3px rgba(42,117,186,.18); }
+
+/* Celular: buscas e filtros na largura toda; tabelas rolam no .table-wrapper. */
+@media (max-width: 640px) {
+  .config-search, .config-search-input, .cfg-barra .cfg-barra__busca,
+  .cfg-barra .cfg-filter, .cfg-barra .etapas-tela-select { flex: 1 1 100%; width: 100%; min-width: 0; min-height: 40px; font-size: 16px; }
+  .cfg-barra__qt { margin-left: 0; flex: 1 1 100%; }
+  .card-header-actions { width: 100%; }
+  .card-header-actions input, .card-header-actions select { flex: 1 1 100%; width: 100%; }
+  .cfg-vinculo { max-width: 180px; }
 }

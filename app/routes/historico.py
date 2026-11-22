@@ -1,5 +1,6 @@
-from flask import Blueprint, render_template, jsonify, redirect, request, flash, url_for, session
+from flask import Blueprint, render_template, jsonify, redirect, request, flash, url_for, session, abort
 from app.utils.decorators import login_required, perfil_required
+from app.utils import modo_medico
 from app.utils.database import get_mysql_connection
 from app.utils.sus import adicionar_filtro_sus_where_clause
 from urllib.parse import urlencode
@@ -9,6 +10,44 @@ import re
 import math # ✅ NOVA IMPORTAÇÃO para cálculo de paginação
 
 bp = Blueprint("historico", __name__)
+
+# Etapas em que a solicitação terminou: não contam como "parada".
+# 11 Negada · 15 Cirurgia Realizada · 16 Cirurgia Cancelada · 17 Não Realizará
+# 18 Faltou · 24 Desistência · 27 Exame Realizado · 36 Exame Não Realizado
+# 37 Tratando por outro sistema (scripts/criar_status_outro_sistema.py)
+STATUS_FINAIS = (11, 15, 16, 17, 18, 24, 27, 36, 37)
+STATUS_CIRURGIA_REALIZADA = 15
+
+# Tom da etapa na tela: andamento, espera, ok, alerta ou encerrada.
+_TOM_ETAPA = {
+    "ok": (9, 12, 15, 19, 20, 21, 27, 32),
+    "espera": (4, 6, 7, 13, 22, 23, 25, 26, 28, 30, 31, 33, 34, 35, 38),
+    "alerta": (8, 10, 11, 18, 36),
+    "encerrada": (16, 17, 24, 37),
+}
+
+
+def tom_da_etapa(status_id):
+    for tom, ids in _TOM_ETAPA.items():
+        if status_id in ids:
+            return tom
+    return "andamento"
+
+
+PERIODOS_RAPIDOS = {"mesant": "Mês anterior", "mes": "Mês atual", "ano": "Ano atual", "tudo": "Tudo"}
+
+
+def _datas_do_periodo(chave):
+    """'mes' → ('2026-09-01', '2026-09-23'); 'tudo' → ('', '')."""
+    hoje = date.today()
+    if chave == "mes":
+        return hoje.replace(day=1).isoformat(), hoje.isoformat()
+    if chave == "mesant":
+        fim = hoje.replace(day=1) - timedelta(days=1)
+        return fim.replace(day=1).isoformat(), fim.isoformat()
+    if chave == "ano":
+        return hoje.replace(month=1, day=1).isoformat(), hoje.isoformat()
+    return "", ""
 
 # ===========================
 # Utilitários
@@ -73,6 +112,33 @@ def slugify(text):
 # ===========================
 # Rota principal (Ajustada)
 # ===========================
+OLHOS = {"OD": "olho direito", "OE": "olho esquerdo", "AO": "ambos os olhos", "BI": "ambos os olhos"}
+
+
+def _olhos(lateralidade):
+    """'OE / OD' → [{"sigla": "OD", "nome": "olho direito"}, ...] (sem repetir)."""
+    saida = []
+    for parte in (lateralidade or "").replace(",", "/").split("/"):
+        sigla = parte.strip().upper()
+        if sigla and sigla not in [o["sigla"] for o in saida]:
+            saida.append({"sigla": sigla, "nome": OLHOS.get(sigla, sigla)})
+    return saida
+
+
+def _cirurgia_mv(d, aviso):
+    """Data, hora e sala da cirurgia na agenda do MV, prontas para a tela."""
+    if not d or not d.get("inicio"):
+        return None
+    ini = d["inicio"]
+    dias = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
+    sem_hora = (ini.hour, ini.minute) == (0, 0)
+    return {"dia": f"{dias[ini.weekday()]} {ini.strftime('%d/%m/%Y')}",
+            "hora": "" if sem_hora else ini.strftime("%H:%M"),
+            "sala": d.get("sala") or "", "situacao": d.get("situacao") or "",
+            "atendimento": d.get("atendimento") or "", "aviso": aviso,
+            "futura": ini.date() >= datetime.now().date()}
+
+
 @bp.route("/historico")
 @login_required
 @perfil_required("Historico")
@@ -91,15 +157,41 @@ def historico_geral():
     # ----------------------------
     # 🔹 Filtros recebidos via GET (multi-select)
     # ----------------------------
+    def _lista(nome):
+        """Valores de um filtro, SEM os vazios.
+
+        O formulário manda todos os campos a cada envio, e um select em "Todos
+        os médicos" manda `medico=`. Sem esta limpeza, getlist devolvia [''] —
+        que é verdadeiro — e o filtro virava `MedicoNome IN ('')`, zerando a
+        lista. Era o "escolhi o médico e parou de trazer": o culpado não era o
+        médico escolhido, e sim o convênio e a etapa vazios que iam junto.
+        """
+        return [v.strip() for v in request.args.getlist(nome) if v and v.strip()]
+
     filtro_busca = request.args.get("busca", "").strip()
-    filtro_medico = request.args.getlist("medico")
-    filtro_convenio = request.args.getlist("convenio")
-    filtro_marca = request.args.getlist("marca")
-    filtro_empresa = request.args.getlist("empresa")
-    filtro_etapa = request.args.getlist("etapa")
-    filtro_procedimento = request.args.getlist("procedimento")
+    filtro_medico = _lista("medico")
+    filtro_convenio = _lista("convenio")
+    filtro_marca = _lista("marca")
+    filtro_empresa = _lista("empresa")
+    filtro_etapa = _lista("etapa")
+    # Cartão "Paradas há mais de 7 dias" como filtro: etapa atual não final e
+    # sem mudar há mais de 7 dias (o mesmo critério do número do cartão).
+    filtro_parada = request.args.get("parada") == "1"
+    filtro_procedimento = _lista("procedimento")
     data_ini = request.args.get("data_ini", "").strip()
     data_fim = request.args.get("data_fim", "").strip()
+    # Período rápido: vira data_ini/data_fim, e as datas digitadas mandam sobre
+    # ele. "tudo" (padrão) mantém o comportamento de antes, sem recorte.
+    periodo = request.args.get("periodo", "").strip() or ("custom" if (data_ini or data_fim) else "tudo")
+    if not (data_ini or data_fim) and periodo in PERIODOS_RAPIDOS:
+        data_ini, data_fim = _datas_do_periodo(periodo)
+    elif periodo in PERIODOS_RAPIDOS and (data_ini, data_fim) != _datas_do_periodo(periodo):
+        # O formulário manda o período junto com as datas. Datas digitadas: o
+        # recorte é outro, e a tela não pode seguir dizendo "Tudo" ou "Mês atual".
+        periodo = "custom"
+    elif periodo == "custom" and not (data_ini or data_fim):
+        # Datas apagadas: sem recorte nenhum, é o mesmo que "Tudo".
+        periodo = "tudo"
 
     # ----------------------------
     # 🔹 Sessão e permissões
@@ -136,7 +228,10 @@ def historico_geral():
     # 🔹 Paginação
     # ----------------------------
     per_page = 20
-    pagina_atual = int(request.args.get("page", 1))
+    try:
+        pagina_atual = max(1, int(request.args.get("page", 1)))
+    except ValueError:
+        pagina_atual = 1
     offset = (pagina_atual - 1) * per_page
 
     conn = get_mysql_connection()
@@ -145,25 +240,25 @@ def historico_geral():
     # ----------------------------
     # 🔹 Médico vinculado ao usuário (modo médico: só solicitações dele)
     # ----------------------------
-    medico_cod_usuario = None
-    medico_nome_usuario = nome_usuario  # fallback
-    if tipo_usuario == "medico":
-        cursor.execute("""
-            SELECT um.MedicoCod, m.MedicoNome
-            FROM usuario_medico um
-            LEFT JOIN medicos m ON m.MedicoCod = um.MedicoCod
-            WHERE um.UsuarioID = %s
-        """, (usuario_id,))
-        medico_row = cursor.fetchone()
-        if medico_row and medico_row.get("MedicoCod"):
-            medico_cod_usuario = medico_row["MedicoCod"]
-            medico_nome_usuario = medico_row.get("MedicoNome") or nome_usuario
+    # A consulta antiga lia um.MedicoCod, coluna que não existia na tabela real:
+    # dava erro e o médico não abria o Histórico. E, sem vínculo, caía no nome
+    # do USUÁRIO — que quase nunca é igual ao nome do médico no MV. Agora quem
+    # decide é modo_medico: código do MV quando houver, nome do vínculo senão,
+    # e nada (lista vazia) quando o vínculo não se resolve.
+    ctx_medico = modo_medico.contexto_medico()
+    if ctx_medico is not None:
+        tipo_usuario = "medico"
+        filtro_medico_sql, filtro_medico_params = modo_medico.filtro_sql(ctx_medico, "s")
+        if not modo_medico.medicos_do_ctx(ctx_medico):
+            flash("Seu usuário não está vinculado a um médico. Peça o vínculo em Configurações.", "error")
+    # Secretária: um ou mais médicos; a lista de opções é a deles.
+    medicos_do_usuario = modo_medico.nomes_do_ctx(ctx_medico)
 
     # ----------------------------
     # 🔹 Lista de médicos (otimizado - sem JOINs desnecessários)
     # ----------------------------
     if tipo_usuario == "medico":
-        medicos = [medico_nome_usuario]
+        medicos = medicos_do_usuario
     else:
         # Monta WHERE usando CASE para tratar SUS como marca
         case_marca_medicos = "CASE WHEN ConvenioCod IN (129,130,131,132) THEN 'SUS' ELSE Marca END"
@@ -222,10 +317,16 @@ def historico_geral():
             filtros.append("DATE(s.DataSolicitacao) <= %s")
             params.append(data_fim)
 
-    # Médico: modo médico — apenas solicitações do médico vinculado ao usuário (usuario_medico)
+    # Médico: modo médico — apenas solicitações do médico vinculado ao usuário
+    # (usuario_medico). O ?medico= da URL é ignorado aqui: não pode alargar.
     if tipo_usuario == "medico":
-        filtros.append("s.MedicoNome = %s")
-        params.append(medico_nome_usuario)
+        filtros.append(filtro_medico_sql)
+        params.extend(filtro_medico_params)
+        # Secretária escolhe entre os médicos dela: o ?medico= só estreita,
+        # nunca alarga (vai em AND com o filtro do vínculo).
+        if filtro_medico and len(medicos_do_usuario) > 1:
+            filtros.append("s.MedicoNome IN (" + ",".join(["%s"] * len(filtro_medico)) + ")")
+            params.extend(filtro_medico)
     elif filtro_medico:
         filtros.append("s.MedicoNome IN (" + ",".join(["%s"] * len(filtro_medico)) + ")")
         params.extend(filtro_medico)
@@ -286,10 +387,23 @@ def historico_geral():
         filtros.append("s.ProcedimentoNome IN (" + ",".join(["%s"] * len(filtro_procedimento)) + ")")
         params.extend(filtro_procedimento)
 
+    # O select de etapas não recorta pela própria etapa: escolhida uma, ele
+    # ficava só com ela e não dava para trocar sem passar por "Todas".
+    where_etapas = "WHERE " + " AND ".join(filtros) if filtros else ""
+    params_etapas = list(params)
+
     # Etapa (nome do status atual)
     if filtro_etapa:
         filtros.append("last_ash.StatusNome IN (" + ",".join(["%s"] * len(filtro_etapa)) + ")")
         params.extend(filtro_etapa)
+
+    # Os cartões do topo contam o recorte SEM o filtro de parada — senão clicar
+    # em "Paradas" zeraria o "Tempo médio até a cirurgia".
+    where_kpi = "WHERE " + " AND ".join(filtros) if filtros else ""
+    params_kpi = list(params)
+    if filtro_parada:
+        filtros.append(f"last_ash.StatusID NOT IN ({','.join(str(i) for i in STATUS_FINAIS)}) "
+                       "AND last_ash.DataRegistro < NOW() - INTERVAL 7 DAY")
 
     # Monta WHERE clause
     where_clause = "WHERE " + " AND ".join(filtros) if filtros else ""
@@ -363,6 +477,12 @@ def historico_geral():
         where_combo_base = f"WHERE ({case_marca_combo}) IN ({placeholders_combo})"
         params_combo_base = [str(m).strip() for m in marcas_permitidas]
     
+    # Os combos (convênio, empresa, procedimento) também saem só das
+    # solicitações do médico: são nomes tirados de pacientes que não são dele.
+    if tipo_usuario == "medico":
+        where_combo_base = f"{where_combo_base} AND {filtro_medico_sql}"
+        params_combo_base = list(params_combo_base) + list(filtro_medico_params)
+
     def listar_distintos(campo):
         sql = f"""
             SELECT DISTINCT s.{campo}
@@ -397,10 +517,13 @@ def historico_geral():
                 FROM autorizacaostatushistorico
                 GROUP BY SolicitacaoID
             ) ult ON ult.SolicitacaoID = ash.SolicitacaoID AND ult.MaxStatusHistoricoID = ash.StatusHistoricoID
-            {where_clause}
+            {where_etapas}
             ORDER BY sa.StatusNome;
-        """, params)
+        """, params_etapas)
         etapas_filtro = [r["StatusNome"] for r in cursor.fetchall()]
+        # A escolhida segue na lista mesmo sem guia no recorte, senão o select
+        # mostraria "Todas as etapas" com o filtro ligado.
+        etapas_filtro += [e for e in filtro_etapa if e not in etapas_filtro]
         print(f"[HISTORICO] Etapas encontradas: {len(etapas_filtro)}")
     except Exception as e:
         print(f"[HISTORICO] ERRO na query de etapas: {e}")
@@ -418,6 +541,7 @@ def historico_geral():
             s.PacienteTelefone AS Telefone, s.DataSolicitacao,
             GROUP_CONCAT(DISTINCT s.Lateralidade SEPARATOR ' / ') AS Lateralidade,
             GROUP_CONCAT(DISTINCT s.ProcedimentoNome SEPARATOR '||') AS Procedimentos,
+            MAX(s.CirurgiaISN) AS CirurgiaISN,
             last_ash.StatusNome AS UltimoStatus,
             last_ash.StatusID AS StatusID,
             last_ash.DataRegistro AS UltimaData,
@@ -474,6 +598,7 @@ def historico_geral():
             s.PacienteTelefone AS Telefone, s.DataSolicitacao,
             GROUP_CONCAT(DISTINCT s.Lateralidade SEPARATOR ' / ') AS Lateralidade,
             GROUP_CONCAT(DISTINCT s.ProcedimentoNome SEPARATOR '||') AS Procedimentos,
+            MAX(s.CirurgiaISN) AS CirurgiaISN,
             NULL AS UltimoStatus, NULL AS StatusID, NULL AS UltimaData, NULL AS DuracaoSegundos,
             NULL AS OrientadorNome, NULL AS DataAgendamento
         FROM solicitacoes s
@@ -516,7 +641,7 @@ def historico_geral():
     # Quando filtro_etapa está ativo, where_clause usa last_ash → precisa do mesmo JOIN da query principal
     # ----------------------------
     try:
-        if filtro_etapa:
+        if filtro_etapa or filtro_parada:
             # Query com JOIN last_ash (obrigatório quando filtramos por etapa/status)
             cursor.execute(f"""
                 SELECT 
@@ -524,7 +649,7 @@ def historico_geral():
                     COUNT(*) AS total_procedimentos
                 FROM solicitacoes s
                 LEFT JOIN (
-                    SELECT ash.SolicitacaoID, sa.StatusNome, ash.StatusHistoricoID
+                    SELECT ash.SolicitacaoID, sa.StatusNome, sa.StatusID, ash.DataRegistro, ash.StatusHistoricoID
                     FROM autorizacaostatushistorico ash
                     INNER JOIN statusautorizacao sa ON sa.StatusID = ash.StatusID
                     INNER JOIN (
@@ -556,6 +681,63 @@ def historico_geral():
         total_procedimentos = 0
 
     total_paginas = math.ceil(total_solicitacoes / per_page) if total_solicitacoes > 0 else 1
+    # Página além do fim (link antigo, recorte que encolheu): vai para a última.
+    if pagina_atual > total_paginas:
+        args_ultima = request.args.copy()
+        args_ultima["page"] = total_paginas
+        cursor.close()
+        conn.close()
+        return redirect("?" + urlencode(list(args_ultima.items(multi=True))))
+
+    # Paradas e tempo até a cirurgia: mesmo recorte da lista. O FROM traz o
+    # last_ash sempre, porque o where_clause pode citá-lo (filtro de etapa).
+    kpis = {"paradas": 0, "parada_comum": "", "tempo_cirurgia": None}
+    from_com_ultima = f"""
+        FROM solicitacoes s
+        LEFT JOIN (
+            SELECT ash.SolicitacaoID, sa.StatusNome, sa.StatusID, ash.DataRegistro
+            FROM autorizacaostatushistorico ash
+            INNER JOIN statusautorizacao sa ON sa.StatusID = ash.StatusID
+            INNER JOIN (
+                SELECT SolicitacaoID, MAX(StatusHistoricoID) AS MaxStatusHistoricoID
+                FROM autorizacaostatushistorico GROUP BY SolicitacaoID
+            ) ult ON ult.SolicitacaoID = ash.SolicitacaoID
+                 AND ult.MaxStatusHistoricoID = ash.StatusHistoricoID
+        ) last_ash ON last_ash.SolicitacaoID = s.SolicitacaoID
+        {where_kpi}"""
+    finais = ",".join(str(i) for i in STATUS_FINAIS)
+    try:
+        cursor.execute(f"""
+            SELECT t.StatusNome, COUNT(*) n FROM (
+                SELECT DISTINCT s.SolicitacaoID, last_ash.StatusNome
+                {from_com_ultima}
+                {'AND' if where_kpi else 'WHERE'} last_ash.StatusID NOT IN ({finais})
+                  AND last_ash.DataRegistro < NOW() - INTERVAL 7 DAY
+            ) t GROUP BY t.StatusNome ORDER BY n DESC
+        """, params_kpi)
+        grupos = cursor.fetchall()
+        kpis["paradas"] = sum(g["n"] for g in grupos)
+        # Total do recorte sem o filtro de parada (o cartão "Solicitações").
+        cursor.execute(f"SELECT COUNT(DISTINCT s.SolicitacaoID) n {from_com_ultima}", params_kpi)
+        kpis["total"] = (cursor.fetchone() or {}).get("n")
+        kpis["parada_comum"] = grupos[0]["StatusNome"] if grupos else ""
+
+        cursor.execute(f"""
+            SELECT ROUND(AVG(DATEDIFF(r.Realizada, t.DataSolicitacao))) dias FROM (
+                SELECT s.SolicitacaoID, MIN(s.DataSolicitacao) DataSolicitacao
+                {from_com_ultima}
+                GROUP BY s.SolicitacaoID
+            ) t
+            JOIN (
+                SELECT SolicitacaoID, MIN(DataRegistro) Realizada
+                FROM autorizacaostatushistorico WHERE StatusID = %s GROUP BY SolicitacaoID
+            ) r ON r.SolicitacaoID = t.SolicitacaoID
+        """, params_kpi + [STATUS_CIRURGIA_REALIZADA])
+        linha = cursor.fetchone()
+        kpis["tempo_cirurgia"] = int(linha["dias"]) if linha and linha["dias"] is not None else None
+    except Exception:
+        import traceback
+        traceback.print_exc()
 
     # ----------------------------
     # 🔹 Pós-processamento
@@ -570,17 +752,47 @@ def historico_geral():
         # 🔥 EXIBIR AGENDAMENTO APENAS NOS STATUS 2 e 3
         s["MostrarAgendamento"] = s["StatusID"] in (2, 3)
 
+        s["Tom"] = tom_da_etapa(s.get("StatusID"))
+        dias = (s.get("DuracaoSegundos") or 0) // 86400
+        s["DiasEtapa"] = dias
+        s["Parada"] = dias > 7 and s.get("StatusID") not in STATUS_FINAIS
+        s["Finalizada"] = s.get("StatusID") in STATUS_FINAIS
+
+    # Olho e data/hora da cirurgia na agenda do MV (aviso da solicitação). Uma
+    # consulta ao MV para a página toda; sem MV a linha só não mostra a data.
+    try:
+        from app.utils import mv_cirurgia_mapa
+        mv = mv_cirurgia_mapa.dados_avisos([s_.get("CirurgiaISN") for s_ in solicitacoes])
+    except Exception as e:
+        print(f"[HISTORICO] avisos do MV: {e}")
+        mv = {}
+    for s_ in solicitacoes:
+        s_["Olhos"] = _olhos(s_.get("Lateralidade"))
+        s_["Cirurgia"] = _cirurgia_mv(mv.get(int(s_["CirurgiaISN"])) if s_.get("CirurgiaISN") else None,
+                                      s_.get("CirurgiaISN"))
+
     # ----------------------------
     # 🔹 Query string para paginação
     # ----------------------------
     args = request.args.copy()
     if "page" in args:
         del args["page"]
-    query_string = urlencode(args)
+    query_string = urlencode(list(args.items(multi=True)))
 
     # ----------------------------
     # 🔹 Contexto final
     # ----------------------------
+    # Orçamentos de cada solicitação da página (só número, para a linha).
+    try:
+        from app.utils import orcamento_credito
+        orcs = orcamento_credito.orcamentos_das_solicitacoes(
+            [s_.get("SolicitacaoID") for s_ in solicitacoes])
+        for s_ in solicitacoes:
+            s_["Orcamentos"] = [o["NumeroMV"] for o in orcs.get(s_.get("SolicitacaoID"), [])
+                                if o.get("Status") != "Cancelado"]
+    except Exception as e:
+        print(f"[HISTORICO] orçamentos da lista: {e}")
+
     context = {
         "solicitacoes": solicitacoes,
         "pagina_atual": pagina_atual,
@@ -588,6 +800,11 @@ def historico_geral():
         "query_string": query_string,
         "total_solicitacoes": total_solicitacoes,
         "total_procedimentos": total_procedimentos,
+        "kpis": kpis,
+        "periodo": periodo,
+        # O template esconde o filtro de médico no modo médico; antes ninguém
+        # passava esta variável e o select aparecia para o próprio médico.
+        "tipo_usuario": tipo_usuario,
 
         "filtros": {
             "busca": filtro_busca,
@@ -597,6 +814,7 @@ def historico_geral():
             "empresa": filtro_empresa,
             "procedimento": filtro_procedimento,
             "etapa": filtro_etapa,
+            "parada": filtro_parada,
             "data_ini": data_ini,
             "data_fim": data_fim,
         },
@@ -612,7 +830,19 @@ def historico_geral():
     cursor.close()
     conn.close()
 
-    return render_template("historico.html", **context)
+    # Template novo em arquivo próprio: templates recarregam do disco e a rota
+    # só depois do restart — reusar o nome faria o processo antigo renderizar o
+    # layout novo com os dados velhos.
+    context["somente_leitura"] = ctx_medico is not None
+    # Nome da etapa "Cirurgia Realizada": o cartão do tempo médio filtra por ela.
+    try:
+        conn2 = get_mysql_connection(); cur2 = conn2.cursor(dictionary=True)
+        cur2.execute("SELECT StatusNome FROM statusautorizacao WHERE StatusID = %s", (STATUS_CIRURGIA_REALIZADA,))
+        context["etapa_realizada"] = (cur2.fetchone() or {}).get("StatusNome") or ""
+        cur2.close(); conn2.close()
+    except Exception:
+        context["etapa_realizada"] = ""
+    return render_template("historico_lista.html", **context)
 
 
 
@@ -621,6 +851,7 @@ def historico_geral():
 # ======================================
 
 @bp.route("/filtros_opcoes")
+@login_required     # devolvia nomes de médicos, convênios e empresas sem login
 def filtros_opcoes():
     conn = get_mysql_connection()
     cursor = conn.cursor(dictionary=True, buffered=True)
@@ -661,7 +892,14 @@ def filtros_opcoes():
     filtros = []
     params = []
 
-    if medico:
+    ctx_medico = modo_medico.contexto_medico()
+    if ctx_medico is not None:
+        # Modo médico: as opções saem só das solicitações dele, e o ?medico=
+        # da URL não troca de médico.
+        trecho, extra = modo_medico.filtro_sql(ctx_medico, "s")
+        filtros.append(trecho)
+        params.extend(extra)
+    elif medico:
         filtros.append("s.MedicoNome = %s")
         params.append(medico)
     if convenio:
@@ -687,8 +925,10 @@ def filtros_opcoes():
     # ==========================
     # 🔹 Consultas individuais
     # ==========================
-    def query_lista(campo):
-        campo_alias = campo.split('.')[-1]  # remove o "s." se houver
+    def query_lista(campo, alias=None):
+        # Uma expressão (o CASE da marca) não tem nome depois do ponto: o alias
+        # virava "Marca END", SQL inválido, e a rota inteira dava 500.
+        campo_alias = alias or campo.split('.')[-1]  # remove o "s." se houver
         cursor.execute(f"""
             SELECT DISTINCT {campo} AS {campo_alias}
             {base_from}
@@ -701,7 +941,7 @@ def filtros_opcoes():
     medicos = query_lista("s.MedicoNome")
     convenios = query_lista("s.ConvenioNome")
     # Usa CASE para tratar SUS como marca na query de marcas
-    marcas_data = query_lista("CASE WHEN s.ConvenioCod IN (129,130,131,132) THEN 'SUS' ELSE s.Marca END")
+    marcas_data = query_lista("CASE WHEN s.ConvenioCod IN (129,130,131,132) THEN 'SUS' ELSE s.Marca END", "Marca")
     marcas = sorted(set(str(m) for m in marcas_permitidas) | set(str(m) for m in marcas_data))
     empresas = query_lista("s.EmpresaNome")
     procedimentos = query_lista("s.ProcedimentoNome")
@@ -748,135 +988,169 @@ def filtros_opcoes():
     })
 
 
-@bp.route("/historico/<string:solicitacao_id>")
-def historico_detalhe(solicitacao_id):
-# CÓDIGO INALTERADO
-    from datetime import datetime
-    conn = get_mysql_connection()
-    cursor = conn.cursor(dictionary=True, buffered=True)
-
+def _orcamentos_painel(solicitacao_id):
+    """Orçamentos da solicitação para a gaveta (falha = lista vazia)."""
     try:
-        # 🔹 Busca informações principais + procedimentos
-        cursor.execute("""
-            SELECT 
-                s.SolicitacaoID,
-                s.PacienteNome,
-                s.PacienteID,
-                s.MedicoNome,
-                s.ConvenioNome,
-                s.EmpresaNome,
-                s.Marca,
-                s.Lateralidade,
-                s.DataSolicitacao,
-                s.PacienteTelefone AS Telefone,
-                GROUP_CONCAT(DISTINCT s.ProcedimentoNome SEPARATOR '||') AS Procedimentos
-            FROM solicitacoes s
-            WHERE s.SolicitacaoID = %s
-            GROUP BY s.SolicitacaoID
-        """, (solicitacao_id,))
-        info = cursor.fetchone()
-
-        if info:
-            # ✅ Divide os procedimentos em lista
-            info["Procedimentos"] = (
-                info["Procedimentos"].split("||") if info.get("Procedimentos") else []
-            )
-
-            # ✅ Formata data
-            info["DataSolicitacao"] = formatar_data_br_somente_dia(
-                parse_datetime_safe(info["DataSolicitacao"])
-            )
-
-        # 🔹 Busca etapas da solicitação
-        cursor.execute("""
-            SELECT 
-                ash.StatusHistoricoID,
-                sa.StatusNome,
-                ash.DataRegistro,
-                ash.Posicao
-            FROM autorizacaostatushistorico ash
-            JOIN statusautorizacao sa ON sa.StatusID = ash.StatusID
-            WHERE ash.SolicitacaoID = %s
-            ORDER BY ash.Posicao ASC
-        """, (solicitacao_id,))
-        etapas = cursor.fetchall()
-
-        # 🔹 Adiciona contador de comentários de cada etapa
-        for e in etapas:
-            cursor.execute("""
-                SELECT COUNT(*) AS total
-                FROM statuscomentario
-                WHERE StatusHistoricoID = %s
-            """, (e["StatusHistoricoID"],))
-            e["TotalComentarios"] = cursor.fetchone()["total"]
-
-        # 🔹 Calcula durações
-        duracao_atual = "-"
-        tempo_total = "-"
-
-        if etapas:
-            for i, e in enumerate(etapas):
-                ini = parse_datetime_safe(e["DataRegistro"])
-                fim = (
-                    parse_datetime_safe(etapas[i + 1]["DataRegistro"])
-                    if i + 1 < len(etapas)
-                    else datetime.now()
-                )
-
-                e["DataRegistro_fmt"] = formatar_data_br(ini)
-                e["ProximaData_fmt"] = formatar_data_br(fim)
-                e["DuracaoFormatada"] = formatar_duracao(
-                    (fim - ini).total_seconds()
-                )
-
-            # Última etapa e durações
-            last_ini = parse_datetime_safe(etapas[-1]["DataRegistro"])
-            if last_ini:
-                duracao_atual = formatar_duracao(
-                    (datetime.now() - last_ini).total_seconds()
-                )
-
-            first_ini = parse_datetime_safe(etapas[0]["DataRegistro"])
-            if first_ini:
-                tempo_total = formatar_duracao(
-                    (datetime.now() - first_ini).total_seconds()
-                )
-
+        from app.utils import orcamento_credito
+        lista = orcamento_credito.orcamentos_das_solicitacoes([solicitacao_id]).get(solicitacao_id, [])
     except Exception as e:
-        print(f"[ERRO] Erro ao carregar histórico da solicitação {solicitacao_id}: {e}")
-        etapas, info = [], None
-        duracao_atual = tempo_total = "-"
+        print(f"[HISTORICO] orçamentos do painel: {e}")
+        return []
+    return [{"numero": o["NumeroMV"],
+             "valor": f"R$ {float(o['ValorTotal'] or 0):,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
+             "status": o.get("Status") or "Ativo",
+             "data": o["CriadoEm"].strftime("%d/%m/%Y") if o.get("CriadoEm") else "",
+             "por": o.get("CriadoPor") or ""} for o in lista]
 
+
+@bp.route("/historico/<string:solicitacao_id>/painel")
+@login_required
+@perfil_required("Historico")
+def historico_painel(solicitacao_id):
+    """Tudo o que a gaveta de detalhe do Histórico mostra, em JSON.
+
+    Resumo, etapas com duração e todos os comentários da solicitação numa ida
+    só. A auditoria não vem aqui: a aba dela usa a rota /auditoria/<id>/modal,
+    a mesma do modal das telas de Autorização.
+    """
+    from app.routes.comentarios import _quando, _iniciais, _cor_avatar
+    # Modo médico: solicitação de outro médico responde como inexistente — um
+    # 403 confirmaria que o id existe.
+    if modo_medico.solicitacao_alheia(solicitacao_id):
+        return jsonify({"erro": "Solicitação não encontrada"}), 404
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    try:
+        cur.execute("""
+            SELECT s.SolicitacaoID, s.PacienteNome, s.PacienteID, s.MedicoNome,
+                   s.ConvenioNome, s.EmpresaNome, s.Marca, s.DataSolicitacao,
+                   s.PacienteTelefone AS Telefone,
+                   GROUP_CONCAT(DISTINCT s.Lateralidade SEPARATOR ' / ') AS Lateralidade,
+                   MAX(s.CirurgiaISN) AS CirurgiaISN,
+                   GROUP_CONCAT(DISTINCT CONCAT(s.ProcedimentoNome, '##', COALESCE(s.ProcedimentoID, ''))
+                                SEPARATOR '||') AS Procedimentos
+              FROM solicitacoes s WHERE s.SolicitacaoID = %s GROUP BY s.SolicitacaoID
+        """, (solicitacao_id,))
+        info = cur.fetchone()
+        if not info:
+            return jsonify({"erro": "Solicitação não encontrada"}), 404
+
+        procs = []
+        for item in (info.get("Procedimentos") or "").split("||"):
+            if item:
+                nome, _, cod = item.partition("##")
+                procs.append({"nome": nome, "cod": cod})
+
+        cur.execute("""
+            SELECT a.DataAgendamento, o.OrientadorNome
+              FROM agendamentos a LEFT JOIN orientadores o ON o.OrientadorID = a.OrientadorID
+             WHERE a.SolicitacaoID = %s AND a.StatusAgendamento <> 'Cancelado'
+             ORDER BY a.DataAgendamento DESC LIMIT 1
+        """, (solicitacao_id,))
+        ag = cur.fetchone()
+
+        cur.execute("""
+            SELECT ash.StatusHistoricoID, ash.StatusID, sa.StatusNome, ash.DataRegistro,
+                   (SELECT COUNT(*) FROM statuscomentario c
+                     WHERE c.StatusHistoricoID = ash.StatusHistoricoID
+                       AND c.ComentarioTexto IS NOT NULL AND c.ComentarioTexto <> '') AS Comentarios
+              FROM autorizacaostatushistorico ash
+              JOIN statusautorizacao sa ON sa.StatusID = ash.StatusID
+             WHERE ash.SolicitacaoID = %s
+             ORDER BY ash.Posicao ASC, ash.StatusHistoricoID ASC
+        """, (solicitacao_id,))
+        etapas_raw = cur.fetchall()
+
+        cur.execute("""
+            SELECT sa.StatusNome, sa.StatusID, c.ComentarioTexto, c.DataRegistro, u.Nome AS Autor
+              FROM statuscomentario c
+              JOIN autorizacaostatushistorico ash ON ash.StatusHistoricoID = c.StatusHistoricoID
+              JOIN statusautorizacao sa ON sa.StatusID = ash.StatusID
+              LEFT JOIN usuarios u ON u.UsuarioID = c.UsuarioID
+             WHERE ash.SolicitacaoID = %s
+               AND c.ComentarioTexto IS NOT NULL AND c.ComentarioTexto <> ''
+             ORDER BY c.DataRegistro ASC
+        """, (solicitacao_id,))
+        coms = cur.fetchall()
     finally:
-        cursor.close()
+        cur.close()
         conn.close()
 
-    # 🔹 Renderiza o template
-    return render_template(
-        "historico.html",
-        solicitacoes=[],
-        medicos=[],
-        convenios=[],
-        marcas=[],
-        empresas=[],
-        etapas_filtro=[],
-        etapas_detalhe=etapas,
-        info=info,
-        ultima_etapa=etapas[-1] if etapas else None,
-        duracao_atual=duracao_atual,
-        tempo_total=tempo_total,
-        total_solicitacoes=0,
-        total_procedimentos=0,
-        total_paginas=1,
-        pagina_atual=1,
-        query_string="",
-        filtros={},  # ✅ evita erro em templates que esperam filtros
-    )
+    cirurgia = None
+    if info.get("CirurgiaISN"):
+        try:
+            from app.utils import mv_cirurgia_mapa
+            aviso = int(info["CirurgiaISN"])
+            cirurgia = _cirurgia_mv(mv_cirurgia_mapa.dados_avisos([aviso]).get(aviso), aviso)
+        except Exception as e:
+            print(f"[HISTORICO] aviso do MV: {e}")
+
+    agora = datetime.now()
+    etapas = []
+    for i, e in enumerate(etapas_raw):
+        ini = parse_datetime_safe(e["DataRegistro"])
+        fim = parse_datetime_safe(etapas_raw[i + 1]["DataRegistro"]) if i + 1 < len(etapas_raw) else agora
+        atual = i == len(etapas_raw) - 1
+        segundos = (fim - ini).total_seconds() if ini and fim else 0
+        etapas.append({
+            "id": e["StatusHistoricoID"], "nome": e["StatusNome"], "tom": tom_da_etapa(e["StatusID"]),
+            "data": formatar_data_br(ini), "duracao": formatar_duracao(segundos) if segundos else "—",
+            "comentarios": int(e["Comentarios"] or 0), "atual": atual,
+            "parada": atual and segundos > 7 * 86400 and e["StatusID"] not in STATUS_FINAIS,
+        })
+
+    primeira = parse_datetime_safe(etapas_raw[0]["DataRegistro"]) if etapas_raw else None
+    ultima = etapas[-1] if etapas else None
+    dias_atual = 0
+    if etapas_raw:
+        ini_atual = parse_datetime_safe(etapas_raw[-1]["DataRegistro"])
+        dias_atual = (agora - ini_atual).days if ini_atual else 0
+    return jsonify({
+        "id": info["SolicitacaoID"], "paciente": info.get("PacienteNome") or "",
+        "prontuario": info.get("PacienteID") or "", "medico": info.get("MedicoNome") or "",
+        "convenio": info.get("ConvenioNome") or "", "empresa": info.get("EmpresaNome") or "",
+        "marca": info.get("Marca") or "", "telefone": info.get("Telefone") or "",
+        "lateralidade": " / ".join(f"{o['sigla']} ({o['nome']})" for o in _olhos(info.get("Lateralidade"))),
+        "cirurgia": cirurgia,
+        "data": formatar_data_br_somente_dia(parse_datetime_safe(info.get("DataSolicitacao"))),
+        "agendamento": (formatar_data_br_somente_dia(parse_datetime_safe(ag["DataAgendamento"]))
+                        + (f" · {ag['OrientadorNome']}" if ag.get("OrientadorNome") else "")) if ag else "",
+        "procedimentos": procs,
+        "etapas": etapas,
+        "etapa_atual": ultima["nome"] if ultima else "", "tom_atual": ultima["tom"] if ultima else "",
+        "etapa_atual_id": ultima["id"] if ultima else None,
+        "duracao_atual": formatar_duracao((agora - parse_datetime_safe(etapas_raw[-1]["DataRegistro"])).total_seconds()) if etapas_raw else "—",
+        "parada": bool(ultima and ultima["parada"]), "dias_atual": dias_atual,
+        "tempo_total": formatar_duracao((agora - primeira).total_seconds()) if primeira else "—",
+        "orcamentos": _orcamentos_painel(info["SolicitacaoID"]),
+        "comentarios": [{
+            "etapa": c["StatusNome"], "tom": tom_da_etapa(c["StatusID"]),
+            "autor": c.get("Autor") or "Sistema", "iniciais": _iniciais(c.get("Autor") or "Sistema"),
+            "cor": _cor_avatar(c.get("Autor") or "Sistema"), "quando": _quando(c["DataRegistro"]),
+            "texto": (c["ComentarioTexto"] or "").strip(),
+        } for c in coms],
+    })
+
+
+@bp.route("/historico/<string:solicitacao_id>")
+@login_required     # dados de paciente: sem isto a rota respondia sem login
+def historico_detalhe(solicitacao_id):
+    # Modo médico: só as solicitações do próprio médico (ver historico_painel).
+    if modo_medico.solicitacao_alheia(solicitacao_id):
+        abort(404)
+    # A página é a gaveta da lista aberta como página (historico/detalhe.html):
+    # os dados vêm de /historico/<id>/painel, como na gaveta. Antes era o
+    # historico.html antigo, montado aqui.
+    return render_template("historico/detalhe.html", solicitacao_id=solicitacao_id,
+                           somente_leitura=modo_medico.contexto_medico() is not None)
 
 
 @bp.route("/historico_comentarios/<int:status_id>")
+@login_required     # comentários de paciente: sem isto a rota respondia sem login
 def historico_comentarios(status_id):
-# CÓDIGO INALTERADO
+    # Modo médico: etapa de solicitação de outro médico não existe para ele.
+    if modo_medico.etapa_alheia(status_id):
+        abort(404)
     from flask import render_template
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
@@ -940,6 +1214,14 @@ def historico_exames():
     ph = ",".join(["%s"] * len(marcas))
     where = [f"se.Marca IN ({ph})"]
     params = list(marcas)
+    # Modo médico: só os pedidos do médico vinculado, em todas as consultas
+    # abaixo (lista, total e tipos). Nenhum parâmetro da URL tira este filtro.
+    ctx_medico = modo_medico.contexto_medico()
+    filtro_medico_sql, filtro_medico_params = ("1 = 1", [])
+    if ctx_medico is not None:
+        filtro_medico_sql, filtro_medico_params = modo_medico.filtro_sql(ctx_medico, "se")
+        where.append(filtro_medico_sql)
+        params += filtro_medico_params
     if busca:
         where.append("(se.PacienteNome LIKE %s OR se.NomeExame LIKE %s "
                      "OR se.MedicoNome LIKE %s OR se.PedidoID = %s)")
@@ -994,7 +1276,8 @@ def historico_exames():
         _anexar_movimentacoes(cursor, pedidos)
 
         cursor.execute(f"""SELECT DISTINCT se.TipoExame FROM solicitacoes_exames se
-                            WHERE se.Marca IN ({ph}) ORDER BY se.TipoExame""", marcas)
+                            WHERE se.Marca IN ({ph}) AND {filtro_medico_sql}
+                            ORDER BY se.TipoExame""", list(marcas) + filtro_medico_params)
         tipos = [r["TipoExame"] for r in cursor.fetchall()]
 
         cursor.execute("""

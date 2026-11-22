@@ -1,30 +1,30 @@
 {% extends "base_sga.html" %}
-{% set active = 'tipos_anexo' %}
-{% block title %}Tipos de anexo · SGA{% endblock %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'tipos_anexo' %}
+{% block title %}Tipos de anexo · SGA Max Day{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-convenios.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-tipos-anexo.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
 {% endblock %}
 
-{% block header %}
-<header class="page-header">
-  <div class="page-header__top">
-    <div class="page-header__id">
-      <h1 class="page-title">Tipos de anexo</h1>
-      <p class="page-lead">Os documentos que podem ser anexados a uma solicitação. Marque quais
-        são obrigatórios — a solicitação só passa de Documentação para Pré-autorização quando
-        todos os obrigatórios estiverem anexados.</p>
-    </div>
-    <div class="page-actions">
-      <button type="button" class="btn btn--primary" id="ta-novo">+ Novo tipo</button>
-    </div>
-  </div>
-</header>
-{% endblock %}
+{% block header %}{% endblock %}
 
 {% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Cadastros</span>
+    <h1 class="cf-topo__titulo">Tipos de anexo</h1>
+    <p class="cf-topo__desc">Documentos que podem ser anexados. A solicitação só passa de Documentação para Pré-autorização com todos os obrigatórios.</p>
+  </div>
+  <div class="cf-topo__acoes"><button type="button" class="btn btn--primary" id="ta-novo">+ Novo tipo</button></div>
+</header>
+<div class="cf-corpo">
 <div class="dense dense--tipos" id="tipos-anexo">
   <div class="dense__head">
     <span>Nome</span><span>Descrição</span><span>Cód. integração</span>
@@ -111,6 +111,9 @@
       <button type="button" class="btn btn--primary" id="ta-salvar">Salvar</button>
     </footer>
   </div>
+</div>
+</div>
+</div>
 </div>
 {% endblock %}
 

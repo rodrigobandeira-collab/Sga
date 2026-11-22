@@ -21,6 +21,12 @@ from datetime import datetime
 from app.utils.database import get_mysql_connection
 
 AGUARDANDO, PAGO, CANCELADO = "Aguardando", "Pago", "Cancelado"
+
+# De onde o orçamento nasceu. O SGA tem dois modos de trabalho e eles não se
+# misturam: orçamento de cirurgia é assunto de quem cuida da agenda cirúrgica,
+# orçamento de exame é da fila de exames. Sem esta marca, as duas equipes viam
+# a lista uma da outra.
+ORIGEM_CIRURGIA, ORIGEM_EXAMES = "cirurgia", "exames"
 STATUS_TOM = {AGUARDANDO: "warn", PAGO: "ok", CANCELADO: "muted"}
 
 _TABELAS_PRONTAS = False
@@ -86,12 +92,28 @@ def garantir_tabelas():
             ("orcamentos_gerados", "CanceladoEm", "DATETIME NULL"),
             ("orcamentos_gerados", "CanceladoPor", "VARCHAR(100) NULL"),
             ("orcamentos_gerados", "MotivoCancelamento", "VARCHAR(255) NULL"),
+            ("orcamentos_gerados", "Origem", "VARCHAR(20) NOT NULL DEFAULT 'cirurgia'"),
+            # Quem criou, pelo ID: só o autor edita/cancela o orçamento e
+            # cancela o crédito. O nome (CriadoPor) continua para exibição.
+            ("orcamentos_gerados", "CriadoPorID", "INT NULL"),
+            ("creditos_pacientes", "CriadoPorID", "INT NULL"),
         )
         for tabela, coluna, tipo in novas:
             try:
                 cur.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
             except Exception:
                 pass  # já existe
+        # Registros de antes do CriadoPorID: o autor sai do nome gravado.
+        for tabela in ("orcamentos_gerados", "creditos_pacientes"):
+            try:
+                cur.execute(f"""UPDATE {tabela} x
+                                  JOIN usuarios u
+                                    ON u.Nome = x.CriadoPor COLLATE utf8mb4_unicode_ci
+                                   SET x.CriadoPorID = u.UsuarioID
+                                 WHERE x.CriadoPorID IS NULL
+                                   AND x.CriadoPor NOT IN ('', 'Usuário')""")
+            except Exception as e:
+                print(f"[ORCAMENTO_CREDITO] autor de {tabela}: {e}")
         conn.commit()
         _TABELAS_PRONTAS = True
     except Exception as e:
@@ -105,7 +127,8 @@ def garantir_tabelas():
 # ------------------------------------------------------------- orçamento
 
 def registrar_orcamento(numero_mv, valor, agendamento_id=None, solicitacao_id=None,
-                        paciente_id=None, paciente_nome=None, usuario=None):
+                        paciente_id=None, paciente_nome=None, usuario=None,
+                        origem=ORIGEM_CIRURGIA, usuario_id=None):
     """Guarda o orçamento recém-gravado no MV e o agendamento de onde ele saiu.
 
     REPLACE, e não INSERT: reemitir o mesmo número (impressão, correção) não
@@ -114,14 +137,34 @@ def registrar_orcamento(numero_mv, valor, agendamento_id=None, solicitacao_id=No
     conn = get_mysql_connection()
     cur = conn.cursor()
     try:
+        # Orçamento feito a partir da Agenda chega só com o agendamento; a
+        # solicitação dele está no agendamento. Grava as duas, para o
+        # orçamento ficar ligado à solicitação (consulta de orçamentos).
+        if not solicitacao_id and agendamento_id:
+            cur.execute("SELECT SolicitacaoID FROM agendamentos WHERE AgendamentoID = %s",
+                        (agendamento_id,))
+            r = cur.fetchone()
+            solicitacao_id = (r[0] if r else None) or None
+        # Edição não troca QUEM CRIOU nem quando: só completa o autor quando o
+        # registro antigo ficou sem nome ("Usuário", de antes da correção).
         cur.execute("""
-            REPLACE INTO orcamentos_gerados
+            INSERT INTO orcamentos_gerados
                 (NumeroMV, AgendamentoID, SolicitacaoID, PacienteID, PacienteNome,
-                 ValorTotal, CriadoEm, CriadoPor)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                 ValorTotal, CriadoEm, CriadoPor, Origem, CriadoPorID)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON DUPLICATE KEY UPDATE
+                AgendamentoID = VALUES(AgendamentoID),
+                SolicitacaoID = IFNULL(VALUES(SolicitacaoID), SolicitacaoID),
+                PacienteID = VALUES(PacienteID), PacienteNome = VALUES(PacienteNome),
+                ValorTotal = VALUES(ValorTotal), Origem = VALUES(Origem),
+                CriadoPor = IF(CriadoPor IS NULL OR CriadoPor IN ('', 'Usuário'),
+                               VALUES(CriadoPor), CriadoPor),
+                CriadoPorID = IFNULL(CriadoPorID, VALUES(CriadoPorID))
         """, (int(numero_mv), agendamento_id or None, solicitacao_id or None,
               paciente_id or None, (paciente_nome or "")[:150], float(valor or 0),
-              datetime.now(), (usuario or "")[:100]))
+              datetime.now(), (usuario or "")[:100],
+              origem if origem in (ORIGEM_CIRURGIA, ORIGEM_EXAMES) else ORIGEM_CIRURGIA,
+              usuario_id or None))
         conn.commit()
         return True
     except Exception as e:
@@ -152,6 +195,38 @@ def orcamentos_do_agendamento(agendamento_id):
         conn.close()
 
 
+def orcamentos_por_solicitacao(ids):
+    """{SolicitacaoID: [orçamentos, mais novo primeiro]} — os cards da Quimio.
+
+    Com o crédito vivo de cada um (CreditoID nulo = ainda não gerado).
+    """
+    if not ids:
+        return {}
+    garantir_tabelas()
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        marcas = ",".join(["%s"] * len(ids))
+        cur.execute(f"""
+            SELECT o.SolicitacaoID, o.NumeroMV, o.ValorTotal, o.Status, o.CriadoEm,
+                   c.CreditoID, c.Status AS CreditoStatus
+              FROM orcamentos_gerados o
+              LEFT JOIN creditos_pacientes c
+                     ON c.NumeroMV = o.NumeroMV AND c.Status <> %s
+             WHERE o.SolicitacaoID IN ({marcas})
+             ORDER BY o.CriadoEm DESC
+        """, [CANCELADO] + list(ids))
+        por_guia = {}
+        for r in cur.fetchall():
+            r["cancelado"] = (r.get("Status") or "") == CANCELADO
+            r["tom"] = STATUS_TOM.get(r.get("CreditoStatus"), "muted")
+            por_guia.setdefault(r["SolicitacaoID"], []).append(r)
+        return por_guia
+    finally:
+        cur.close()
+        conn.close()
+
+
 def orcamento_por_numero(numero_mv):
     """O registro local do orçamento (é dele que sai o agendamento de origem)."""
     garantir_tabelas()
@@ -169,7 +244,15 @@ def orcamento_por_numero(numero_mv):
 def resumo_por_agendamento(ids):
     """{AgendamentoID: {...}} para decorar os cards da agenda numa consulta só.
 
-    Uma consulta por card deixaria a agenda com 30 idas ao banco por página."""
+    Uma consulta por card deixaria a agenda com 30 idas ao banco por página.
+
+    `quantos` conta os orçamentos VÁLIDOS; os cancelados vão em `cancelados`,
+    separados. Antes era uma contagem só, e um atendimento com dois orçamentos
+    cancelados e nenhum válido anunciava "(2)" no botão.
+
+    `credito_total` é o crédito vivo DO PACIENTE, não só o deste orçamento: é o
+    que a tesouraria tem a receber dele, e é a pergunta que a agenda faz.
+    """
     if not ids:
         return {}
     garantir_tabelas()
@@ -178,7 +261,8 @@ def resumo_por_agendamento(ids):
     try:
         marcas = ",".join(["%s"] * len(ids))
         cur.execute(f"""
-            SELECT o.AgendamentoID, o.NumeroMV, o.ValorTotal,
+            SELECT o.AgendamentoID, o.NumeroMV, o.ValorTotal, o.Status, o.PacienteID,
+                   o.CriadoEm,
                    c.CreditoID, c.Status AS CreditoStatus, c.Valor AS CreditoValor
               FROM orcamentos_gerados o
               LEFT JOIN creditos_pacientes c
@@ -186,19 +270,58 @@ def resumo_por_agendamento(ids):
              WHERE o.AgendamentoID IN ({marcas})
              ORDER BY o.CriadoEm
         """, [CANCELADO] + list(ids))
-        # O último orçamento do agendamento é o que vale no card; os anteriores
-        # continuam acessíveis na consulta do card.
+        linhas = cur.fetchall()
+
         por_ag = {}
-        for r in cur.fetchall():
-            atual = por_ag.setdefault(r["AgendamentoID"], {"quantos": 0})
-            atual["quantos"] += 1
-            atual.update({
-                "numero": r["NumeroMV"], "valor": float(r["ValorTotal"] or 0),
-                "credito_id": r["CreditoID"],
-                "credito_status": r["CreditoStatus"],
-                "credito_valor": float(r["CreditoValor"]) if r["CreditoValor"] is not None else None,
-            })
-        return por_ag
+        pacientes = set()
+        vistos = set()          # (agendamento, orçamento): o LEFT JOIN pode repetir
+        for r in linhas:
+            ag = r["AgendamentoID"]
+            atual = por_ag.setdefault(ag, {"quantos": 0, "cancelados": 0,
+                                           "credito_total": 0.0, "numero": None})
+            chave = (ag, r["NumeroMV"])
+            if chave not in vistos:
+                vistos.add(chave)
+                if (r.get("Status") or "") == CANCELADO:
+                    atual["cancelados"] += 1
+                else:
+                    atual["quantos"] += 1
+            if r.get("PacienteID"):
+                pacientes.add(r["PacienteID"])
+                atual["paciente_id"] = r["PacienteID"]
+            # O último orçamento VÁLIDO é o que o card mostra; um cancelado não
+            # pode virar "o orçamento do atendimento".
+            if (r.get("Status") or "") != CANCELADO:
+                atual.update({
+                    "numero": r["NumeroMV"], "valor": float(r["ValorTotal"] or 0),
+                    "credito_id": r["CreditoID"],
+                    "credito_status": r["CreditoStatus"],
+                    "credito_valor": (float(r["CreditoValor"])
+                                      if r["CreditoValor"] is not None else None),
+                })
+
+        # Crédito vivo por paciente, numa consulta para todos os da página.
+        if pacientes:
+            ph = ",".join(["%s"] * len(pacientes))
+            cur.execute(f"""
+                SELECT PacienteID, SUM(Valor) AS Total, COUNT(*) AS Quantos,
+                       SUM(Status = %s) AS Pagos
+                  FROM creditos_pacientes
+                 WHERE PacienteID IN ({ph}) AND Status <> %s
+                 GROUP BY PacienteID
+            """, [PAGO] + list(pacientes) + [CANCELADO])
+            por_paciente = {r["PacienteID"]: r for r in cur.fetchall()}
+            for atual in por_ag.values():
+                linha = por_paciente.get(atual.get("paciente_id"))
+                if linha:
+                    atual["credito_total"] = float(linha["Total"] or 0)
+                    atual["creditos_quantos"] = int(linha["Quantos"] or 0)
+                    atual["creditos_pagos"] = int(linha["Pagos"] or 0)
+
+        # Atendimento cujos orçamentos foram todos cancelados volta a ser um
+        # atendimento sem orçamento: o card não deve oferecer "Ver"/"Gerar
+        # crédito" de algo que não vale mais.
+        return {ag: v for ag, v in por_ag.items() if v.get("numero")}
     finally:
         cur.close()
         conn.close()
@@ -245,7 +368,33 @@ def creditos_por_orcamento(numeros):
 
 
 def gerar_credito(numero_mv, valor, agendamento_id=None, paciente_id=None,
-                  paciente_nome=None, usuario=None, observacao=None):
+                  paciente_nome=None, usuario=None, observacao=None, usuario_id=None):
+    """Gera o crédito com trava por orçamento: dois pedidos ao mesmo tempo
+    (dois cliques, duas abas) passavam juntos pela checagem de "já existe" e
+    criavam dois contratos no MV. Com a trava, o segundo espera o primeiro e
+    então encontra o crédito já gerado."""
+    conn = get_mysql_connection()
+    cur = conn.cursor()
+    nome = f"sgc_credito_{int(numero_mv)}"
+    try:
+        cur.execute("SELECT GET_LOCK(%s, 120)", (nome,))
+        if (cur.fetchone() or [0])[0] != 1:
+            return None, (f"Já há um crédito sendo gerado para o orçamento {numero_mv}. "
+                          "Aguarde e atualize a tela.")
+        return _gerar_credito(numero_mv, valor, agendamento_id, paciente_id,
+                              paciente_nome, usuario, observacao, usuario_id)
+    finally:
+        try:
+            cur.execute("SELECT RELEASE_LOCK(%s)", (nome,))
+            cur.fetchone()
+        except Exception:
+            pass
+        cur.close()
+        conn.close()
+
+
+def _gerar_credito(numero_mv, valor, agendamento_id=None, paciente_id=None,
+                   paciente_nome=None, usuario=None, observacao=None, usuario_id=None):
     """Cria o crédito: contrato de adiantamento no MV + registro aqui.
 
     Devolve (credito_id, aviso). O aviso não é erro fatal: quando o lançamento
@@ -284,12 +433,12 @@ def gerar_credito(numero_mv, valor, agendamento_id=None, paciente_id=None,
         cur.execute("""
             INSERT INTO creditos_pacientes
                 (NumeroMV, AgendamentoID, PacienteID, PacienteNome, Valor,
-                 Status, CriadoEm, CriadoPor, Observacao, ContratoMV, ConRecMV)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 Status, CriadoEm, CriadoPor, Observacao, ContratoMV, ConRecMV, CriadoPorID)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """, (int(numero_mv), agendamento_id or None, paciente_id or None,
               (paciente_nome or "")[:150], float(valor), AGUARDANDO,
               datetime.now(), (usuario or "")[:100], (observacao or "")[:255] or None,
-              contrato, con_rec))
+              contrato, con_rec, usuario_id or None))
         conn.commit()
         return cur.lastrowid, aviso
     except Exception as e:
@@ -437,9 +586,14 @@ def sincronizar_status(limite=500):
         conn.close()
 
 
-def listar_creditos(status=None, q=None, de=None, ate=None, limite=300):
+def listar_creditos(status=None, q=None, de=None, ate=None, limite=300, origem=None):
     garantir_tabelas()
     onde, p = ["1=1"], []
+    if origem:
+        # Junta pelo orçamento que originou o crédito: a origem mora lá. Crédito
+        # de orçamento antigo (sem registro) continua visível nos dois modos.
+        onde.append("(o.Origem = %s OR o.Origem IS NULL)")
+        p.append(origem)
     if status:
         onde.append("c.Status = %s")
         p.append(status)
@@ -606,6 +760,80 @@ def cancelar_orcamento(numero_mv, usuario=None, motivo=None):
         conn.close()
 
 
+def eh_autor(registro, usuario_id, usuario_nome=None):
+    """O registro (orçamento ou crédito) foi criado por este usuário?
+
+    Pelo CriadoPorID; registro antigo, sem ID, cai no nome. Sem registro
+    (orçamento feito pela tela do MV) ninguém é autor."""
+    if not registro:
+        return False
+    if registro.get("CriadoPorID"):
+        return bool(usuario_id) and int(registro["CriadoPorID"]) == int(usuario_id)
+    nome = (registro.get("CriadoPor") or "").strip()
+    return bool(nome) and nome != "Usuário" and nome == (usuario_nome or "").strip()
+
+
+def registros_dos_orcamentos(numeros):
+    """{NumeroMV: registro em orcamentos_gerados} — autor, origem, status."""
+    codigos = [int(n) for n in numeros if n]
+    if not codigos:
+        return {}
+    garantir_tabelas()
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        marcas = ",".join(["%s"] * len(codigos))
+        # SolicitacaoVinc: a solicitação do orçamento. Até 06/10/2026 o
+        # orçamento feito a partir da Agenda gravava só o agendamento, e a
+        # solicitação fica no agendamento — então ela também é lida por lá.
+        cur.execute(f"""SELECT o.*,
+                               COALESCE(NULLIF(o.SolicitacaoID, '') COLLATE utf8mb4_unicode_ci, a.SolicitacaoID COLLATE utf8mb4_unicode_ci) AS SolicitacaoVinc
+                          FROM orcamentos_gerados o
+                          LEFT JOIN agendamentos a ON a.AgendamentoID = o.AgendamentoID
+                         WHERE o.NumeroMV IN ({marcas})""", codigos)
+        return {r["NumeroMV"]: r for r in cur.fetchall()}
+    finally:
+        cur.close()
+        conn.close()
+
+
+def autores_dos_orcamentos(numeros):
+    """{NumeroMV: quem criou} — para a consulta mostrar."""
+    codigos = [int(n) for n in numeros if n]
+    if not codigos:
+        return {}
+    garantir_tabelas()
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        marcas = ",".join(["%s"] * len(codigos))
+        cur.execute(f"""SELECT NumeroMV, CriadoPor FROM orcamentos_gerados
+                         WHERE NumeroMV IN ({marcas})""", codigos)
+        return {r["NumeroMV"]: r["CriadoPor"] for r in cur.fetchall()
+                if r["CriadoPor"] and r["CriadoPor"] != "Usuário"}
+    finally:
+        cur.close()
+        conn.close()
+
+
+def origens_dos_orcamentos(numeros):
+    """{NumeroMV: origem} — para a consulta filtrar pelo modo de trabalho."""
+    codigos = [int(n) for n in numeros if n]
+    if not codigos:
+        return {}
+    garantir_tabelas()
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        marcas = ",".join(["%s"] * len(codigos))
+        cur.execute(f"""SELECT NumeroMV, Origem FROM orcamentos_gerados
+                         WHERE NumeroMV IN ({marcas})""", codigos)
+        return {r["NumeroMV"]: r["Origem"] for r in cur.fetchall()}
+    finally:
+        cur.close()
+        conn.close()
+
+
 def orcamentos_cancelados(numeros):
     """{NumeroMV: registro} dos que estão cancelados, para a lista marcar."""
     codigos = [int(n) for n in numeros if n]
@@ -620,6 +848,35 @@ def orcamentos_cancelados(numeros):
                          WHERE Status = %s AND NumeroMV IN ({marcas})""",
                     [CANCELADO] + codigos)
         return {r["NumeroMV"]: r for r in cur.fetchall()}
+    finally:
+        cur.close()
+        conn.close()
+
+
+def orcamentos_das_solicitacoes(solicitacao_ids):
+    """{SolicitacaoID: [orçamentos]} — o caminho inverso da consulta de
+    orçamentos: a solicitação mostra os orçamentos que saíram dela. Vale o
+    vínculo direto e, para os antigos, o do agendamento."""
+    ids = [str(i) for i in solicitacao_ids if i]
+    if not ids:
+        return {}
+    garantir_tabelas()
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        marcas = ",".join(["%s"] * len(ids))
+        cur.execute(f"""
+            SELECT * FROM (
+              SELECT COALESCE(NULLIF(o.SolicitacaoID, '') COLLATE utf8mb4_unicode_ci, a.SolicitacaoID COLLATE utf8mb4_unicode_ci) AS Sol,
+                     o.NumeroMV, o.ValorTotal, o.Status, o.CriadoEm, o.CriadoPor
+                FROM orcamentos_gerados o
+                LEFT JOIN agendamentos a ON a.AgendamentoID = o.AgendamentoID) x
+             WHERE x.Sol IN ({marcas})
+             ORDER BY x.CriadoEm DESC""", ids)
+        out = {}
+        for r in cur.fetchall():
+            out.setdefault(r["Sol"], []).append(r)
+        return out
     finally:
         cur.close()
         conn.close()

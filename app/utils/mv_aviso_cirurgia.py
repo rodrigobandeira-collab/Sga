@@ -11,7 +11,10 @@ DBAMV.PKG_FSCC_AVISO_CIRURGIA), na mesma ordem:
     1) FNC_INSERE_AVISO_CIRURGIA   -> cria o aviso (cabeçalho) e devolve o código
     2) FNC_INSERE_CIRURGIA_AVISO   -> 1x por procedimento cirúrgico
     3) FNC_INSERE_PRESTADOR_AVISO  -> cirurgião (ATI_MED 01) e anestesista (06)
-    4) PKG_FSCC_CIRURGIA_AGENDADA.PRC_INSERE_CIRURGIA_AGENDADA -> gera o agendamento
+    4) INSERT em DBAMV.AGE_CIR     -> a agenda da sala, que OCUPA o horário. Os
+       pacotes não a criam; o gatilho do MV recusa se a sala não estiver livre
+    5) PKG_FSCC_CIRURGIA_AGENDADA.PRC_INSERE_CIRURGIA_AGENDADA -> só copia as
+       cirurgias previstas (configuração do FSCC); NÃO cria agenda
 
 Cada função tem um PO_MENSAGEM_ERRO de saída; qualquer mensagem não vazia aborta
 com rollback. Reverter um aviso já gravado: FNC_CANCELA_AVISO_CIRURGIA.
@@ -26,18 +29,21 @@ MAPEAMENTOS (verificados no MV desta instalação):
   - Centro cirúrgico e sala: CENTRO=1 (SGC_AVISO_CEN_CIR), salas em DBAMV.SAL_CIR.
 """
 import os
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 
 # Naturezas/situações observadas nos avisos reais desta instalação.
-TP_NATUREZA_ELETIVA = "L"
+# TP_NATUREZA = potencial de contaminação (L=Limpa); 100% dos avisos usam 'L'.
+TP_NATUREZA_LIMPA = "L"
 TP_SITUACAO_AGENDADA = "G"
 ATI_MED_CIRURGIAO = "01"
 ATI_MED_ANESTESISTA = "06"
 
 
 def gravacao_habilitada() -> bool:
-    return (os.getenv("SGC_AVISO_CIRURGIA_MV", "0").strip().lower()
-            in ("1", "true", "sim", "on"))
+    """Gravação liberada? Em modo treinamento sempre — a base é de teste,
+    e é justamente gravar que se quer exercitar (ver app/utils/mv_modo.py)."""
+    from app.utils import mv_modo
+    return mv_modo.escrita_liberada("SGC_AVISO_CIRURGIA_MV")
 
 
 def _cen_cir() -> int:
@@ -56,10 +62,18 @@ def _convenio_particular() -> int:
 
 
 def _usuario_mv() -> str:
-    """CD_USUARIO gravado no aviso. Os usuários do SGC não são usuários do MV, então
-    usa um usuário de integração configurável (cai no MV_USER se não definido)."""
-    return (os.getenv("SGC_AVISO_MV_USUARIO", "").strip()
-            or os.getenv("MV_USER", "").strip() or "INTEGRACAO")
+    """CD_USUARIO gravado no aviso — a matrícula de QUEM está usando o SGC.
+
+    Os avisos reais do MV trazem matrícula de gente (HE000128, RCP0010…). Até
+    aqui tudo saía com um usuário de integração, e no MV todo aviso feito pelo
+    SGC parecia ser da mesma pessoa. Agora vale o vínculo do usuário logado
+    (usuarios.UsuarioMV); sem vínculo, cai no usuário de integração — o aviso
+    continua sendo criado, só não fica assinado."""
+    try:
+        from app.utils import mv_usuario
+        return mv_usuario.do_usuario_logado()
+    except Exception:
+        return os.getenv("SGC_MV_USUARIO", "").strip() or "SGA"
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +168,43 @@ def cirurgia_por_profat(cd_pro_fat):
     return linhas[0]["CD_CIRURGIA"] if len(linhas) == 1 else None
 
 
+def vinculo_sugerido(procedimento_id, origem=None):
+    """'CD_CIRURGIA - DS_CIRURGIA' para já vir marcado no agendamento, ou "".
+
+    A guia do MV já traz o código da CIRURGIA (1596, 648); a Nova solicitação
+    externa/interna traz o de faturamento (PRO_FAT/TUSS). Tenta os dois, na
+    ordem que a origem sugere; ambíguo ou inexistente fica em branco, para a
+    pessoa escolher.
+    """
+    cod = str(procedimento_id or "").strip()
+    if not cod:
+        return ""
+
+    def por_cirurgia():
+        if not cod.isdigit():
+            return None
+        r = _fetch("""SELECT CD_CIRURGIA, DS_CIRURGIA FROM DBAMV.CIRURGIA
+                       WHERE SN_ATIVO='S' AND CD_CIRURGIA = :c""", {"c": int(cod)})
+        return r[0] if r else None
+
+    def por_profat():
+        r = _fetch("""SELECT CD_CIRURGIA, DS_CIRURGIA FROM DBAMV.CIRURGIA
+                       WHERE SN_ATIVO='S' AND TRIM(CD_PRO_FAT) = :c""", {"c": cod})
+        return r[0] if len(r) == 1 else None
+
+    ordem = (por_cirurgia, por_profat) if (origem or "").upper() in ("MV", "QUIMIO") \
+        else (por_profat, por_cirurgia)
+    for f in ordem:
+        try:
+            r = f()
+        except Exception as e:
+            print(f"[AVISO] vínculo sugerido de {cod}: {e}")
+            r = None
+        if r:
+            return f'{r["CD_CIRURGIA"]} - {r["DS_CIRURGIA"]}'
+    return ""
+
+
 def paciente_existe(cd_paciente):
     """True se o código já é um paciente ativo no MV."""
     try:
@@ -161,6 +212,74 @@ def paciente_existe(cd_paciente):
     except (TypeError, ValueError):
         return False
     return bool(_fetch("SELECT 1 FROM DBAMV.PACIENTE WHERE CD_PACIENTE=:c", {"c": cd}))
+
+
+def _paciente_mv(cd_paciente):
+    """Sexo, e-mail e telefone do cadastro do paciente no MV ({} se não achar).
+
+    Servem de reserva: o FNC_INSERE_AVISO_CIRURGIA exige sexo, e-mail, DDD e
+    telefone de contato, e a tela nem sempre os traz preenchidos."""
+    try:
+        cd = int(cd_paciente)
+    except (TypeError, ValueError):
+        return {}
+    linhas = _fetch("""
+        SELECT TP_SEXO, EMAIL, NR_DDD_CELULAR, NR_CELULAR, NR_DDD_FONE, NR_FONE
+          FROM DBAMV.PACIENTE WHERE CD_PACIENTE = :c""", {"c": cd})
+    return linhas[0] if linhas else {}
+
+
+def _so_digitos(v):
+    return "".join(ch for ch in str(v or "") if ch.isdigit())
+
+
+def _plano(cd_convenio, cd_paciente=None, informado=None):
+    """CD_CON_PLA do convênio — obrigatório em cada procedimento do aviso.
+
+    Ordem: o plano digitado na tela (se for código válido do convênio), a
+    carteira do paciente nesse convênio, o plano mais usado nos avisos do
+    convênio e, por fim, o primeiro plano ativo dele."""
+    if not cd_convenio:
+        return None
+    cod = _cod(informado)
+    if cod and cod.isdigit():
+        if _fetch("SELECT 1 FROM DBAMV.CON_PLA WHERE CD_CONVENIO=:cv AND CD_CON_PLA=:p",
+                  {"cv": cd_convenio, "p": int(cod)}):
+            return int(cod)
+    consultas = []
+    if cd_paciente:
+        consultas.append(("""
+            SELECT CD_CON_PLA FROM DBAMV.CARTEIRA
+             WHERE CD_PACIENTE = :pac AND CD_CONVENIO = :cv AND CD_CON_PLA IS NOT NULL
+             ORDER BY CASE WHEN SN_CARTEIRA_ATIVO = 'S' THEN 0 ELSE 1 END,
+                      DT_VALIDADE DESC NULLS LAST""", {"pac": cd_paciente, "cv": cd_convenio}))
+    consultas.append(("""
+        SELECT CD_CON_PLA FROM DBAMV.CIRURGIA_AVISO
+         WHERE CD_CONVENIO = :cv AND CD_CON_PLA IS NOT NULL
+         GROUP BY CD_CON_PLA ORDER BY COUNT(*) DESC""", {"cv": cd_convenio}))
+    consultas.append(("""
+        SELECT CD_CON_PLA FROM DBAMV.CON_PLA
+         WHERE CD_CONVENIO = :cv ORDER BY CASE WHEN SN_ATIVO = 'S' THEN 0 ELSE 1 END,
+               CD_CON_PLA""", {"cv": cd_convenio}))
+    for sql, params in consultas:
+        linhas = _fetch(sql, params)
+        if linhas and linhas[0].get("CD_CON_PLA") is not None:
+            return int(linhas[0]["CD_CON_PLA"])
+    return None
+
+
+def _tipo_internacao(regime):
+    """CD_TIPO_INTERNACAO (obrigatório no aviso). Ambulatorial -> 8 (AC ||
+    AMBULATORIO CIRURGICO); o resto -> 2 (IC || INTERNACAO CIRURGICO), que é o
+    tipo de 3.120 dos 5.158 atendimentos ligados a avisos dos últimos 180 dias."""
+    if (regime or "").strip().upper() == "AMBULATORIAL":
+        padrao = os.getenv("SGC_AVISO_TIPO_INTERNACAO_AMBULATORIAL", "8")
+    else:
+        padrao = os.getenv("SGC_AVISO_TIPO_INTERNACAO", "2")
+    try:
+        return int(padrao)
+    except ValueError:
+        return 2
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +321,11 @@ def _valida(dados):
     if not sala:
         return None, "Selecione a sala de cirurgia."
 
+    # CID obrigatório: todo aviso do NEOH sai com CID, e o do SGA ficava sem quando
+    # o campo era deixado em branco (ex.: ABIDENEGO, aviso 24028).
+    if not _cod(dados.get("cid")):
+        return None, "Informe o CID (CID-01)."
+
     cd_cirurgiao = _cod(dados.get("cirurgiao"))
     if not cd_cirurgiao:
         return None, "Informe o cirurgião."
@@ -228,6 +352,7 @@ def _valida(dados):
     for p in (dados.get("procedimentos") or []):
         if p.get("naoEnviar"):
             continue
+        lado = (p.get("lateralidade") or dados.get("lateralidade") or "").strip().upper()[:1]
         cd_cir = _cod(p.get("vinculado"))
         if not cd_cir:
             cd_cir = cirurgia_por_profat(_cod(p.get("solicitado")))
@@ -237,8 +362,8 @@ def _valida(dados):
         try:
             procedimentos.append({
                 "cd_cirurgia": int(cd_cir),
-                "lateralidade": (p.get("lateralidade") or
-                                 dados.get("lateralidade") or "").strip()[:1] or None,
+                # O MV aceita D/E/B/N; a tela manda 'A' (ambos) para bilateral.
+                "lateralidade": {"A": "B"}.get(lado, lado) or None,
                 # Particular no item: usa o convênio PARTICULAR (3, configurável)
                 # em vez do convênio do aviso.
                 "particular": bool(p.get("particular")),
@@ -248,10 +373,69 @@ def _valida(dados):
     if not procedimentos:
         return None, "Inclua ao menos um procedimento para o aviso."
 
-    # Caráter -> TP_NATUREZA (L=eletiva, U=urgência, E=emergência). Default eletiva.
+    # Paciente: o aviso é sempre de alguém. Sem código NEM nome não há como
+    # criar nem cadastrar — antes isto passava daqui e só estourava lá dentro,
+    # com a mensagem do cadastro de paciente, que não diz o que fazer.
+    if not _cod(dados.get("pacienteCodigo")) and not (dados.get("pacienteNome") or "").strip():
+        return None, "Informe o paciente (código do MV ou nome completo)."
+
+    # Convênio: obrigatório, a não ser que TODOS os procedimentos sejam
+    # particulares — aí cada item vai com o convênio PARTICULAR.
+    if not cd_convenio and not all(p["particular"] for p in procedimentos):
+        return None, ("Selecione o convênio do aviso (ou marque os procedimentos "
+                      "como particular).")
+
+    # Caráter (L=eletiva, U=urgência, E=emergência) -> TP_PRIORIDADE (B/M/A).
+    # TP_NATUREZA NÃO é o caráter: no MV é o potencial de contaminação
+    # (Limpa/Contaminada/Infectada/Potencialmente contaminada) e só aceita
+    # L/C/I/P — 'U' e 'E' eram recusados. Os 6.139 avisos de 180 dias são 'L'.
     carater = (dados.get("carater") or "").strip().upper()[:1]
     if carater not in ("L", "U", "E"):
-        carater = TP_NATUREZA_ELETIVA
+        carater = "L"
+    prioridade = {"L": "B", "U": "M", "E": "A"}[carater]
+
+    # Contato e sexo: o FNC_INSERE_AVISO_CIRURGIA recusa o aviso sem TP_SEXO,
+    # DS_EMAIL_CONTATO, NR_DDD_TELEFONE_CONTATO e NR_TELEFONE_CONTATO. Vale o
+    # que veio da tela; o que faltar vem do cadastro do paciente no MV.
+    cd_paciente = _cod(dados.get("pacienteCodigo"))
+    pac_mv = _paciente_mv(cd_paciente) if cd_paciente else {}
+
+    sexo = (dados.get("sexo") or pac_mv.get("TP_SEXO") or "").strip().upper()[:1]
+    if sexo not in ("M", "F"):
+        return None, "Informe o sexo do paciente (obrigatório no aviso do MV)."
+
+    email = ((dados.get("email") or "").strip() or (pac_mv.get("EMAIL") or "").strip()
+             or os.getenv("SGC_AVISO_EMAIL_PADRAO", "").strip())
+    if not email:
+        return None, "Informe o e-mail do paciente (obrigatório no aviso do MV)."
+
+    ddd, fone = None, None
+    for bruto in (dados.get("telefonePaciente"), dados.get("celular")):
+        dig = _so_digitos(bruto)
+        if len(dig) >= 10:
+            ddd, fone = dig[:2], dig[2:]
+            break
+    if not fone:
+        for d_mv, f_mv in ((pac_mv.get("NR_DDD_CELULAR"), pac_mv.get("NR_CELULAR")),
+                           (pac_mv.get("NR_DDD_FONE"), pac_mv.get("NR_FONE"))):
+            d_mv, f_mv = _so_digitos(d_mv), _so_digitos(f_mv)
+            if len(f_mv) >= 10 and not d_mv:
+                d_mv, f_mv = f_mv[:2], f_mv[2:]
+            if d_mv and len(f_mv) >= 8:
+                ddd, fone = d_mv[-2:], f_mv
+                break
+    if not fone:
+        return None, ("Informe o telefone do paciente com DDD (obrigatório no aviso "
+                      "do MV).")
+
+    # Planos: cada procedimento exige CD_CON_PLA do convênio em que vai.
+    for proc in procedimentos:
+        cv = _convenio_particular() if proc["particular"] else cd_convenio
+        proc["cd_convenio"] = cv
+        proc["cd_con_pla"] = _plano(cv, cd_paciente,
+                                    None if proc["particular"] else dados.get("plano"))
+        if not proc["cd_con_pla"]:
+            return None, f"Convênio {cv} sem plano cadastrado no MV — informe o plano."
 
     def _sn(v):
         return "S" if str(v).strip().lower() in ("s", "sim", "1", "true", "on") else "N"
@@ -272,22 +456,37 @@ def _valida(dados):
         except ValueError:
             duracao = None
 
+    solicitacao = str(dados.get("solicitacaoId") or dados.get("SolicitacaoID") or "").strip()
     return {
-        "cd_paciente": (int(_cod(dados.get("pacienteCodigo"))) if _cod(dados.get("pacienteCodigo")) else None),
+        "cd_paciente": int(cd_paciente) if cd_paciente and cd_paciente.isdigit() else None,
         "nm_paciente": (dados.get("pacienteNome") or "").strip().upper() or None,
-        "telefone": (dados.get("telefonePaciente") or dados.get("celular") or "").strip() or None,
-        "email": (dados.get("email") or "").strip()[:300] or None,
+        "telefone": fone,
+        "ddd": int(ddd),
+        "sexo": sexo,
+        "email": email[:300],
         "inicio": inicio,
         "fim": _dt(dados.get("dataCirurgia"), dados.get("horaFim")),
         "sala": sala,
         "cd_convenio": cd_convenio,
         "cd_cirurgiao": cd_cirurgiao,
         "cd_anestesista": cd_anestesista,
-        "obs": (dados.get("observacao") or "").strip()[:4000] or None,
+        # Observação também é obrigatória no MV; sem texto, identifica a origem.
+        "obs": ((dados.get("observacao") or "").strip()
+                or f"Aviso gerado pelo SGC — solicitação {solicitacao}")[:4000],
+        "solicitacao": solicitacao,
+        "tipo_internacao": _tipo_internacao(dados.get("regime")),
+        "prioridade": prioridade,
         "cid": (_cod(dados.get("cid")) or None),
         "carater": carater,
         "duracao": duracao,
         "sn_uti": _sn(dados.get("reservaUti")),
+        # Day clinic: 390 dos 691 avisos agendados do período são ambulatoriais.
+        # Sem informação no formulário vale 'N', que é o padrão da tela.
+        # Ambulatorial, salvo internação. Antes só "Ambulatorial" marcava 'S', e o
+        # aviso de hospital-dia/regime vazio saía como internação: a recepção não
+        # achava o aviso para ligar o atendimento externo (caso ABIDENEGO). O NEOH
+        # marca 'S' em 363 de 399 avisos de oftalmologia.
+        "sn_ambulatorial": "N" if (dados.get("regime") or "").strip().upper() == "INTERNACAO" else "S",
         "sn_congelacao": _sn(dados.get("congelacao")),
         "sn_sangue": _sn(dados.get("reservaSangue")),
         "procedimentos": procedimentos,
@@ -297,6 +496,87 @@ def _valida(dados):
 # ---------------------------------------------------------------------------
 # ESCRITA
 # ---------------------------------------------------------------------------
+def garantir_guia(cur, cd_aviso):
+    """Cria (se não houver) a guia do aviso e um item por procedimento, como o NEOH.
+
+    Sem GUIA o aviso não aparece na Central de Guias do MV e a recepção não
+    consegue vincular o atendimento. O formato é o das guias do NEOH: guia de
+    procedimento ('P'), pendente ('P'), convênio do procedimento principal e o
+    paciente; um IT_GUIA por procedimento do aviso, com CD_PRO_FAT =
+    CIRURGIA.CD_PRO_FAT (regra seguida por 100% dos itens do MV). A empresa da
+    sessão precisa estar atribuída (ATRIBUI_EMPRESA): os gatilhos da GUIA a usam.
+    Não commita. Devolve (cd_guia, itens incluídos).
+    """
+    cur.execute("SELECT MIN(CD_GUIA) FROM DBAMV.GUIA WHERE CD_AVISO_CIRURGIA = :a", {"a": cd_aviso})
+    cd_guia = cur.fetchone()[0]
+    if not cd_guia:
+        cur.execute("SELECT DBAMV.SEQ_GUIA.NEXTVAL FROM DUAL")
+        cd_guia = cur.fetchone()[0]
+        cur.execute("""
+            INSERT INTO DBAMV.GUIA (CD_GUIA, TP_GUIA, CD_CONVENIO, CD_PACIENTE, SN_OBSERVACAO,
+                                    DT_GERACAO, CD_AVISO_CIRURGIA, TP_SITUACAO)
+            SELECT :g, 'P', ca.CD_CONVENIO, a.CD_PACIENTE, 'N', SYSDATE, a.CD_AVISO_CIRURGIA, 'P'
+              FROM DBAMV.AVISO_CIRURGIA a
+              JOIN DBAMV.CIRURGIA_AVISO ca ON ca.CD_AVISO_CIRURGIA = a.CD_AVISO_CIRURGIA
+                                          AND ca.SN_PRINCIPAL = 'S'
+             WHERE a.CD_AVISO_CIRURGIA = :a""", {"g": cd_guia, "a": cd_aviso})
+    else:
+        cur.execute("""UPDATE DBAMV.GUIA g SET g.CD_PACIENTE =
+                          (SELECT a.CD_PACIENTE FROM DBAMV.AVISO_CIRURGIA a
+                            WHERE a.CD_AVISO_CIRURGIA = g.CD_AVISO_CIRURGIA)
+                        WHERE g.CD_GUIA = :g AND g.CD_PACIENTE IS NULL""", {"g": cd_guia})
+    cur.execute("""
+        INSERT INTO DBAMV.IT_GUIA (CD_IT_GUIA, CD_GUIA, CD_PRO_FAT, QT_AUTORIZADO, DT_GERACAO,
+                                   CD_USU_GERACAO, TP_PRE_POS_CIRURGICO, SN_FATURA_DIRETO,
+                                   TP_SITUACAO, CD_MVTO, CD_IT_MVTO, TP_MVTO, SN_ALTO_CUSTO)
+        SELECT DBAMV.SEQ_IT_GUIA.NEXTVAL, :g, c.CD_PRO_FAT, 1, SYSDATE,
+               (SELECT a.CD_USUARIO FROM DBAMV.AVISO_CIRURGIA a WHERE a.CD_AVISO_CIRURGIA = :a),
+               'PRE', 'N', 'S', ca.CD_AVISO_CIRURGIA, ca.CD_CIRURGIA_AVISO, 'Cirurgia', 'N'
+          FROM DBAMV.CIRURGIA_AVISO ca
+          JOIN DBAMV.CIRURGIA c ON c.CD_CIRURGIA = ca.CD_CIRURGIA
+         WHERE ca.CD_AVISO_CIRURGIA = :a AND c.CD_PRO_FAT IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM DBAMV.IT_GUIA i
+                            WHERE i.CD_GUIA = :g AND i.CD_IT_MVTO = ca.CD_CIRURGIA_AVISO)""",
+                {"g": cd_guia, "a": cd_aviso})
+    return int(cd_guia), cur.rowcount
+
+
+def _complementos(cur, limpos):
+    """O que a tela do MV preenche sozinha e os pacotes não: idade do paciente,
+    especialidade e porte de cada procedimento e o nome do plano.
+
+    Faltando isso, o aviso do SGA existia e ocupava a sala, mas o NEOH (que lê
+    o centro cirúrgico pelo MV) o mostrava só como "Ocupado", sem paciente nem
+    médico. Os avisos feitos pela tela do MV e pelo NEOH têm todos esses campos.
+    Especialidade: a do catálogo CIRURGIA; sem ela, a principal do cirurgião
+    (ESP_MED), que é o que o NEOH grava.
+    """
+    fora = {"idade": None, "especialidade": {}, "porte": {}, "planos": {}}
+    if limpos.get("cd_paciente"):
+        cur.execute("""SELECT TRUNC(MONTHS_BETWEEN(SYSDATE, DT_NASCIMENTO) / 12)
+                         FROM DBAMV.PACIENTE WHERE CD_PACIENTE = :p""", {"p": limpos["cd_paciente"]})
+        r = cur.fetchone()
+        fora["idade"] = int(r[0]) if r and r[0] is not None else None
+    cur.execute("""SELECT MIN(CD_ESPECIALID) FROM DBAMV.ESP_MED
+                    WHERE CD_PRESTADOR = :p AND SN_ESPECIAL_PRINCIPAL = 'S'""",
+                {"p": limpos["cd_cirurgiao"]})
+    r = cur.fetchone()
+    esp_cirurgiao = r[0] if r else None
+    for proc in limpos["procedimentos"]:
+        cur.execute("SELECT CD_ESPECIALID, TP_CIRURGIA FROM DBAMV.CIRURGIA WHERE CD_CIRURGIA = :c",
+                    {"c": proc["cd_cirurgia"]})
+        r = cur.fetchone() or (None, None)
+        fora["especialidade"][proc["cd_cirurgia"]] = r[0] or esp_cirurgiao
+        fora["porte"][proc["cd_cirurgia"]] = r[1]
+        if proc.get("cd_con_pla"):
+            cur.execute("""SELECT DS_CON_PLA FROM DBAMV.CON_PLA
+                            WHERE CD_CONVENIO = :cv AND CD_CON_PLA = :pl""",
+                        {"cv": proc["cd_convenio"], "pl": proc["cd_con_pla"]})
+            r = cur.fetchone()
+            fora["planos"][(proc["cd_convenio"], proc["cd_con_pla"])] = r[0] if r else None
+    return fora
+
+
 def criar_aviso(dados):
     """Cria o aviso de cirurgia + agendamento no MV. Devolve (resultado, erro).
 
@@ -326,11 +606,12 @@ def criar_aviso(dados):
         pac, erro_pac = mv_cadastro.registrar({
             "nome": limpos["nm_paciente"] or "",
             "nascimento": dados.get("nascimento"),
-            "sexo": dados.get("sexo"),
+            "sexo": limpos["sexo"],
+            "email": limpos["email"],
             "cpf": dados.get("cpf"),
             "mae": dados.get("mae"),
-            "ddd": (limpos["telefone"] or "")[:2],
-            "celular": (limpos["telefone"] or "")[2:],
+            "ddd": str(limpos["ddd"]),
+            "celular": limpos["telefone"],
             "cep": dados.get("cep"), "endereco": dados.get("endereco"),
             "numero": dados.get("numero"), "bairro": dados.get("bairro"),
             "ibge": dados.get("ibge"),
@@ -354,6 +635,7 @@ def criar_aviso(dados):
     cur = con.cursor()
     try:
         cur.callproc("DBAMV.PKG_MV2000.ATRIBUI_EMPRESA", [1])
+        compl = _complementos(cur, limpos)
 
         # 1) Cabeçalho do aviso ------------------------------------------------
         v_aviso = cur.var(oracledb.NUMBER)   # POCD_AVISO_CIRURGIA (IN/OUT)
@@ -362,7 +644,8 @@ def criar_aviso(dados):
                      oracledb.NUMBER, keyword_parameters={
                          "POCD_AVISO_CIRURGIA": v_aviso,
                          "PDT_AVISO_CIRURGIA": datetime.now(),
-                         "PTP_NATUREZA": limpos["carater"],
+                         "PTP_NATUREZA": TP_NATUREZA_LIMPA,
+                         "PTP_PRIORIDADE": limpos["prioridade"],
                          "PTP_SITUACAO": TP_SITUACAO_AGENDADA,
                          "PCD_CEN_CIR": _cen_cir(),
                          "PCD_USUARIO": _usuario_mv(),
@@ -371,16 +654,47 @@ def criar_aviso(dados):
                          "PCD_SAL_CIR": limpos["sala"],
                          "PCD_CID": limpos["cid"],
                          "PNM_PACIENTE": limpos["nm_paciente"],
+                         "PTP_SEXO": limpos["sexo"],
+                         "PNR_DDD_TELEFONE_CONTATO": limpos["ddd"],
                          "PNR_TELEFONE_CONTATO": limpos["telefone"],
                          "PDS_EMAIL_CONTATO": limpos["email"],
+                         "PCD_TIPO_INTERNACAO": limpos["tipo_internacao"],
                          "PDS_OBS_AVISO": limpos["obs"],
                          "PVL_TEMPO_PREVISTO": limpos["duracao"],
                          "PSN_UTI": limpos["sn_uti"],
                          "PSN_UTILIZA_CONGELACAO": limpos["sn_congelacao"],
                          "PSN_UTILIZA_SANGUE": limpos["sn_sangue"],
-                         "PDT_INICIO_CIRURGIA": limpos["inicio"],
-                         "PDT_FIM_CIRURGIA": limpos["fim"],
+                         # DT_AGENDAMENTO é o agendamento — 100% dos 6.191
+                         # avisos dos últimos 180 dias têm este campo.
                          "PDT_AGENDAMENTO": limpos["inicio"],
+                         # DT_INICIO/FIM_CIRURGIA NÃO entram aqui: são a
+                         # REALIZAÇÃO. Estão preenchidos em 5.069 de 5.069
+                         # avisos realizados e em só 3 de 691 agendados. Mandá-los
+                         # na criação faria o aviso nascer parecendo já operado,
+                         # sujando os indicadores do centro cirúrgico.
+                         # Previsão de internação e de alta: a tela sempre grava
+                         # a primeira (100% dos avisos), e é o que a internação
+                         # usa para preparar o leito.
+                         "PDT_PREV_INTER": limpos["inicio"],
+                         "PDT_PREV_ALTA": limpos["fim"],
+                         "PSN_AMBULATORIAL": limpos["sn_ambulatorial"],
+                         # NOT NULL com default na tabela, mas o pacote insere
+                         # o parâmetro como veio (NULL fura o default). Valores
+                         # de 100% dos avisos reais: 'A' (a liberar) e 'N'.
+                         "PTP_LIBERADO_CIRURGIA": "A",
+                         "PTP_LIBERADO_ESTERILIZACAO": "A",
+                         "PTP_LIBERADO_INTERNACAO": "A",
+                         "PTP_LIBERADO_OPME": "A",
+                         "PSN_SUSPENSAO": "N",
+                         "PSN_SUBSTITUICAO_CIRURGIA": "N",
+                         # Campos que a tela do MV e o NEOH sempre gravam e o
+                         # aviso do SGA deixava vazios (ver _complementos).
+                         "PSN_CONFIRMADO": "N",
+                         "PSN_ANESTESISTA_CC": "N",
+                         "PTP_CIRURGIAS": "E" if limpos["carater"] == "L" else "U",
+                         "PVL_IDADE": compl["idade"],
+                         "PDS_IDADE": str(compl["idade"]) if compl["idade"] is not None else None,
+                         "PTP_IDADE": "A" if compl["idade"] is not None else None,
                          "PO_MENSAGEM_ERRO": v_erro,
                      })
         msg = (v_erro.getvalue() or "").strip()
@@ -393,16 +707,28 @@ def criar_aviso(dados):
         for i, proc in enumerate(limpos["procedimentos"]):
             v_ca = cur.var(oracledb.NUMBER)  # POCD_CIRURGIA_AVISO (IN/OUT)
             v_e2 = cur.var(str)
-            cd_conv_item = _convenio_particular() if proc["particular"] else limpos["cd_convenio"]
             cur.callfunc("DBAMV.PKG_FSCC_AVISO_CIRURGIA.FNC_INSERE_CIRURGIA_AVISO",
                          oracledb.NUMBER, keyword_parameters={
                              "PCD_AVISO_CIRURGIA": cd_aviso,
                              "PCD_CIRURGIA": proc["cd_cirurgia"],
                              "POCD_CIRURGIA_AVISO": v_ca,
                              "PSN_PRINCIPAL": "S" if i == 0 else "N",
-                             "PTP_NATUREZA": limpos["carater"],
-                             "PCD_CONVENIO": cd_conv_item,
+                             "PTP_NATUREZA": TP_NATUREZA_LIMPA,
+                             "PCD_CONVENIO": proc["cd_convenio"],
+                             "PCD_CON_PLA": proc["cd_con_pla"],
                              "PDS_LATERALIDADE": proc["lateralidade"],
+                             "PCD_ESPECIALID": compl["especialidade"].get(proc["cd_cirurgia"]),
+                             "PTP_CIRURGIA": compl["porte"].get(proc["cd_cirurgia"]),
+                             "PDS_CON_PLA": compl["planos"].get((proc["cd_convenio"], proc["cd_con_pla"])),
+                             "PSN_REOP": "N",
+                             # Obrigatórios no pacote (campos de integração):
+                             # sequência do item e origem SGC.
+                             "PCD_SEQ_INTEGRA": i + 1,
+                             "PCD_AVISO_CIRURGIA_INTEGRA": (
+                                 f"SGC-{limpos['solicitacao']}"[:50]
+                                 if limpos["solicitacao"] else None),
+                             "PDT_INTEGRA": datetime.now(),
+                             "PDS_OBSERVACAO": ("Observações:" + (limpos["obs"] or ""))[:4000],
                              "PO_MENSAGEM_ERRO": v_e2,
                          })
             msg = (v_e2.getvalue() or "").strip()
@@ -410,6 +736,13 @@ def criar_aviso(dados):
                 con.rollback()
                 return None, f"MV recusou o procedimento {proc['cd_cirurgia']}: {msg}"
             proc["cd_cirurgia_aviso"] = int(v_ca.getvalue())
+            # Os campos de integração só servem para o pacote aceitar a chamada.
+            # Gravados, o item fica marcado como vindo de OUTRA integração — em
+            # 5.136 itens de 60 dias, só os do SGA tinham. Sai igual à tela do MV.
+            cur.execute("""UPDATE DBAMV.CIRURGIA_AVISO
+                              SET CD_AVISO_CIRURGIA_INTEGRA = NULL, CD_SEQ_INTEGRA = NULL,
+                                  DT_INTEGRA = NULL
+                            WHERE CD_CIRURGIA_AVISO = :c""", {"c": proc["cd_cirurgia_aviso"]})
 
         # 3) Equipe: cirurgião (principal) e anestesista ----------------------
         principal = limpos["procedimentos"][0]
@@ -417,11 +750,20 @@ def criar_aviso(dados):
         if limpos["cd_anestesista"]:
             equipe.append((limpos["cd_anestesista"], ATI_MED_ANESTESISTA, "N"))
         for cd_prest, ati, sn_princ in equipe:
+            # O nome vai junto: o pacote NÃO o busca sozinho a partir do código,
+            # e sem ele PRESTADOR_AVISO.NM_PRESTADOR fica vazio — o aviso tinha
+            # o médico (CD_PRESTADOR), mas as telas do MV e o mapa mostravam
+            # "sem cirurgião" (caso ABIDENEGO, aviso 24028).
+            cur.execute("SELECT NM_PRESTADOR FROM DBAMV.PRESTADOR WHERE CD_PRESTADOR = :c",
+                        {"c": cd_prest})
+            linha_nome = cur.fetchone()
+            nm_prest = (linha_nome[0] if linha_nome else None)
             v_e3 = cur.var(str)
             cur.callfunc("DBAMV.PKG_FSCC_AVISO_CIRURGIA.FNC_INSERE_PRESTADOR_AVISO",
                          oracledb.NUMBER, keyword_parameters={
                              "PCD_AVISO_CIRURGIA": cd_aviso,
                              "PCD_PRESTADOR": cd_prest,
+                             "PNM_PRESTADOR": nm_prest,
                              "PCD_CIRURGIA": principal["cd_cirurgia"],
                              "PCD_ATI_MED": ati,
                              "PSN_PRINCIPAL": sn_princ,
@@ -433,7 +775,55 @@ def criar_aviso(dados):
                 con.rollback()
                 return None, f"MV recusou o prestador {cd_prest}: {msg}"
 
-        # 4) Agendamento ------------------------------------------------------
+        # 4) Agenda da sala (AGE_CIR) ----------------------------------------
+        # É ELA que ocupa o horário. Os pacotes acima criam só o aviso: sem esta
+        # linha a cirurgia aparecia no mapa pela data do aviso, mas a sala
+        # continuava livre para o MV, e outra tela (MV, NEOH) marcou outra
+        # cirurgia por cima (24028 × 24030, sala 1, 14/10 14:00).
+        # O bloqueio é do próprio MV: o gatilho TRG_AGE_CIR_A_INS só aceita a
+        # agenda dentro de um horário livre da sala (AGE_CIR_LIVRE) e recusa
+        # com ORA-20001/20002/20003 — o mesmo que a tela do MV faz. O fim segue
+        # o padrão do MV: um minuto antes (14:00–14:29 numa de 30 min).
+        dur = limpos["duracao"]
+        minutos = (dur.hour * 60 + dur.minute) if dur else 60
+        ini = limpos["inicio"]
+        fim = ini + timedelta(minutes=minutos - 1)
+        try:
+            cur.execute("""
+                INSERT INTO DBAMV.AGE_CIR
+                    (CD_AGE_CIR, DT_INICIO_AGE_CIR, DT_FINAL_AGE_CIR, CD_SAL_CIR,
+                     CD_AVISO_CIRURGIA, VL_TEMPO_CIRURGIA, TP_AGENDAMENTO,
+                     VL_TEMPO_LIMPEZA, SN_IMPRESSO)
+                VALUES (DBAMV.SEQ_AGE_CIR.NEXTVAL, :ini, :fim, :sala, :aviso,
+                        TRUNC(SYSDATE) + :minutos / 1440, 'M', TRUNC(SYSDATE), 'S')""",
+                        {"ini": ini, "fim": fim, "sala": limpos["sala"],
+                         "aviso": cd_aviso, "minutos": minutos})
+        except Exception as e:
+            con.rollback()
+            texto = str(e).splitlines()[0]
+            if any(c in texto for c in ("ORA-20001", "ORA-20002", "ORA-20003")):
+                return None, (f"Horário ocupado: a sala não tem {minutos} min livres a partir de "
+                              f"{ini:%d/%m/%Y %H:%M} no MV (já há cirurgia ou bloqueio). "
+                              "Escolha outro horário ou sala.")
+            return None, f"MV recusou a agenda da sala: {texto}"
+
+        # 4b) Campos que o pacote exige na chamada, mas que nenhum aviso da tela
+        # do MV nem do NEOH tem preenchidos: em 2.102 avisos de 60 dias, só os 4
+        # do SGA tinham tipo de internação. O telefone fica num campo só, com o
+        # DDD, como a tela grava. A pré-internação criada pela agenda herda o
+        # tipo. O e-mail FICA: a equipe usa o do aviso para falar com o paciente.
+        cur.execute("""UPDATE DBAMV.AVISO_CIRURGIA
+                          SET CD_TIPO_INTERNACAO = NULL,
+                              NR_TELEFONE_CONTATO = NR_DDD_TELEFONE_CONTATO || NR_TELEFONE_CONTATO,
+                              NR_DDD_TELEFONE_CONTATO = NULL
+                        WHERE CD_AVISO_CIRURGIA = :a""", {"a": cd_aviso})
+        cur.execute("UPDATE DBAMV.RES_LEI SET CD_TIPO_INTERNACAO = NULL WHERE CD_AVISO_CIRURGIA = :a",
+                    {"a": cd_aviso})
+
+        # 4c) Guia do aviso (Central de Guias), como o NEOH cria -------------
+        garantir_guia(cur, cd_aviso)
+
+        # 5) Cópia das cirurgias previstas (configuração do FSCC) -------------
         cur.callproc("DBAMV.PKG_FSCC_CIRURGIA_AGENDADA.PRC_INSERE_CIRURGIA_AGENDADA",
                      [cd_aviso])
 

@@ -8,6 +8,14 @@
     </div>
     <h2 class="detalhe__nome">{{ a.paciente }}</h2>
     <div class="detalhe__meta mono">{{ a.codigo }} · {{ a.telefone }}</div>
+    {% if a.etapa %}
+    {# Em que ponto do processo a solicitação está, e parada há quanto tempo.
+       O chip acima é o status do atendimento de hoje; este é o do caminho. #}
+    <div class="detalhe__etapa">
+      <span class="chip chip--{{ 'alert' if a.etapa.alerta else 'muted' }}">{{ a.etapa.nome }}</span>
+      <span class="detalhe__etapa-tempo">há {{ a.etapa.tempo }} nesta etapa{% if a.etapa.limite %} · alerta a partir de {{ a.etapa.limite }}h{% endif %}</span>
+    </div>
+    {% endif %}
     <dl class="detalhe__campos">
       <dt>Horário</dt><dd>{{ a.hora }} ({{ a.duracao }})</dd>
       <dt>Procedimento</dt><dd>{{ a.procedimento }}</dd>
@@ -47,15 +55,37 @@
         <button class="btn btn--sm" name="situacao" value="recusada" type="submit">Recusada</button>
       </form>
     </div>
+  </section>
+  {% endif %}
+
+
+  {# Orçamento e crédito saíram de dentro de "Negociação": aquela seção depende
+     de a.negociacao, que hoje é sempre None (ver _ag_decorar), então o bloco
+     nunca aparecia na tela. Aqui ele vale para todo atendimento selecionado. #}
+  <section class="detalhe__orc">
+    <h3 class="panel__label">Orçamento e crédito</h3>
     <div class="neg__orcamento">
       <a class="btn btn--primary btn--sm btn--block" href="{{ url_for('orcamento.novo', agendamento=a.id) }}">Novo orçamento</a>
+      {% if modulos is defined and ('Opme' in modulos or 'OpmeSetor' in modulos) %}
+      <a class="btn btn--sm btn--block" href="/opme/novo?agendamento={{ a.id }}&voltar=/agenda"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> Pedir OPME</a>
+      {% endif %}
       {% if a.orcamento %}
         <p class="neg__vinculo">
           Orçamento <strong>{{ a.orcamento.numero }}</strong> · {{ a.orcamento.valor_fmt }}
-          {% if a.orcamento.quantos > 1 %}<span class="muted">({{ a.orcamento.quantos }} no total)</span>{% endif %}
         </p>
-        <a class="btn btn--sm btn--block" target="_blank"
-           href="/orcamento/{{ a.orcamento.numero }}/impressao">Consultar orçamento</a>
+        <p class="neg__resumo">
+          <span class="chip chip--info">{{ a.orcamento.quantos }} orçamento{{ 's' if a.orcamento.quantos != 1 }}</span>
+          {% if a.orcamento.cancelados %}
+            <span class="chip chip--muted">{{ a.orcamento.cancelados }} cancelado{{ 's' if a.orcamento.cancelados != 1 }}</span>
+          {% endif %}
+          {% if a.orcamento.creditos_quantos %}
+            <span class="chip chip--{{ a.orcamento.credito_tom }}">crédito {{ a.orcamento.credito_total_fmt }}</span>
+          {% else %}
+            <span class="chip chip--muted">sem crédito</span>
+          {% endif %}
+        </p>
+        <button type="button" class="btn btn--sm btn--block js-orcamentos"
+                data-id="{{ a.id }}" data-paciente="{{ a.paciente }}">Consultar orçamentos</button>
         {% if a.orcamento.credito_status %}
           <p class="neg__vinculo">
             Crédito <strong>#{{ a.orcamento.credito_id }}</strong>
@@ -78,7 +108,6 @@
       {% endif %}
     </div>
   </section>
-  {% endif %}
 
   <section class="detalhe__hist">
     <div class="detalhe__hist-head">

@@ -14,7 +14,7 @@
     "use strict";
 
     var URL_STATUS = window.EXAMES_STATUS_URL || "/exames/status";
-    var atual = null;      // { item, linha }
+    var atual = null;      // { item, linha, exames }
 
     function $(id) { return document.getElementById(id); }
 
@@ -45,7 +45,14 @@
             return;
         }
 
-        atual = { item: botao.dataset.item, linha: botao.closest(".card, .dense__row") };
+        var exames = [];
+        try {
+            exames = JSON.parse(botao.dataset.exames || "[]");
+        } catch (err) {
+            exames = [];
+        }
+        atual = { item: botao.dataset.item, linha: botao.closest(".card, .dense__row"), exames: exames };
+        desenharExames(exames);
 
         select.innerHTML = "";
         destinos.forEach(function (d) {
@@ -71,11 +78,57 @@
         select.focus();
     }
 
+    /* Pedido com mais de um exame: cada exame tem a sua caixa, todas marcadas.
+       Desmarcar um deixa ele na etapa atual — um exame autorizado e outro
+       negado, um agendado e outro não — e o card se divide. */
+    function desenharExames(exames) {
+        var bloco = $("mst-exames");
+        var lista = $("mst-exames-lista");
+        var notaEl = $("mst-nota");
+        if (!bloco || !lista) { return; }
+        var varios = exames.length > 1;
+        bloco.hidden = !varios;
+        lista.innerHTML = "";
+        exames.forEach(function (ex) {
+            var rotulo = document.createElement("label");
+            rotulo.className = "mst-exame";
+            var caixa = document.createElement("input");
+            caixa.type = "checkbox";
+            caixa.checked = true;
+            caixa.value = ex.SolicitacaoExameID;
+            var nome = document.createElement("span");
+            nome.textContent = ex.NomeExame + (ex.Lateralidade ? " (" + ex.Lateralidade + ")" : "");
+            rotulo.appendChild(caixa);
+            rotulo.appendChild(nome);
+            lista.appendChild(rotulo);
+        });
+        if (notaEl) {
+            notaEl.textContent = varios
+                ? "Os exames desmarcados continuam nesta etapa, num card separado."
+                : "O pedido inteiro muda de etapa, com todos os exames dele.";
+        }
+    }
+
+    function examesMarcados() {
+        var lista = $("mst-exames-lista");
+        if (!lista) { return []; }
+        return Array.prototype.map.call(
+            lista.querySelectorAll("input[type=checkbox]:checked"),
+            function (c) { return parseInt(c.value, 10); });
+    }
+
     async function confirmar() {
         var select = $("selectStatus");
         if (!atual || !select) { return; }
 
         var destino = select.options[select.selectedIndex];
+        var ids = examesMarcados();
+        var total = (atual.exames || []).length;
+        if (total > 1 && !ids.length) {
+            window.avisar("Marque ao menos um exame para enviar.");
+            return;
+        }
+        var parcial = total > 1 && ids.length < total;
         var botao = $("btnConfirmStatus");
         botao.disabled = true;
         try {
@@ -83,18 +136,29 @@
                 method: "POST",
                 credentials: "same-origin",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ id: atual.item, status_id: select.value })
+                body: JSON.stringify({ id: atual.item, status_id: select.value,
+                                       ids: total > 1 ? ids : [] })
             });
             var dados = await res.json().catch(function () { return {}; });
             if (!res.ok) {
                 window.avisar(dados.error || "Não foi possível mover o pedido.");
                 return;
             }
+            var nomeDestino = destino ? destino.textContent : "a próxima etapa";
+            // Parte do pedido ficou: recarrega para o card mostrar só o que
+            // continua nesta etapa.
+            if (parcial) {
+                fechar();
+                window.avisar(ids.length + (ids.length === 1 ? " exame enviado" : " exames enviados")
+                              + " para " + nomeDestino + ".");
+                setTimeout(function () { window.location.reload(); }, 400);
+                return;
+            }
             // Sai da aba atual: continuar na tela seria mostrar um pedido que já
             // não pertence a esta etapa.
             if (atual.linha) { atual.linha.remove(); }
             fechar();
-            window.avisar("Pedido enviado para " + (destino ? destino.textContent : "a próxima etapa") + ".");
+            window.avisar("Pedido enviado para " + nomeDestino + ".");
         } catch (err) {
             console.error("Erro ao mover pedido:", err);
             window.avisar("Erro de conexão ao mover o pedido.");

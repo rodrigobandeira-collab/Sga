@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Acesso Pendente{% endblock %}
+{% block title %}Acesso Pendente · SGA Max Day{% endblock %}
 
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/aguardando.css') }}">
@@ -57,7 +57,7 @@ document.addEventListener("DOMContentLoaded", () => {
             } catch (e) {
                 console.warn("Resposta não é JSON. Servidor retornou HTML:", text.slice(0, 200));
                 alert("Sua sessão expirou. Faça login novamente.");
-                window.location.href = '/logout'; // força novo login
+                window.location.href = SGA_URL('/logout'); // força novo login
                 return;
             }
 

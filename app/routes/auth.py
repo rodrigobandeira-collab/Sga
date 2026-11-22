@@ -13,7 +13,7 @@ Oracle, então uma queda do MV não tranca ninguém para fora. O login por domí
 """
 from flask import Blueprint, session, redirect, url_for, render_template, request, flash
 from flask_login import login_user, logout_user
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 from app.utils.database import get_mysql_connection
 from app.extensions import UsuarioLogin
 from app.utils.decorators import login_required
@@ -62,7 +62,20 @@ def init_context_processors(app):
             print(f"[MODO] Falha ao resolver o modo: {e}")
             atual, disponiveis = "cirurgia", []
 
+        # Secretária de médico: modo médico com um ou mais médicos. O topo e
+        # os filtros mostram de quem ela vê as solicitações.
+        secretaria_medicos = None
+        try:
+            if session.get("usuario_id"):
+                from app.utils import modo_medico
+                ctx = modo_medico.contexto_medico()
+                if ctx is not None and ctx.get("secretaria"):
+                    secretaria_medicos = modo_medico.nomes_do_ctx(ctx)
+        except Exception as e:
+            print(f"[MODO_MEDICO] contexto do template: {e}")
+
         return dict(current_user=user, tipo_usuario=tipo_usuario,
+                    secretaria_medicos=secretaria_medicos,
                     modo_exames=(atual == "exames"),
                     modo_atual=atual,
                     modos_disponiveis=disponiveis,
@@ -111,7 +124,15 @@ def init_context_processors(app):
         except Exception as e:
             print(f"[AVISO] inject_modulos: falha ao carregar (MySQL/conexão): {e}")
 
-        return dict(modulos=modulos_permitidos, tem_acesso_sus=tem_acesso_sus, tem_perfil_sus=tem_perfil_sus, menus_sidebar=menus_sidebar)
+        # Telas de autorização cujo menu está desativado para o perfil: o menu
+        # lateral as esconde já na próxima página (ver app/utils/menus.py).
+        try:
+            from app.utils.menus import telas_bloqueadas
+            bloqueadas = telas_bloqueadas(perfil_id) if perfil_id else set()
+        except Exception:
+            bloqueadas = set()
+        return dict(modulos=modulos_permitidos, tem_acesso_sus=tem_acesso_sus, tem_perfil_sus=tem_perfil_sus,
+                    menus_sidebar=menus_sidebar, telas_bloqueadas=bloqueadas)
 
     @app.context_processor
     def inject_marcas():
@@ -306,6 +327,53 @@ def logout():
     session.clear()
     logout_user()
     return redirect(url_for("auth.login"))
+
+
+@bp.route("/trocar_senha", methods=["GET", "POST"])
+@login_required
+def trocar_senha():
+    """Cada usuário troca a própria senha local (item "Trocar senha" do menu).
+
+    Quem não tem senha local entra só com a senha do MV — essa se troca no MV,
+    e a tela apenas avisa."""
+    from app.routes.auditoria import auditar_acao
+    uid = session.get("usuario_id")
+    if not uid:
+        return redirect(url_for("auth.login"))
+    db = get_mysql_connection()
+    cursor = db.cursor(dictionary=True)
+    erro = ok = None
+    try:
+        cursor.execute("SELECT Nome, Login, SenhaHash FROM usuarios WHERE UsuarioID = %s", (uid,))
+        user = cursor.fetchone() or {}
+        tem_local = bool(user.get("SenhaHash") and user.get("Login"))
+        if request.method == "POST" and tem_local:
+            atual = request.form.get("atual") or ""
+            nova = request.form.get("nova") or ""
+            confirma = request.form.get("confirma") or ""
+            if not check_password_hash(user["SenhaHash"], atual):
+                erro = "A senha atual não confere."
+            elif len(nova) < 6:
+                erro = "A nova senha precisa ter pelo menos 6 caracteres."
+            elif nova != confirma:
+                erro = "A confirmação não é igual à nova senha."
+            elif nova == atual:
+                erro = "A nova senha precisa ser diferente da atual."
+            else:
+                cursor.execute("UPDATE usuarios SET SenhaHash = %s WHERE UsuarioID = %s",
+                               (generate_password_hash(nova, method="pbkdf2:sha256"), uid))
+                db.commit()
+                ok = "Senha alterada. Use a nova senha no próximo login."
+                try:
+                    auditar_acao(modulo="Usuarios", acao="TROCAR_SENHA",
+                                 descricao=f"{user.get('Nome')} trocou a própria senha.", origem="SGC")
+                except Exception as e:
+                    print(f"[TROCAR_SENHA] auditoria: {e}")
+    finally:
+        cursor.close()
+        db.close()
+    return render_template("trocar_senha.html", tem_local=tem_local, login=user.get("Login"),
+                           erro=erro, ok=ok)
 
 
 @bp.route("/preencher_dados", methods=["GET", "POST"])

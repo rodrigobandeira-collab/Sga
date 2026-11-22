@@ -1,0 +1,33 @@
+{# =============================================================================
+   Modal "Ver orçamentos" da Agenda — só a casca.
+
+   A lista é montada em js/agenda-orcamentos.js a partir de
+   /orcamento/agendamento/<id>, e não aqui, porque o mesmo modal serve para
+   qualquer card: renderizar no servidor exigiria um modal por atendimento na
+   página inteira.
+
+   Contrato com o JS (não renomear): #mo-fundo, #mo-lista, #mo-sub, #mo-estado.
+============================================================================= #}
+<div id="mo-fundo" class="mo" hidden role="dialog" aria-modal="true"
+     aria-labelledby="mo-titulo">
+  <div class="mo__caixa">
+    <header class="mo__topo">
+      <div>
+        <h3 class="mo__titulo" id="mo-titulo">Orçamentos gerados</h3>
+        <p class="mo__sub" id="mo-sub"></p>
+      </div>
+      <button type="button" class="mo__x" id="mo-fechar"
+              title="Fechar" aria-label="Fechar">&times;</button>
+    </header>
+
+    <div class="mo__corpo">
+      <p class="mo__estado" id="mo-estado">Carregando…</p>
+      <ul class="mo__lista" id="mo-lista"></ul>
+    </div>
+
+    <footer class="mo__rodape">
+      <span class="mo__dica">Clique numa linha para abrir o PDF.</span>
+      <button type="button" class="btn btn--sm" id="mo-fechar-2">Fechar</button>
+    </footer>
+  </div>
+</div>

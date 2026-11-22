@@ -73,7 +73,16 @@
       });
     }
 
-    document.body.appendChild(t);
+    // Mesma pilha do lembretes.js (lembrete-alerta.css), não solto no <body>.
+    let caixa = document.getElementById("toastsLembrete");
+    if (!caixa) {
+      caixa = document.createElement("div");
+      caixa.id = "toastsLembrete";
+      caixa.className = "toasts-lembrete";
+      document.body.appendChild(caixa);
+    }
+    while (caixa.children.length >= 3) { caixa.firstElementChild.remove(); }
+    caixa.appendChild(t);
     setTimeout(() => t.remove(), 30000);
   }
   
@@ -201,6 +210,11 @@
           alert("Lembrete registrado!");
           modal.style.display = "none";
           atualizarCardsLembretes();
+          // Registrar, reagendar e desativar mudam o que esta pendente:
+          // o aviso do canto releem a lista na hora (lembretes-alerta.js).
+          if (typeof window.SGA_LEMBRETES_RECARREGAR === 'function') {
+            window.SGA_LEMBRETES_RECARREGAR();
+          }
         } else {
           alert("Erro ao registrar lembrete: " + (data.error || "Erro desconhecido."));
         }
@@ -233,6 +247,11 @@
           alert(data.mensagem || "Lembrete reagendado.");
           document.getElementById("modalLembrete").style.display = "none";
           atualizarCardsLembretes();
+          // Registrar, reagendar e desativar mudam o que esta pendente:
+          // o aviso do canto releem a lista na hora (lembretes-alerta.js).
+          if (typeof window.SGA_LEMBRETES_RECARREGAR === 'function') {
+            window.SGA_LEMBRETES_RECARREGAR();
+          }
         } else {
           alert("Erro ao reagendar lembrete: " + (data.error || "Erro desconhecido."));
         }
@@ -280,6 +299,10 @@
           }
 
           await atualizarCardsLembretes();
+          // Desativar tira o lembrete do pendente: o aviso do canto sai junto.
+          if (typeof window.SGA_LEMBRETES_RECARREGAR === 'function') {
+            window.SGA_LEMBRETES_RECARREGAR();
+          }
         } else {
           alert("Erro ao desativar: " + (data.error || "Erro desconhecido."));
         }

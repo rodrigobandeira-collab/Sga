@@ -1,0 +1,95 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'tratamento_ocular' %}
+{% block title %}Tratamento ocular · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-convenios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/config-tratamento-ocular.css') }}">
+{% endblock %}
+
+{% block header %}{% endblock %}
+
+{% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Cadastros</span>
+    <h1 class="cf-topo__titulo">Tratamento ocular</h1>
+    <p class="cf-topo__desc">Procedimentos de injeção intravítrea. A solicitação com um destes códigos, o da cirurgia (guia do MV) ou o TUSS (nova solicitação), vai direto para a tela de Quimio ocular e não aparece em Solicitações.</p>
+  </div>
+</header>
+<div class="cf-corpo">
+
+<form class="to-form" id="toForm" autocomplete="off">
+  <span class="to-form__titulo" id="toFormTitulo">Incluir procedimento</span>
+  <div class="to-form__campos">
+    <label class="to-campo to-campo--busca">Procedimento no MV
+      <div class="to-ac">
+        <input class="field" type="text" id="toBusca" placeholder="Nome, código da cirurgia ou TUSS">
+        <ul class="to-ac__lista" id="toLista" hidden></ul>
+      </div>
+    </label>
+    <label class="to-campo">Cód. cirurgia
+      <input class="field mono" type="text" id="toPid" readonly placeholder="—">
+    </label>
+    <label class="to-campo">TUSS
+      <input class="field mono" type="text" id="toTuss" inputmode="numeric" maxlength="20" placeholder="Ex.: 30307147">
+    </label>
+    <label class="to-campo to-campo--nome">Nome na tela
+      <input class="field" type="text" id="toRotulo" maxlength="160">
+    </label>
+    <label class="to-campo">Medicamento padrão
+      <input class="field" type="text" id="toMed" maxlength="80" placeholder="Opcional">
+    </label>
+  </div>
+  <div class="to-form__acoes">
+    <button type="button" class="link-btn" id="toLimpar">Limpar</button>
+    <button type="submit" class="btn btn--primary">Salvar</button>
+  </div>
+</form>
+
+{% if not itens %}
+<div class="empty">
+  <div class="empty__title">Nenhum procedimento cadastrado</div>
+  <p class="empty__text">Sem procedimento aqui, nenhuma solicitação vai para a Quimio ocular.</p>
+</div>
+{% else %}
+<div class="dense dense--to" id="toTabela">
+  <div class="dense__head">
+    <span>Ativo</span><span>Cirurgia</span><span>TUSS</span><span>Procedimento</span>
+    <span>Medicamento</span><span class="right">Solicitações</span><span></span>
+  </div>
+  {% for q in itens %}
+  <div class="dense__row cv-linha{% if not q.Ativo %} cv-linha--off{% endif %}"
+       data-pid="{{ q.ProcedimentoID }}" data-tuss="{{ q.CodigoTUSS or '' }}"
+       data-rotulo="{{ q.Rotulo or '' }}" data-med="{{ q.MedicamentoPadrao or '' }}">
+    <span>
+      <label class="switch" title="Enviar para a Quimio ocular">
+        <input type="checkbox" class="to-check" {% if q.Ativo %}checked{% endif %}
+               aria-label="Ativo: {{ q.Rotulo }}">
+        <span class="switch__trilho"><span class="switch__bola"></span></span>
+      </label>
+    </span>
+    <span class="mono">{{ q.ProcedimentoID }}</span>
+    <span class="mono">{{ q.CodigoTUSS or '—' }}</span>
+    <span class="truncate" title="{{ q.Rotulo }}">{{ q.Rotulo }}</span>
+    <span class="truncate">{{ q.MedicamentoPadrao or '—' }}</span>
+    <span class="right">{{ q.Solicitacoes }}</span>
+    <span class="right"><button type="button" class="link-btn to-editar">Editar</button></span>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+</div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/config-tratamento-ocular.js') }}" defer></script>
+{% endblock %}

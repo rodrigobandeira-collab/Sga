@@ -1,0 +1,165 @@
+{% extends "base_sga.html" %}
+{% set active = 'mapa_cirurgico' %}
+{% block title %}Painel de cirurgias · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}?v=20261013a">
+<style>
+  .pc-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .pc-tile { padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+             box-shadow: var(--shadow-card); }
+  .pc-tile__rot { font-size: 12px; color: var(--ink-3, #5b636c); }
+  .pc-tile__val { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); line-height: 1.2; }
+  .pc-tile__sub { font-size: 12px; color: var(--ink-3, #5b636c); }
+  .pc-tile__sub b { color: var(--ink); font-weight: 600; }
+  .pc-bloco { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+              margin-bottom: 16px; box-shadow: var(--shadow-card); }
+  .pc-bloco h2 { font-size: 14px; font-weight: 600; margin: 0 0 10px; }
+  .pc-legenda { display: flex; gap: 14px; font-size: 12px; color: var(--ink-3, #5b636c); margin: 0 0 8px; }
+  .pc-legenda i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .pc-cor-ag { background: var(--primary); }
+  .pc-cor-re { background: var(--success); }
+  /* Barras por dia: duas por dia, ancoradas na base, 2px de folga entre elas. */
+  .pc-graf { display: flex; align-items: flex-end; gap: 6px; height: 210px; padding: 0 2px;
+             border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .pc-dia { flex: 1 0 30px; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; }
+  .pc-dia__barras { display: flex; align-items: stretch; gap: 2px; flex: 1 1 auto; min-height: 0; width: 100%; justify-content: center; }
+  /* Cada barra numa coluna com o valor em cima; a coluna reserva 14px para o
+     número, então a barra mais alta nunca encosta no topo nem some o rótulo. */
+  .pc-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+            height: 100%; padding-top: 14px; box-sizing: border-box; }
+  .pc-val { font-size: 10px; line-height: 12px; color: var(--ink-3, #5b636c); font-variant-numeric: tabular-nums; }
+  .pc-barra { width: 9px; border-radius: 4px 4px 0 0; min-height: 0; }
+  .pc-dia:hover .pc-barra, .pc-dia:focus-within .pc-barra { filter: brightness(.9); }
+  .pc-dia__rot { font-size: 11px; color: var(--ink-3, #5b636c); margin-top: 4px; height: 14px; white-space: nowrap;
+                 font-variant-numeric: tabular-nums; }
+  .pc-dia__sem { font-size: 9.5px; color: var(--label); height: 12px; }
+  .pc-dia.is-fds .pc-dia__rot, .pc-dia.is-fds .pc-dia__sem { color: var(--placeholder); }
+  .pc-tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .pc-tabela th { text-align: left; font-weight: 600; font-size: 12px; color: var(--ink-3, #5b636c);
+                  border-bottom: 1px solid var(--border); padding: 6px 8px; }
+  .pc-tabela td { border-bottom: 1px solid var(--divider); padding: 7px 8px; }
+  .pc-tabela .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pc-tabela tfoot td { font-weight: 600; border-bottom: 0; }
+  .pc-nota { font-size: 12px; color: var(--label); margin: 8px 0 0; }
+  details.pc-dias-tab summary { cursor: pointer; font-size: 12.5px; color: var(--primary-ink); margin-top: 10px; }
+</style>
+{% endblock %}
+
+{% block header %}
+<header class="page-header mr-topo">
+  <div class="page-header__id">
+    <h1 class="page-title">Painel de cirurgias</h1>
+    <p class="page-sub">{{ periodo }}{% if esp_nome %} · {{ esp_nome|title }}{% endif %}</p>
+  </div>
+  <form class="filters mr-filtros" method="get" action="/central/cirurgia/painel">
+    <input class="field" type="date" name="de" value="{{ filtros.de }}" aria-label="De">
+    <span class="filters__sep">até</span>
+    <input class="field" type="date" name="ate" value="{{ filtros.ate }}" aria-label="Até">
+    <select class="field" name="esp" aria-label="Especialidade do cirurgião">
+      <option value="">Todas as especialidades</option>
+      {% for e in especialidades %}
+        <option value="{{ e.COD }}" {% if filtros.esp == e.COD|string %}selected{% endif %}>{{ e.NOME|title }}</option>
+      {% endfor %}
+    </select>
+    <select class="field" name="centro" aria-label="Centro cirúrgico">
+      <option value="">Todos os centros</option>
+      {% for c in centros %}<option value="{{ c.COD }}" {% if filtros.centro == c.COD|string %}selected{% endif %}>{{ c.NOME }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn btn--primary">Atualizar</button>
+    <a class="btn" href="/central/cirurgia"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Voltar ao mapa</a>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{% set t = d.total %}
+<div class="pc-tiles">
+  <div class="pc-tile">
+    <div class="pc-tile__rot">Agendadas</div>
+    <div class="pc-tile__val">{{ t.agendadas }}</div>
+    <div class="pc-tile__sub">pelo SGA: <b>{{ t.sga_agendadas }}</b>{% if t.pct_sga is not none %} ({{ t.pct_sga }}%){% endif %}</div>
+  </div>
+  <div class="pc-tile">
+    <div class="pc-tile__rot">Realizadas</div>
+    <div class="pc-tile__val">{{ t.realizadas }}</div>
+    <div class="pc-tile__sub">pelo SGA: <b>{{ t.sga_realizadas }}</b>{% if t.pct_realizadas is not none %} · {{ t.pct_realizadas }}% das agendadas{% endif %}</div>
+  </div>
+  <div class="pc-tile">
+    <div class="pc-tile__rot">A realizar</div>
+    <div class="pc-tile__val">{{ t.a_realizar }}</div>
+    <div class="pc-tile__sub">agendadas ainda não feitas</div>
+  </div>
+  <div class="pc-tile">
+    <div class="pc-tile__rot">Canceladas</div>
+    <div class="pc-tile__val">{{ t.canceladas }}</div>
+    <div class="pc-tile__sub">suspensas: <b>{{ t.suspensas }}</b></div>
+  </div>
+</div>
+
+<section class="pc-bloco" aria-labelledby="pc-dia-tit">
+  <h2 id="pc-dia-tit">Por dia</h2>
+  <p class="pc-legenda"><span><i class="pc-cor-ag"></i>Agendadas</span><span><i class="pc-cor-re"></i>Realizadas</span></p>
+  <div class="pc-graf" role="img" aria-label="Agendadas e realizadas por dia; a tabela abaixo tem os mesmos números">
+    {% for dia, v in d.por_dia %}
+    {% set tip = dia.strftime('%d/%m') ~ ': ' ~ v.agendadas ~ ' agendada(s), ' ~ v.realizadas ~ ' realizada(s)' ~ (' · pelo SGA ' ~ v.sga_agendadas if v.sga_agendadas else '') %}
+    <div class="pc-dia{% if dia.weekday() >= 5 %} is-fds{% endif %}" title="{{ tip }}" tabindex="0" aria-label="{{ tip }}">
+      <div class="pc-dia__barras">
+        <span class="pc-col"><span class="pc-val">{{ v.agendadas or '' }}</span>
+          <span class="pc-barra pc-cor-ag" style="height: {{ (100 * v.agendadas / maior)|round(1) }}%"></span></span>
+        <span class="pc-col"><span class="pc-val">{{ v.realizadas or '' }}</span>
+          <span class="pc-barra pc-cor-re" style="height: {{ (100 * v.realizadas / maior)|round(1) }}%"></span></span>
+      </div>
+      <span class="pc-dia__rot">{{ dia.strftime('%d') }}</span>
+      <span class="pc-dia__sem">{{ ['seg','ter','qua','qui','sex','sáb','dom'][dia.weekday()] }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="pc-nota">O número em cima de cada barra é a quantidade do dia. Passe o mouse para ver também as do SGA.</p>
+  <details class="pc-dias-tab">
+    <summary>Ver a tabela por dia</summary>
+    <table class="pc-tabela">
+      <thead><tr><th>Dia</th><th class="num">Agendadas</th><th class="num">Realizadas</th><th class="num">Pelo SGA (agend./realiz.)</th></tr></thead>
+      <tbody>
+        {% for dia, v in d.por_dia if v.agendadas or v.canceladas %}
+        <tr><td>{{ ['seg','ter','qua','qui','sex','sáb','dom'][dia.weekday()] }} {{ dia.strftime('%d/%m') }}</td><td class="num">{{ v.agendadas }}</td><td class="num">{{ v.realizadas }}</td>
+            <td class="num">{{ v.sga_agendadas }} / {{ v.sga_realizadas }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
+</section>
+
+<section class="pc-bloco" aria-labelledby="pc-esp-tit">
+  <h2 id="pc-esp-tit">Por especialidade do cirurgião</h2>
+  <table class="pc-tabela">
+    <thead><tr>
+      <th>Especialidade</th><th class="num">Agendadas</th><th class="num">Realizadas</th><th class="num">% realizadas</th>
+      <th class="num">A realizar</th><th class="num">Canceladas</th>
+      <th class="num">Agendadas pelo SGA</th><th class="num">Realizadas pelo SGA</th>
+    </tr></thead>
+    <tbody>
+      {% for nome, v in d.por_especialidade %}
+      <tr>
+        <td>{{ nome|title }}</td>
+        <td class="num">{{ v.agendadas }}</td><td class="num">{{ v.realizadas }}</td>
+        <td class="num">{{ (v.pct_realizadas ~ '%') if v.pct_realizadas is not none else '—' }}</td>
+        <td class="num">{{ v.a_realizar }}</td><td class="num">{{ v.canceladas }}</td>
+        <td class="num">{{ v.sga_agendadas }}</td><td class="num">{{ v.sga_realizadas }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8">Nenhuma cirurgia no período.</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr>
+      <td>Total</td><td class="num">{{ t.agendadas }}</td><td class="num">{{ t.realizadas }}</td>
+      <td class="num">{{ (t.pct_realizadas ~ '%') if t.pct_realizadas is not none else '—' }}</td>
+      <td class="num">{{ t.a_realizar }}</td><td class="num">{{ t.canceladas }}</td>
+      <td class="num">{{ t.sga_agendadas }}</td><td class="num">{{ t.sga_realizadas }}</td>
+    </tr></tfoot>
+  </table>
+  <p class="pc-nota">Agendadas = cirurgias com agenda no período (agendadas, pendentes e realizadas); canceladas e suspensas contam à parte.
+    O dia é o da agenda da sala no MV. Especialidade = a principal do cirurgião no cadastro do MV.
+    "Pelo SGA" = avisos criados pela tela de agendamento do SGA.</p>
+</section>
+{% endblock %}

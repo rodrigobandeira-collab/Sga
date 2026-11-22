@@ -1,6 +1,6 @@
 {% extends "base_sga.html" %}
 {% set active = 'creditos' %}
-{% block title %}Créditos · Tesouraria · SGA{% endblock %}
+{% block title %}Créditos · Tesouraria · SGA Max Day{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
@@ -236,7 +236,8 @@
     $('crDetConRecLinha').hidden = !x.conrec;
     $('crDetPagar').hidden = !(aberto && !x.contrato);
     $('crDetPagar').action = '/orcamento/credito/' + x.id + '/pagar';
-    $('crDetCancelar').hidden = !aberto;
+    // Pago nunca cancela; aguardando, só quem gerou o crédito.
+    $('crDetCancelar').hidden = !(aberto && x.pode_cancelar);
     $('crDetCancelar').action = '/orcamento/credito/' + x.id + '/cancelar';
     $('crCancelarConfirma').hidden = true; $('crCancelarAbrir').hidden = false;
     $('crCancelarAviso').textContent = x.contrato

@@ -52,9 +52,9 @@
        ali continuam todos. #}
     {% if agendamento %}
     <div class="card__actions card__actions--1">
-      {% if p.StatusID in (12, 35) %}
+      {% if p.StatusID in (9, 35) %}
       {% set _exs = [] %}
-      {% for ex in p.Exames %}{% set _ = _exs.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
+      {% for ex in p.Exames if ex.StatusID in (9, 35) %}{% set _ = _exs.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
       <button type="button" class="btn btn--primary btn--grid js-agendar-mv"
               data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
               data-paciente-id="{{ p.PacienteID }}"
@@ -74,15 +74,16 @@
               data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
               data-status="{{ p.StatusID }}"
               data-destinos='{{ p.Destinos|tojson }}'
+              data-exames='{{ p.Exames|tojson }}'
               {% if not p.Destinos %}disabled title="Nenhuma etapa de destino configurada"{% endif %}>Enviar para</button>
       {% endif %}
 
-      {# "Agendar" nas etapas agendáveis: Liberada (12, veio da autorização) e
+      {# "Agendar" nas etapas agendáveis: Autorizada (9, veio da autorização) e
          Para Agendar (35, fila de agendamento sem autorização). Na fila de
          agendamento o rótulo é só "Agendar". #}
-      {% if p.StatusID in (12, 35) %}
+      {% if p.StatusID in (9, 35) %}
       {% set _exs = [] %}
-      {% for ex in p.Exames %}{% set _ = _exs.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
+      {% for ex in p.Exames if ex.StatusID in (9, 35) %}{% set _ = _exs.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
       <button type="button" class="btn btn--{{ 'primary' if agendamento else 'grid btn--ok' }} btn--grid js-agendar-mv"
               data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
               data-paciente-id="{{ p.PacienteID }}"
@@ -161,16 +162,47 @@
               data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
               data-status="{{ p.StatusID }}"
               data-destinos='{{ p.Destinos|tojson }}'
+              data-exames='{{ p.Exames|tojson }}'
               {% if not p.Destinos %}disabled title="Nenhuma etapa de destino configurada"{% endif %}>Enviar para</button>
       {% endif %}
-      {% if p.StatusID in (12, 35) %}
+      {% if p.StatusID in (9, 35) %}
       {% set _exsd = [] %}
-      {% for ex in p.Exames %}{% set _ = _exsd.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
+      {% for ex in p.Exames if ex.StatusID in (9, 35) %}{% set _ = _exsd.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
       <button type="button" class="btn btn--primary btn--sm js-agendar-mv"
               data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
               data-paciente-id="{{ p.PacienteID }}"
               data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
               data-exames='{{ _exsd|tojson }}'>{{ 'Agendar' if agendamento else 'Agendar no MV' }}</button>
+      {% endif %}
+      {# As mesmas ações do card, como ícones (padrão da Autorização em lista).
+         Na fila de agendamento o card só agenda, e a lista também. #}
+      {% if not agendamento %}
+      <div class="dense__icones">
+        <button type="button" class="icon-btn icon-btn--qtd btn-anexos" title="Anexos" aria-label="Anexos"
+                onclick="abrirModalAnexos('{{ p.Chave }}', '{{ p.PacienteID }}', '{{ (p.PacienteNome or '')|replace("'", "\\'") }}')">
+          <i class="fa-solid fa-paperclip" aria-hidden="true"></i><span class="badge-anexo" id="contador-anexos-{{ p.Chave }}">{{ p.AnexosCount or 0 }}</span></button>
+        <button type="button" class="icon-btn icon-btn--qtd btn-comentar" title="Comentários" aria-label="Comentários"
+                data-status="{{ p.Chave }}" data-solicitacao="{{ p.Chave }}"
+                onclick="openComentarioModal('{{ p.Chave }}')">
+          <i class="fa-regular fa-comment" aria-hidden="true"></i><span class="qtd-comentarios">{{ p.ComentariosCount or 0 }}</span></button>
+        <button type="button" class="icon-btn btn-lembrete {% if p.LembreteID %}definido{% endif %}"
+                title="Lembrar-me" aria-label="Lembrar-me"
+                data-solicitacao="{{ p.Chave }}"
+                data-lembreteid="{{ p.LembreteID or '' }}"
+                data-lembrete="{{ p.LembreteDataHora or '' }}"
+                data-mensagem="{{ p.LembreteMensagem or '' }}"><i class="fa-regular fa-bell" aria-hidden="true"></i></button>
+        {% set pode_pendencia = p.StatusID in (5, 8, 7, 21) %}
+        <button type="button" class="icon-btn icon-btn--warn btn-pendencia" aria-label="Pendência"
+                {% if pode_pendencia %}title="Pendência" onclick="abrirModalPendencia('{{ p.Chave }}', '{{ p.StatusID }}')"
+                {% else %}disabled title="Pendência não se aplica a esta etapa"{% endif %}>
+          <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></button>
+        <button type="button" class="icon-btn icon-btn--danger js-desfazer" aria-label="Desfazer"
+                data-item="{{ p.Exames[0].SolicitacaoExameID }}"
+                data-pedido="{{ p.PedidoID }}"
+                data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
+                {% if p.StatusID in (1, 4) %}disabled title="Não há etapa anterior para desfazer"{% else %}title="Desfazer a última movimentação"{% endif %}>
+          <i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>
+      </div>
       {% endif %}
     </div>
   </div>

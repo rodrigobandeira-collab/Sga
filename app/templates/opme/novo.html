@@ -1,0 +1,81 @@
+{% extends "base_sga.html" %}
+{% set active = 'opme' %}
+{% block title %}Novo pedido de OPME · SGA Max Day{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-opme.css', v='20261112c') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row"><h1 class="page-title">Novo pedido de OPME</h1></div>
+      <div class="page-counters"><span>O pedido vai para o setor de OPME e, quando a cirurgia tiver aviso, para a aba de produtos do aviso no MV.</span></div>
+    </div>
+    <div class="page-actions"><a class="btn" href="{{ voltar or url_for('opme.fila') }}">Voltar</a></div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="op-form">
+  <section class="op-card">
+    <h2>1. Paciente e solicitação</h2>
+    {% if sol %}
+      <div class="op-sol">
+        <div><strong>{{ sol.PacienteNome }}</strong><small>Prontuário {{ sol.PacienteID }} · Guia {{ sol.SolicitacaoID }}</small></div>
+        <div><span>Procedimento</span>{{ sol.Procedimento }}</div>
+        <div><span>Médico</span>{{ sol.MedicoNome }}</div>
+        <div><span>Convênio</span>{{ sol.ConvenioNome }}</div>
+        <div><span>Cirurgia</span>{{ sol.DataCirurgia.strftime('%d/%m/%Y') if sol.DataCirurgia else 'sem data' }}{% if sol.CirurgiaISN %} · aviso {{ sol.CirurgiaISN }}{% endif %}</div>
+        <a class="btn btn-sm" href="{{ url_for('opme.novo', voltar=voltar) }}">Trocar</a>
+      </div>
+      {% if existentes %}
+        <p class="op-aviso">Esta guia já tem pedido de OPME:
+          {% for e in existentes %}<a href="{{ url_for('opme.pedido', pedido_id=e.PedidoID) }}">#{{ e.PedidoID }} ({{ nome_etapa[e.Etapa] }})</a>{{ ', ' if not loop.last }}{% endfor %}.
+          Abra outro só se for um pedido novo.</p>
+      {% endif %}
+    {% else %}
+      <label class="op-campo">Buscar a solicitação (nome do paciente, prontuário ou nº da guia)
+        <input type="search" id="opBuscaSol" autocomplete="off" placeholder="Digite ao menos 2 letras">
+      </label>
+      <ul class="op-sugestoes" id="opSolLista"></ul>
+    {% endif %}
+  </section>
+
+  {% if sol %}
+  <section class="op-card">
+    <h2>2. Itens</h2>
+    <label class="op-campo">Buscar OPME no cadastro do MV
+      <input type="search" id="opBuscaProd" autocomplete="off" placeholder="Ex.: parafuso, lâmina, âncora — ou o código do produto">
+    </label>
+    <ul class="op-sugestoes" id="opProdLista"></ul>
+    <button type="button" class="btn btn-sm" id="opItemLivre"><i class="fa-solid fa-pen" aria-hidden="true"></i> Item sem cadastro (descrever)</button>
+
+    <table class="op-itens-tab" id="opItens">
+      <thead><tr><th>Item</th><th>Qtd.</th><th>Fornecedor preferido</th><th>Observação</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="op-mudo" id="opSemItens">Nenhum item ainda.</p>
+  </section>
+
+  <section class="op-card">
+    <h2>3. Observações</h2>
+    <label class="op-campo">Observação para o setor (medidas, marca, material do médico...)
+      <textarea id="opObs" rows="3"></textarea>
+    </label>
+    <label class="op-chk"><input type="checkbox" id="opUrgente"> Urgente</label>
+  </section>
+
+  <div class="op-acoes">
+    <span class="op-erro" id="opErro" role="alert"></span>
+    <button type="button" class="btn btn-primary" id="opSalvar" data-sol="{{ sol.SolicitacaoID }}"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Enviar pedido ao setor</button>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>window.OPME_VOLTAR = {{ voltar|tojson }};</script>
+<script src="{{ url_for('static', filename='js/opme-novo.js', v='20261112a') }}"></script>
+{% endblock %}

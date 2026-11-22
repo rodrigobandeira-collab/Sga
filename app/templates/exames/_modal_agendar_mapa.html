@@ -1,0 +1,65 @@
+{# Agendar exames no MV — mapa de vagas.
+
+   Substitui os dois selects (data e turno) por uma grade: uma linha por exame
+   (o aparelho que o MV usa para ele), uma coluna por dia, e em cada dia a
+   manhã e a tarde com o número de vagas livres. A linha "Todos os exames" diz
+   quantos exames do pedido cabem em cada turno — é ali que se vê, antes de
+   escolher, quando não existe um dia só para tudo.
+
+   A escolha das vagas, a checagem de vaga repetida e o envio ao MV são os
+   mesmos de antes (POST /exames/agendar_mv); o que muda é a forma de escolher.
+   Script: static/js/agendar-mv-mapa.js. #}
+<div id="modalAgendarMapa" class="agm" aria-hidden="true">
+  <div class="agm__fundo" data-agm-fechar></div>
+  <div class="agm__caixa" role="dialog" aria-modal="true" aria-labelledby="agm-titulo">
+    <header class="agm__topo">
+      <div class="agm__quem">
+        <h2 id="agm-titulo">Agendar exames no MV</h2>
+        <span class="agm__sub"><strong id="agm-paciente">—</strong> <span id="agm-pedido"></span></span>
+      </div>
+      <span class="agm__espaco"></span>
+      <div class="agm__modo" role="group" aria-label="Como agendar">
+        <button type="button" data-agm-modo="junto" aria-pressed="true">Mesmo dia para todos</button>
+        <button type="button" data-agm-modo="separado" aria-pressed="false">Escolher por exame</button>
+      </div>
+      <button type="button" class="agm__fechar" data-agm-fechar aria-label="Fechar">&times;</button>
+    </header>
+
+    <div class="agm__corpo">
+      <section class="agm__mapa" aria-label="Vagas por dia e turno">
+        <div class="agm__barra">
+          <span class="agm__instrucao" id="agm-instrucao">Carregando as agendas do MV…</span>
+          <span class="agm__espaco"></span>
+          <button type="button" class="agm__sugestao" id="agm-sugestao" hidden></button>
+          <button type="button" class="agm__nav" id="agm-ant" aria-label="Dias anteriores">&#8249;</button>
+          <span class="agm__periodo" id="agm-periodo"></span>
+          <button type="button" class="agm__nav" id="agm-prox" aria-label="Próximos dias">&#8250;</button>
+        </div>
+        <p class="agm__aviso" id="agm-info" hidden></p>
+        <p class="agm__aviso agm__aviso--erro" id="agm-erro" role="alert" hidden></p>
+        <div class="agm__grade" id="agm-grade"></div>
+        <div class="agm__legenda">
+          <span><i class="agm-l agm-l--muitas"></i>muitas vagas</span>
+          <span><i class="agm-l agm-l--poucas"></i>poucas (até 5)</span>
+          <span><i class="agm-l agm-l--sem"></i>lotado / sem agenda</span>
+          <span><i class="agm-l agm-l--sel"></i>escolhido</span>
+          <span><i class="agm-l agm-l--javem"></i>paciente já vem</span>
+          <span>O número é quantas vagas livres o turno tem. Por ordem de chegada.</span>
+        </div>
+      </section>
+
+      <aside class="agm__resumo" aria-live="polite">
+        <div class="agm__resumo-topo">
+          <span class="agm__rotulo">Resumo</span>
+          <strong id="agm-res-titulo">—</strong>
+          <span id="agm-res-sub"></span>
+        </div>
+        <div class="agm__visitas" id="agm-visitas"></div>
+        <div class="agm__pe">
+          <button type="button" class="btn" data-agm-fechar>Cancelar</button>
+          <button type="button" class="btn btn--primary" id="agm-confirmar" disabled>Agendar no MV</button>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>

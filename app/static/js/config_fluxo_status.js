@@ -6,10 +6,13 @@
     let statusList = [];
     let transicoes = {};
     let expandidoId = null;
+    // Cirurgias e Exames têm fluxos próprios. O modo escolhido aqui vale para
+    // tudo nesta aba: o que se lista, o que se inclui e o que se exclui.
+    let modo = "cirurgia";
 
     async function carregar() {
         try {
-            const resp = await fetch("/configuracoes/fluxo_status");
+            const resp = await fetch("/configuracoes/fluxo_status?modo=" + encodeURIComponent(modo));
             const data = await resp.json();
             if (!data.success) throw new Error(data.error || "Erro ao carregar");
             statusList = data.status || [];
@@ -187,7 +190,7 @@
             const resp = await fetch("/configuracoes/fluxo_status/transicao", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ StatusOrigemID: origem, StatusDestinoID: destino })
+                body: JSON.stringify({ StatusOrigemID: origem, StatusDestinoID: destino, modo: modo })
             });
             const data = await resp.json();
             if (!data.success) throw new Error(data.error || "Erro ao incluir");
@@ -201,9 +204,10 @@
     }
 
     async function removerTransicao(origem, destino) {
-        if (!await confirmar("Excluir esta opção? O paciente não poderá mais ser enviado para \"" + getNomeStatus(destino) + "\" a partir de \"" + getNomeStatus(origem) + "\".")) return;
+        const lado = modo === "exames" ? "Exames" : "Cirurgias";
+        if (!await confirmar("Excluir esta opção em " + lado + "? O paciente não poderá mais ser enviado para \"" + getNomeStatus(destino) + "\" a partir de \"" + getNomeStatus(origem) + "\".\n\nO outro módulo não é afetado.")) return;
         try {
-            const resp = await fetch(`/configuracoes/fluxo_status/transicao?StatusOrigemID=${origem}&StatusDestinoID=${destino}`, { method: "DELETE" });
+            const resp = await fetch(`/configuracoes/fluxo_status/transicao?StatusOrigemID=${origem}&StatusDestinoID=${destino}&modo=${encodeURIComponent(modo)}`, { method: "DELETE" });
             const data = await resp.json();
             if (!data.success) throw new Error(data.error || "Erro ao excluir");
             if (transicoes[origem]) transicoes[origem] = transicoes[origem].filter(d => String(d) !== String(destino));
@@ -469,4 +473,27 @@
     window.abrirModalStatusEditar = abrirModalStatusEditar;
     window.salvarStatus = salvarStatus;
     window.removerTransicao = removerTransicao;
+    // Ponto de entrada do alternador Cirurgias/Exames (fim do arquivo).
+    window.trocarModoFluxo = function (novo) {
+        if (novo !== 'cirurgia' && novo !== 'exames') return;
+        modo = novo;
+        expandidoId = null;   // o card aberto é de outro fluxo
+        carregar();
+    };
 })();
+
+
+/* Alternador Cirurgias / Exames da aba Fluxo de status.
+
+   Fica fora do IIFE acima porque só precisa disparar o carregamento; o estado
+   do modo mora lá dentro, com quem monta as chamadas. */
+document.addEventListener("click", function (ev) {
+    const botao = ev.target.closest(".fluxo-modo__btn");
+    if (!botao) return;
+    document.querySelectorAll(".fluxo-modo__btn").forEach(function (b) {
+        b.classList.toggle("is-active", b === botao);
+    });
+    if (typeof window.trocarModoFluxo === "function") {
+        window.trocarModoFluxo(botao.getAttribute("data-modo"));
+    }
+});

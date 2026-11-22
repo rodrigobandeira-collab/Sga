@@ -4,6 +4,7 @@ import time
 from flask import (Blueprint, render_template, request, redirect, url_for,
                    flash, jsonify, session, make_response)
 from app.utils.decorators import login_required, perfil_required
+from app.utils.menus import menu_required
 from app.utils.database import get_mysql_connection
 from app.utils.convenios import filtro_sql as filtro_convenios
 from app.utils.sus import aplicar_filtro_sus, adicionar_filtro_sus_where_clause
@@ -19,11 +20,15 @@ _STATUS_COUNTS_TTL = 30.0
 
 
 def _limite_urgencia_aut():
-    """Horas de espera a partir das quais a guia é marcada como atrasada."""
-    try:
-        return int(os.environ.get("SGC_URGENT_HOURS", "20"))
-    except (TypeError, ValueError):
-        return 20
+    """Limites de alerta: um padrão e, por cima dele, o ajuste de cada etapa.
+
+    Era um número só para o sistema inteiro. Agora vem de Configurações ›
+    Tempos e alertas — etapas com ritmos diferentes ganham prazos diferentes.
+    O objeto devolvido ainda se comporta como inteiro onde o cabeçalho imprime
+    "esperando +Nh", então as telas que só queriam o padrão não mudaram.
+    """
+    from app.utils import tempos
+    return tempos.carregar()
 
 
 def _variante_status_aut(nome):
@@ -123,6 +128,49 @@ def _marcar_anexos_faltando(cards, cursor=None):
             conn.close()
 
 
+def _avisos_nos_cards(cards, cursor=None):
+    """Preenche AvisoMV, AvisoData, AvisoSala, AvisoSituacao e AvisoAtendimento."""
+    ids = sorted({c.get("SolicitacaoID") for c in cards if c.get("SolicitacaoID")})
+    if not ids:
+        return
+    marcas = ", ".join(["%s"] * len(ids))
+    sql = f"""SELECT SolicitacaoID, MAX(CirurgiaISN) AS Aviso FROM solicitacoes
+               WHERE SolicitacaoID IN ({marcas}) AND CirurgiaISN IS NOT NULL
+               GROUP BY SolicitacaoID"""
+    if cursor is not None:
+        cursor.execute(sql, ids)
+        linhas = cursor.fetchall()
+    else:
+        _c = get_mysql_connection(); _cur = _c.cursor(dictionary=True)
+        try:
+            _cur.execute(sql, ids)
+            linhas = _cur.fetchall()
+        finally:
+            _cur.close(); _c.close()
+    por_guia = {}
+    for r in linhas:
+        r = r if isinstance(r, dict) else {"SolicitacaoID": r[0], "Aviso": r[1]}
+        por_guia[r["SolicitacaoID"]] = r["Aviso"]
+    if not por_guia:
+        return
+    from app.utils import mv_cirurgia_mapa
+    mv = mv_cirurgia_mapa.dados_avisos(por_guia.values())
+    for c in cards:
+        aviso = por_guia.get(c.get("SolicitacaoID"))
+        if not aviso:
+            continue
+        c["AvisoMV"] = aviso
+        d = mv.get(int(aviso)) or {}
+        ini = d.get("inicio")
+        if ini:
+            # Aviso à meia-noite em cheio é aviso sem hora marcada.
+            c["AvisoData"] = ini.strftime("%d/%m/%Y" if (ini.hour, ini.minute) == (0, 0)
+                                          else "%d/%m/%Y %H:%M")
+        c["AvisoSala"] = d.get("sala") or ""
+        c["AvisoSituacao"] = d.get("situacao") or ""
+        c["AvisoAtendimento"] = d.get("atendimento")
+
+
 def _preparar_cards_sga(cards, urgent_hours, cursor=None):
     """Acrescenta aos cards o que o template do handoff espera.
 
@@ -139,11 +187,20 @@ def _preparar_cards_sga(cards, urgent_hours, cursor=None):
         print(f"[AUTORIZACAO] Falha ao contar anexos: {e}")
         anexos = {}
 
+    # Compatibilidade: quem ainda passar um inteiro continua funcionando.
+    from app.utils import tempos
+    limites = (urgent_hours if isinstance(urgent_hours, tempos.Alertas)
+               else tempos.Alertas(int(urgent_hours or 20)))
+
     for c in cards:
         c["AnexosCount"] = anexos.get(c.get("SolicitacaoID"), 0)
         segundos = c.get("DuracaoAtualSegundos") or 0
         horas = segundos / 3600 if segundos else 0
-        c["IsUrgente"] = horas >= urgent_hours
+        # Limite da ETAPA do card, não um número único da tela.
+        c["AlertaHoras"] = limites.horas(c.get("StatusID"), c.get("ConvenioCod"))
+        c["IsUrgente"] = limites.urgente(horas, c.get("StatusID"), c.get("ConvenioCod"))
+        # Cor do card pelo tamanho do atraso (Configurações › Tempos e alertas).
+        c["AtrasoFaixa"] = limites.faixa(horas, c.get("StatusID"), c.get("ConvenioCod"))
         # Mesma escala da tela de Solicitações. DuracaoAtual vinha de
         # formatar_segundos e parava em horas: "espera 547h" para uma guia
         # parada há três semanas.
@@ -155,7 +212,122 @@ def _preparar_cards_sga(cards, urgent_hours, cursor=None):
             exigencia += 1
 
     _marcar_anexos_faltando(cards, cursor)
+
+    # Nº do pedido e da autorização na operadora (app/utils/operadora.py).
+    try:
+        from app.utils import operadora
+        ids_op = [c.get("SolicitacaoID") for c in cards]
+        if cursor is not None:
+            nums = operadora.dados(cursor, ids_op)
+        else:
+            _c = get_mysql_connection(); _cur = _c.cursor(dictionary=True)
+            try:
+                nums = operadora.dados(_cur, ids_op)
+            finally:
+                _cur.close(); _c.close()
+        for c in cards:
+            n = nums.get(c.get("SolicitacaoID")) or {}
+            c["NumeroPedido"] = n.get("NumeroPedido")
+            c["NumeroAutorizacao"] = n.get("NumeroAutorizacao")
+    except Exception as e:
+        print(f"[AUTORIZACAO] números da operadora não lidos: {e}")
+
+    # Saúde Recife: o que a automação do portal fez com a guia (app/utils/sauderecife_auto.py).
+    try:
+        from app.utils import sauderecife_auto
+        ids_sr = [c.get("SolicitacaoID") for c in cards if str(c.get("ConvenioCod") or "") == str(sauderecife_auto.CONVENIO)]
+        if ids_sr:
+            if cursor is not None:
+                est = sauderecife_auto.estados(cursor, ids_sr)
+            else:
+                _c = get_mysql_connection(); _cur = _c.cursor(dictionary=True)
+                try:
+                    est = sauderecife_auto.estados(_cur, ids_sr)
+                finally:
+                    _cur.close(); _c.close()
+            for c in cards:
+                if c.get("SolicitacaoID") in est:
+                    c["PortalSR"] = est[c["SolicitacaoID"]]
+        if session.get("perfil_id") not in (1, 2):
+            for c in cards:
+                c["BloqueadoSR"] = sauderecife_auto.bloqueio(c.get("StatusID"), c.get("ConvenioCod"), (c.get("PortalSR") or {}).get("Etapa"))
+    except Exception as e:
+        print(f"[AUTORIZACAO] situação do portal Saúde Recife não lida: {e}")
+
+    # Aviso de cirurgia no MV: número, data agendada e atendimento (quando o
+    # paciente já foi admitido). O número fica em solicitacoes.CirurgiaISN; a
+    # data e o atendimento vêm do MV na hora, porque mudam lá (transferência,
+    # admissão) sem o SGC saber.
+    try:
+        _avisos_nos_cards(cards, cursor)
+    except Exception as e:
+        print(f"[AUTORIZACAO] aviso do MV não lido: {e}")
+
+    # Orientador responsável (app/utils/orientador.py).
+    try:
+        from app.utils import orientador
+        ids = [c.get("SolicitacaoID") for c in cards]
+        if cursor is not None:
+            vinc = orientador.da_solicitacao(cursor, ids)
+        else:
+            _c = get_mysql_connection(); _cur = _c.cursor(dictionary=True)
+            try:
+                vinc = orientador.da_solicitacao(_cur, ids)
+            finally:
+                _cur.close(); _c.close()
+        for c in cards:
+            c["OrientadorNome"] = (vinc.get(c.get("SolicitacaoID")) or {}).get("OrientadorNome")
+    except Exception as e:
+        print(f"[AUTORIZACAO] orientadores não lidos: {e}")
+
+    # Pedido de OPME da guia (app/routes/opme.py): etapa no card.
+    try:
+        from app.routes.opme import resumo_por_solicitacao
+        ids = [c.get("SolicitacaoID") for c in cards]
+        _c = get_mysql_connection(); _cur = _c.cursor(dictionary=True)
+        try:
+            opme = resumo_por_solicitacao(_cur, ids)
+            _c.commit()
+        finally:
+            _cur.close(); _c.close()
+        for c in cards:
+            c["Opme"] = opme.get(c.get("SolicitacaoID"))
+    except Exception as e:
+        print(f"[AUTORIZACAO] OPME não lido: {e}")
+
+    # Guia sem lateralidade não pode mudar de etapa. A marca aqui é só o aviso:
+    # quem recusa é mover_status, porque botão desabilitado não impede um POST.
+    # Sem cursor (as rotas de listagem não passam), abre um: com None a marca
+    # falhava em silêncio e nenhum card mostrava a falta do olho.
+    from app.utils import lateralidade, cid_tuss
+    _c = _cur = None
+    cur_marca = cursor
+    if cur_marca is None:
+        _c = get_mysql_connection(); _cur = cur_marca = _c.cursor(dictionary=True)
+    try:
+        lateralidade.marcar(cur_marca, cards)
+        cid_tuss.marcar(cur_marca, cards)
+    finally:
+        if _c is not None:
+            _cur.close(); _c.close()
+
     return urgentes, exigencia
+
+
+def _filtro_modo_medico(alias):
+    """(trecho " AND ...", params, chave) que prende a listagem às guias do
+    médico logado — ou dos médicos da secretária. Fora do modo médico, nada.
+
+    A tela "Solicitações" da secretária (secretaria.solicitacoes) reusa esta
+    listagem; o filtro mora aqui, e não só lá, para que nenhum caminho que
+    chegue a esta rota mostre guia de outro médico a quem está em modo médico.
+    """
+    from app.utils import modo_medico
+    ctx = modo_medico.contexto_medico()
+    if ctx is None:
+        return "", [], None
+    trecho, params = modo_medico.filtro_sql(ctx, alias)
+    return f" AND {trecho}", list(params), (trecho, tuple(str(p) for p in params))
 
 
 def _view_escolhida():
@@ -171,7 +343,10 @@ def _status_counts_cache_key(marcas_permitidas, termo_busca, filtros_medico,
     """Normaliza para str antes de ordenar - evita TypeError ao misturar int/str."""
     def _sort(vals):
         return tuple(sorted(str(x) for x in (vals or [])))
+    # Contagem de quem está em modo médico não pode servir à equipe (nem o
+    # contrário): o vínculo entra na chave.
     return (
+        _filtro_modo_medico("s")[2],
         _sort(marcas_permitidas),
         (termo_busca or "").strip().lower(),
         _sort(filtros_medico),
@@ -264,7 +439,7 @@ def _buscar_filtros_distintos(cursor, base_where, base_params, marcas_permitidas
 # -------------------------
 @bp.route("/mover_status", methods=["POST"])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("Solicitacao", "Autorizacao", "AutorizacaoOrientador")
 def mover_status():
     solicitacao_id = request.form.get("SolicitacaoID")
     novo_status = request.form.get("StatusID")
@@ -275,6 +450,42 @@ def mover_status():
     novo_status = int(novo_status)
     conn = get_mysql_connection()
     cursor = conn.cursor(dictionary=True, buffered=True)
+
+    # Nenhuma guia de cirurgia anda sem lateralidade. Ver app/utils/lateralidade.py
+    # para o porquê e para o que fica de fora (movimentação automática).
+    try:
+        from app.utils import lateralidade
+        if lateralidade.travada(cursor, solicitacao_id):
+            cursor.close(); conn.close()
+            return lateralidade.MSG, 400
+    except Exception as e:
+        print(f"[AUTORIZACAO] trava de lateralidade não avaliada: {e}")
+
+    # Sem CID a guia não entra no fluxo de autorização (app/utils/cid_tuss.py).
+    from app.utils import cid_tuss
+    if cid_tuss.travada(cursor, solicitacao_id, novo_status):
+        cursor.close(); conn.close()
+        return cid_tuss.MSG, 400
+
+    # Saúde Recife: a etapa que a integração do portal conduz não se move à mão (app/utils/sauderecife_auto.py).
+    # Administrador e gestor podem, para os casos que só se resolvem à mão.
+    try:
+        from app.utils import sauderecife_auto
+        if session.get("perfil_id") not in (1, 2):
+            sauderecife_auto.garantir(cursor)
+            _msg_sr = sauderecife_auto.bloqueio_da_guia(cursor, solicitacao_id)
+            if _msg_sr:
+                cursor.close(); conn.close()
+                return "❌ " + _msg_sr, 400
+    except Exception as e:
+        print(f"[AUTORIZACAO] bloqueio do Saúde Recife não avaliado: {e}")
+
+    # Etapa desativada em Configurações › Fluxo não recebe guias.
+    from app.utils import fluxo as _fluxo
+    _nome_inativo = _fluxo.status_inativo(cursor, novo_status)
+    if _nome_inativo:
+        cursor.close(); conn.close()
+        return _fluxo.msg_inativo(_nome_inativo), 400
 
     try:
         # ====================================================
@@ -328,18 +539,22 @@ def mover_status():
         # ====================================================
         transicao_permitida = False
         try:
+            # Modo CIRURGIA: as telas de autorização são do fluxo cirúrgico.
+            # Sem o filtro, uma etapa de exames entrava como destino válido.
+            from app.utils import fluxo
             cursor.execute(
-                "SELECT 1 FROM status_transicao WHERE StatusOrigemID=%s AND StatusDestinoID=%s LIMIT 1",
-                (status_atual, novo_status)
+                "SELECT 1 FROM status_transicao "
+                "WHERE StatusOrigemID=%s AND StatusDestinoID=%s AND Modo=%s LIMIT 1",
+                (status_atual, novo_status, fluxo.CIRURGIA)
             )
             transicao_permitida = cursor.fetchone() is not None
         except Exception as ex_regras:
             print(f"[MOVER_STATUS] Aviso: status_transicao não acessível ({ex_regras}), usando regras padrão")
             regras_fallback = {
-                2: [17, 18], 3: [17, 18], 4: [5, 12, 22, 23], 5: [6, 7],
+                2: [17, 18], 3: [17, 18], 4: [5, 12, 22, 23, 38], 5: [6, 7],
                 6: [8, 9, 10, 11, 13, 19], 7: [5], 8: [7], 9: [10, 12], 10: [12, 13],
                 11: [5, 24], 12: [13, 14, 24], 13: [6, 19], 16: [12, 5, 13],
-                18: [2], 17: [4], 19: [12], 21: [4], 22: [5, 12, 24], 23: [12, 24], 24: [4]
+                18: [2], 17: [4], 19: [12], 21: [4], 22: [5, 12, 24], 23: [12, 24], 24: [4], 37: [4], 38: [5]
             }
             transicao_permitida = (
                 status_atual in regras_fallback and novo_status in regras_fallback[status_atual]
@@ -364,6 +579,13 @@ def mover_status():
                        "obrigatórios que faltam: " + ", ".join(faltando))
                 print(msg)
                 return msg, 400
+
+        # Nº do pedido / da autorização, quando a etapa de destino os exige
+        # (Configurações › Nº da operadora).
+        from app.utils import operadora
+        msg = operadora.checar(cursor, solicitacao_id, novo_status)
+        if msg:
+            return "❌ " + msg, 400
 
         # ====================================================
         # 4️⃣ Calcula nova posição
@@ -450,6 +672,11 @@ def mover_status():
 
         conn.commit()
         print(f"[OK] Auditoria registrada: {status_atual_nome} → {status_novo_nome} ({acao_auditoria})")
+
+        # Quimio ocular: autorizada uma sessão, a seguinte já é pedida.
+        from app.utils import quimio
+        quimio.pedir_proximas_apos_etapa(conn, cursor, solicitacao_id,
+                                         usuario_id=usuario_id, usuario=usuario_nome)
         
         # Verifica se é SUS para redirecionar corretamente
         eh_sus = _solicitacao_eh_sus(solicitacao_id, cursor)
@@ -478,7 +705,7 @@ def mover_status():
 # ==========================================================
 @bp.route("/desfazer_status", methods=["POST"])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("Solicitacao", "Autorizacao", "AutorizacaoOrientador")
 def desfazer_status():
     import traceback
     from werkzeug.security import check_password_hash
@@ -578,10 +805,14 @@ def desfazer_status():
         # ======================================================
         # 🔹 Auditoria manual (contextual)
         # ======================================================
+        # `sso_user` nunca existiu aqui (sobra de outra versão): o desfazer
+        # chegava até o fim e caía no NameError, com rollback de tudo.
+        usuario_nome = (session.get("UsuarioNome") or (session.get("user") or {}).get("Nome")
+                        or f"usuário {usuario_id}")
         descricao_auditoria = (
             f"A última movimentação foi desfeita: "
             f"o status '{status_ultimo_nome}' foi removido e a solicitação retornou para '{status_anterior_nome}'. "
-            f"Ação realizada por {sso_user} em {datetime.now():%d/%m/%Y %H:%M:%S}."
+            f"Ação realizada por {usuario_nome} em {datetime.now():%d/%m/%Y %H:%M:%S}."
         )
 
         cursor.execute("""
@@ -608,6 +839,7 @@ def desfazer_status():
 
 
 @bp.route('/vincular_cirurgia', methods=['POST'])
+@login_required
 def vincular_cirurgia():
     solicitacao_id = request.form.get("SolicitacaoID")
     cirurgia_numero = request.form.get("CirurgiaNumero")
@@ -741,14 +973,78 @@ def _solicitacao_eh_sus(solicitacao_id, cursor):
 # -------------------------
 # Alterar status (rota usada pelo modal "Enviar para")
 # -------------------------
+@bp.route('/operadora/exigencias')
+@login_required
+def exigencias_operadora():
+    """Etapas que exigem nº do pedido / da autorização (para o modal "Enviar para")."""
+    from app.utils import operadora
+    conn = get_mysql_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cfg = operadora.config(cursor)
+    finally:
+        cursor.close()
+        conn.close()
+    # {campo: {"mostrar": [etapas], "obrigatorio": [etapas]}}
+    return jsonify({campo: {"mostrar": sorted(niveis),
+                            "obrigatorio": sorted(s for s, v in niveis.items()
+                                                  if v == operadora.OBRIGATORIO)}
+                    for campo, niveis in cfg.items()})
+
+
+@bp.route('/solicitacao/<solicitacao_id>/operadora', methods=['POST'])
+@login_required
+@perfil_required("Solicitacao", "Autorizacao", "AutorizacaoOrientador", "QuimioOcular")
+def salvar_numeros_operadora(solicitacao_id):
+    """Grava o nº do pedido e o nº da autorização. Corpo JSON: {pedido, autorizacao}."""
+    from app.utils import operadora
+    d = request.get_json(silent=True) or {}
+    usuario_nome = (session.get("UsuarioNome") or (session.get("user") or {}).get("Nome")
+                    or "Usuário")
+    conn = get_mysql_connection()
+    cursor = conn.cursor(dictionary=True, buffered=True)
+    try:
+        cursor.execute("SELECT 1 FROM solicitacoes WHERE SolicitacaoID = %s LIMIT 1", (solicitacao_id,))
+        if not cursor.fetchone():
+            return jsonify({"ok": False, "erro": "Solicitação não encontrada."}), 404
+        mudou = operadora.salvar(cursor, solicitacao_id, d.get("pedido"), d.get("autorizacao"),
+                                 usuario_nome)
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"ok": False, "erro": f"Não foi possível salvar: {e}"}), 500
+    finally:
+        cursor.close()
+        conn.close()
+    if mudou:
+        try:
+            auditar_acao(modulo="Autorizacao", acao="NUMEROS_OPERADORA",
+                         descricao=f"Números da operadora atualizados por {usuario_nome}: "
+                                   + ", ".join(mudou.keys()) + ".",
+                         solicitacao_id=solicitacao_id, campos=mudou, origem="SGC")
+        except Exception as e:
+            print(f"[AUTORIZACAO] auditoria números operadora: {e}")
+    return jsonify({"ok": True})
+
+
 @bp.route('/alterar_status', methods=['POST'])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("Solicitacao", "Autorizacao", "AutorizacaoOrientador")
 def alterar_status():
     """Encaminha POST para a rota correta baseado no referrer."""
     if "autorizacao_orientador" in (request.referrer or "") or "autorizacao_sus" in (request.referrer or ""):
         return autorizacao_orientador()
-    return autorizacao()
+    resposta = autorizacao()
+    # A tela de Quimio ocular usa os mesmos cards e o mesmo modal de status.
+    # autorizacao() responde com redirect para /autorizacao — e quem mudou a
+    # etapa na Quimio caía na Autorização, onde a quimio nem aparece. Volta para
+    # a mesma aba de onde veio.
+    from urllib.parse import urlparse
+    origem = urlparse(request.referrer or "")
+    if (origem.path.rstrip("/").endswith("/quimio")
+            and getattr(resposta, "status_code", 200) in (301, 302, 303)):
+        return redirect(origem.path + (f"?{origem.query}" if origem.query else ""))
+    return resposta
 
 
 # -------------------------
@@ -756,7 +1052,7 @@ def alterar_status():
 # -------------------------
 @bp.route('/autorizar', methods=['POST'])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("Solicitacao", "Autorizacao", "AutorizacaoOrientador")
 def autorizar():
     solicitacao_id = request.form.get('SolicitacaoID')
 
@@ -770,6 +1066,22 @@ def autorizar():
 
     conn = get_mysql_connection()
     cursor = conn.cursor(dictionary=True, buffered=True)
+
+    # Mesma trava do mover_status: "Autorizar agora" também tira a guia da etapa.
+    try:
+        from app.utils import lateralidade
+        if lateralidade.travada(cursor, solicitacao_id):
+            cursor.close(); conn.close()
+            flash(lateralidade.MSG, "error")
+            return redirect(request.referrer or url_for('agenda.agenda'))
+    except Exception as e:
+        print(f"[AUTORIZACAO] trava de lateralidade não avaliada: {e}")
+
+    from app.utils import cid_tuss
+    if cid_tuss.travada(cursor, solicitacao_id, 4):
+        cursor.close(); conn.close()
+        flash(cid_tuss.MSG, "error")
+        return redirect(request.referrer or url_for('solicitacao.solicitacao'))
 
     try:
         # Valida convênio obrigatório
@@ -919,9 +1231,34 @@ def autorizacao_test():
         return f"<h1>Erro no teste</h1><p>{str(e)}</p><pre>{traceback.format_exc()}</pre>", 500
 
 
+def _para_fluxo(f):
+    """GET de /autorizacao e /autorizacao_orientador abre o Fluxo de Autorização.
+
+    As duas telas viraram uma (fluxo_autorizacao). Links antigos e os
+    redirecionamentos de outras telas (agendar cirurgia, autorizar) continuam
+    apontando para cá; mandá-los ao Fluxo, com a mesma query, evita que a pessoa
+    caia numa tela que não está mais no menu. POST, contadores e o scroll
+    infinito (X-Partial) seguem pela rota antiga.
+    """
+    from functools import wraps
+
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if (request.method == "GET" and request.headers.get("X-Partial") != "1"
+                and request.args.get("partial") != "1"):
+            alvo = url_for("autorizacao.fluxo_autorizacao")
+            if request.query_string:
+                alvo += "?" + request.query_string.decode("utf-8", "ignore")
+            return redirect(alvo)
+        return f(*args, **kwargs)
+    return decorated
+
+
 @bp.route('/autorizacao', methods=['GET', 'POST'])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("Autorizacao")
+@menu_required("autorizacao")
+@_para_fluxo
 def autorizacao():
     print(f"[INFO] [AUTORIZACAO] Iniciando rota /autorizacao - Método: {request.method}")
     conn = None
@@ -967,6 +1304,15 @@ def autorizacao():
                 cursor.close()
                 conn.close()
                 return redirect(url_for('autorizacao.autorizacao'))
+
+            # Etapa desativada em Configurações › Fluxo não recebe guias.
+            from app.utils import fluxo as _fluxo
+            _nome_inativo = _fluxo.status_inativo(cursor, novo_status_id)
+            if _nome_inativo:
+                flash(_fluxo.msg_inativo(_nome_inativo), "error")
+                cursor.close()
+                conn.close()
+                return redirect(request.referrer or request.url)
 
             try:
                 # ====================================================
@@ -1049,6 +1395,58 @@ def autorizacao():
                         redirect_url += f"?status_id={status_id_atual}"
                     return redirect(redirect_url)
 
+                # Cirurgia Agendada só pelo "Agendar cirurgia" (cirurgia.agendar_cirurgia),
+                # que cria o aviso no MV. Mover à mão deixava a guia "agendada" sem
+                # aviso, e o acompanhamento do MV nunca a levaria a Realizada.
+                if int(novo_status_id) == 14:
+                    flash("Para Cirurgia Agendada use o botão Agendar cirurgia: ele cria o aviso no MV.", "error")
+                    cursor.close()
+                    conn.close()
+                    redirect_url = url_for('autorizacao.autorizacao')
+                    if status_id_atual:
+                        redirect_url += f"?status_id={status_id_atual}"
+                    return redirect(redirect_url)
+
+                # Sem CID a guia não entra no fluxo de autorização.
+                from app.utils import cid_tuss
+                if cid_tuss.travada(cursor, solicitacao_id, novo_status_id):
+                    flash(cid_tuss.MSG, "error")
+                    cursor.close()
+                    conn.close()
+                    redirect_url = url_for('autorizacao.autorizacao')
+                    if status_id_atual:
+                        redirect_url += f"?status_id={status_id_atual}"
+                    return redirect(redirect_url)
+
+                # Nº do pedido / da autorização: o modal "Enviar para" manda os
+                # dois campos; grava antes de conferir a exigência da etapa.
+                from app.utils import operadora
+                if "NumeroPedido" in request.form or "NumeroAutorizacao" in request.form:
+                    _atual = operadora.dados(cursor, [solicitacao_id]).get(solicitacao_id) or {}
+                    mudou_op = operadora.salvar(
+                        cursor, solicitacao_id,
+                        request.form.get("NumeroPedido", _atual.get("NumeroPedido")),
+                        request.form.get("NumeroAutorizacao", _atual.get("NumeroAutorizacao")),
+                        usuario_nome)
+                    conn.commit()
+                    if mudou_op:
+                        try:
+                            auditar_acao(modulo="Autorizacao", acao="NUMEROS_OPERADORA",
+                                         descricao=f"Números da operadora atualizados por {usuario_nome} "
+                                                   f"ao enviar para outra etapa: " + ", ".join(mudou_op.keys()) + ".",
+                                         solicitacao_id=solicitacao_id, campos=mudou_op, origem="SGC")
+                        except Exception as e:
+                            print(f"[AUTORIZACAO] auditoria números operadora: {e}")
+                msg_op = operadora.checar(cursor, solicitacao_id, novo_status_id)
+                if msg_op:
+                    flash(msg_op, "error")
+                    cursor.close()
+                    conn.close()
+                    redirect_url = url_for('autorizacao.autorizacao')
+                    if status_id_atual:
+                        redirect_url += f"?status_id={status_id_atual}"
+                    return redirect(redirect_url)
+
                 # ====================================================
                 # 🔹 Pega status atual e nome
                 # ====================================================
@@ -1113,14 +1511,25 @@ def autorizacao():
                 print(f"🧾 Auditoria registrada corretamente: {status_atual_nome} → {status_novo_nome}")
                 _STATUS_COUNTS_CACHE.clear()
 
+                # Quimio ocular: autorizada uma sessão, a seguinte já é pedida.
+                from app.utils import quimio
+                quimio.pedir_proximas_apos_etapa(conn, cursor, solicitacao_id,
+                                                 usuario_id=usuario_id, usuario=usuario_nome)
+
             except Exception as e:
                 conn.rollback()
                 print("[ERRO] Erro ao atualizar autorização:", e)
                 flash(f"Erro ao atualizar: {str(e)}", "error")
 
             finally:
-                cursor.close()
-                conn.close()
+                # Os desvios acima (convênio, CID, nº da operadora…) já fecham e
+                # retornam; fechar de novo devolvia a conexão duas vezes ao pool
+                # ("queue is full") e a tela respondia erro 500 no lugar do aviso.
+                for _obj in (cursor, conn):
+                    try:
+                        _obj.close()
+                    except Exception:
+                        pass
 
             redirect_url = url_for('autorizacao.autorizacao')
             redirect_url += f"?status_id={novo_status_id}"
@@ -1152,7 +1561,12 @@ def autorizacao():
         is_partial = request.args.get("partial") == "1"
 
         perfil_id = session.get("perfil_id") or session.get("PerfilID") or (session.get("user") or {}).get("PerfilID")
-        status_list = get_status_etapas_menu(cursor, "autorizacao", perfil_id) or get_status_etapas_tela(cursor, "autorizacao")
+        # A tela "Etapas" do painel (painel.etapas_fila) reusa esta rota com
+        # todas as etapas nas abas: ela deixa a lista pronta em g.
+        from flask import g
+        status_list = (g.get("aut_status_list")
+                       or get_status_etapas_menu(cursor, "autorizacao", perfil_id)
+                       or get_status_etapas_tela(cursor, "autorizacao"))
 
         # Filtro: apenas marcas permitidas, excluindo convênios SUS (129,130,131,132)
         marcas_sem_sus = [m for m in marcas_permitidas if m.upper() != 'SUS']
@@ -1165,6 +1579,15 @@ def autorizacao():
             base_where = f"WHERE s.ConvenioCod NOT IN (129, 130, 131, 132){filtro_convenios('s')} AND 1=0"
             base_params = []
             print(f"[AUTORIZACAO] Usuário sem marcas não-SUS - nenhum resultado")
+        # Quimio ocular só na tela dela (Tratamento Quimio Ocular), como em
+        # Solicitações: aqui cada aplicação virava mais um card em Documentação.
+        trecho_quimio, params_quimio = _fora_quimio(cursor, "s")
+        base_where += trecho_quimio
+        base_params.extend(params_quimio)
+        # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
+        trecho_med, params_med, _ = _filtro_modo_medico("s")
+        base_where += trecho_med
+        base_params.extend(params_med)
         if termo_busca:
             like = f"%{termo_busca.lower()}%"
             base_where += """
@@ -1477,8 +1900,11 @@ def autorizacao():
         # Scroll infinito: a próxima página vai no sentinel e, nas requisições
         # parciais, no cabeçalho X-Next-Url.
         proxima_url = None
+        rota_atual = g.get("aut_rota", "autorizacao.autorizacao")
         if page < total_paginas:
-            proxima_url = url_for("autorizacao.autorizacao", status_id=status_id_final,
+            proxima_url = url_for(rota_atual, status_id=status_id_final,
+                                  medico=filtros_medico or None, convenio=filtros_convenio or None,
+                                  empresa=filtros_empresa or None, marca=filtros_marca or None,
                                   view=view, page=page + 1, busca=termo_busca or None)
 
         contexto = dict(
@@ -1490,16 +1916,22 @@ def autorizacao():
             empresas=filtros_disponiveis["empresas"],
             marcas=filtros_disponiveis["marcas"],
             status_id=status_id_final,
-            titulo="Autorização de Pacientes",
-            active_menu="autorizacao",
-            rota_atual="autorizacao.autorizacao",
-            rota_contadores="autorizacao.autorizacao_contadores",
+            titulo=g.get("aut_titulo", "Autorização de Pacientes"),
+            active_menu=g.get("aut_menu", "autorizacao"),
+            rota_atual=rota_atual,
+            rota_contadores=g.get("aut_rota_contadores", "autorizacao.autorizacao_contadores"),
+            fases=g.get("aut_fases"),
+            # Modo médico/secretária só consulta (o before_request barra os
+            # POSTs); a lista esconde os botões que gravariam.
+            somente_leitura=bool(g.get("aut_somente_leitura") or _filtro_modo_medico("s")[2] is not None),
+            pode_inserir=bool(g.get("aut_pode_inserir")),
+            medicos_insercao=g.get("aut_medicos_insercao") or [],
             view=view,
             busca=termo_busca or "",
             total_registros=total_registros,
             total_urgentes=total_urgentes,
             total_exigencia=total_exigencia,
-            urgent_hours=urgent_hours,
+            urgent_hours=int(urgent_hours),
             proxima_url=proxima_url,
         )
 
@@ -1548,7 +1980,8 @@ def autorizacao():
 
 @bp.route("/autorizacao/contadores", methods=["GET"])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("Autorizacao")
+@menu_required("autorizacao")
 def autorizacao_contadores():
     try:
         conn = get_mysql_connection()
@@ -1570,6 +2003,15 @@ def autorizacao_contadores():
         else:
             base_where = f"WHERE p.ConvenioCod NOT IN (129, 130, 131, 132){filtro_convenios('p')} AND 1=0"
             base_params = []
+        # Quimio ocular só na tela dela (Tratamento Quimio Ocular), como em
+        # Solicitações: aqui cada aplicação virava mais um card em Documentação.
+        trecho_quimio, params_quimio = _fora_quimio(cursor, "p")
+        base_where += trecho_quimio
+        base_params.extend(params_quimio)
+        # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
+        trecho_med, params_med, _ = _filtro_modo_medico("p")
+        base_where += trecho_med
+        base_params.extend(params_med)
 
         if termo_busca:
             like = f"%{termo_busca.lower()}%"
@@ -1638,7 +2080,7 @@ TELAS_PADRAO = ['autorizacao', 'autorizacao_orientador', 'autorizacao_sus', 'aut
 
 @bp.route('/tela/<tela_slug>', methods=['GET', 'POST'])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("Autorizacao")
 def autorizacao_tela(tela_slug):
     """
     Rota genérica para telas configuradas em Menus de Etapa.
@@ -1651,7 +2093,7 @@ def autorizacao_tela(tela_slug):
 
 @bp.route("/tela/<tela_slug>/contadores", methods=["GET"])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("Autorizacao")
 def autorizacao_tela_contadores(tela_slug):
     """Contadores para telas customizadas (mesma lógica de autorizacao, filtro convênio)."""
     if tela_slug in TELAS_PADRAO:
@@ -1713,6 +2155,15 @@ def _render_autorizacao_tela(tela_slug):
         else:
             base_where = f"WHERE s.ConvenioCod NOT IN (129, 130, 131, 132){filtro_convenios('s')} AND 1=0"
             base_params = []
+        # Quimio ocular só na tela dela (Tratamento Quimio Ocular), como em
+        # Solicitações: aqui cada aplicação virava mais um card em Documentação.
+        trecho_quimio, params_quimio = _fora_quimio(cursor, "s")
+        base_where += trecho_quimio
+        base_params.extend(params_quimio)
+        # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
+        trecho_med, params_med, _ = _filtro_modo_medico("s")
+        base_where += trecho_med
+        base_params.extend(params_med)
 
         if termo_busca:
             like = f"%{termo_busca.lower()}%"
@@ -2020,6 +2471,15 @@ def _get_autorizacao_tela_contadores(tela_slug):
         else:
             base_where = f"WHERE p.ConvenioCod NOT IN (129, 130, 131, 132){filtro_convenios('p')} AND 1=0"
             base_params = []
+        # Quimio ocular só na tela dela (Tratamento Quimio Ocular), como em
+        # Solicitações: aqui cada aplicação virava mais um card em Documentação.
+        trecho_quimio, params_quimio = _fora_quimio(cursor, "p")
+        base_where += trecho_quimio
+        base_params.extend(params_quimio)
+        # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
+        trecho_med, params_med, _ = _filtro_modo_medico("p")
+        base_where += trecho_med
+        base_params.extend(params_med)
         if termo_busca:
             like = f"%{termo_busca.lower()}%"
             base_where += """
@@ -2077,7 +2537,9 @@ def _get_autorizacao_tela_contadores(tela_slug):
 
 @bp.route('/autorizacao_orientador', methods=['GET', 'POST'])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("AutorizacaoOrientador")
+@menu_required("autorizacao_orientador")
+@_para_fluxo
 def autorizacao_orientador():
     try:
         conn = get_mysql_connection()
@@ -2119,6 +2581,15 @@ def autorizacao_orientador():
                 conn.close()
                 return redirect(url_for('autorizacao.autorizacao_orientador'))
 
+            # Etapa desativada em Configurações › Fluxo não recebe guias.
+            from app.utils import fluxo as _fluxo
+            _nome_inativo = _fluxo.status_inativo(cursor, novo_status_id)
+            if _nome_inativo:
+                flash(_fluxo.msg_inativo(_nome_inativo), "error")
+                cursor.close()
+                conn.close()
+                return redirect(request.referrer or request.url)
+
             try:
                 usuario_id = session.get("UsuarioID") or session.get("usuario_id") or (session.get("user") or {}).get("UsuarioID")
                 usuario_nome = session.get("UsuarioNome") or (session.get("user") or {}).get("Nome") or "Usuário Desconhecido"
@@ -2151,6 +2622,58 @@ def autorizacao_orientador():
                 sol = cursor.fetchone()
                 if not sol or not sol.get("ConvenioCod") or sol.get("ConvenioCod") == 0:
                     flash("Obrigatório informar o convênio na solicitação antes de enviar o paciente para qualquer etapa. Use Editar para incluir o convênio.", "error")
+                    cursor.close()
+                    conn.close()
+                    redirect_url = url_for('autorizacao.autorizacao_orientador')
+                    if status_id_atual:
+                        redirect_url += f"?status_id={status_id_atual}"
+                    return redirect(redirect_url)
+
+                # Cirurgia Agendada só pelo "Agendar cirurgia" (cirurgia.agendar_cirurgia),
+                # que cria o aviso no MV. Mover à mão deixava a guia "agendada" sem
+                # aviso, e o acompanhamento do MV nunca a levaria a Realizada.
+                if int(novo_status_id) == 14:
+                    flash("Para Cirurgia Agendada use o botão Agendar cirurgia: ele cria o aviso no MV.", "error")
+                    cursor.close()
+                    conn.close()
+                    redirect_url = url_for('autorizacao.autorizacao_orientador')
+                    if status_id_atual:
+                        redirect_url += f"?status_id={status_id_atual}"
+                    return redirect(redirect_url)
+
+                # Sem CID a guia não entra no fluxo de autorização.
+                from app.utils import cid_tuss
+                if cid_tuss.travada(cursor, solicitacao_id, novo_status_id):
+                    flash(cid_tuss.MSG, "error")
+                    cursor.close()
+                    conn.close()
+                    redirect_url = url_for('autorizacao.autorizacao_orientador')
+                    if status_id_atual:
+                        redirect_url += f"?status_id={status_id_atual}"
+                    return redirect(redirect_url)
+
+                # Nº do pedido / da autorização: o modal "Enviar para" manda os
+                # dois campos; grava antes de conferir a exigência da etapa.
+                from app.utils import operadora
+                if "NumeroPedido" in request.form or "NumeroAutorizacao" in request.form:
+                    _atual = operadora.dados(cursor, [solicitacao_id]).get(solicitacao_id) or {}
+                    mudou_op = operadora.salvar(
+                        cursor, solicitacao_id,
+                        request.form.get("NumeroPedido", _atual.get("NumeroPedido")),
+                        request.form.get("NumeroAutorizacao", _atual.get("NumeroAutorizacao")),
+                        usuario_nome)
+                    conn.commit()
+                    if mudou_op:
+                        try:
+                            auditar_acao(modulo="Autorizacao", acao="NUMEROS_OPERADORA",
+                                         descricao=f"Números da operadora atualizados por {usuario_nome} "
+                                                   f"ao enviar para outra etapa: " + ", ".join(mudou_op.keys()) + ".",
+                                         solicitacao_id=solicitacao_id, campos=mudou_op, origem="SGC")
+                        except Exception as e:
+                            print(f"[AUTORIZACAO] auditoria números operadora: {e}")
+                msg_op = operadora.checar(cursor, solicitacao_id, novo_status_id)
+                if msg_op:
+                    flash(msg_op, "error")
                     cursor.close()
                     conn.close()
                     redirect_url = url_for('autorizacao.autorizacao_orientador')
@@ -2210,8 +2733,14 @@ def autorizacao_orientador():
                 traceback.print_exc()
                 flash(f"Erro ao atualizar status: {str(e)}", "error")
             finally:
-                cursor.close()
-                conn.close()
+                # Os desvios acima (convênio, CID, nº da operadora…) já fecham e
+                # retornam; fechar de novo devolvia a conexão duas vezes ao pool
+                # ("queue is full") e a tela respondia erro 500 no lugar do aviso.
+                for _obj in (cursor, conn):
+                    try:
+                        _obj.close()
+                    except Exception:
+                        pass
 
             redirect_url = url_for('autorizacao.autorizacao_orientador')
             redirect_url += f"?status_id={novo_status_id}"
@@ -2261,6 +2790,15 @@ def autorizacao_orientador():
             base_where = f"WHERE s.ConvenioCod NOT IN (129, 130, 131, 132){filtro_convenios('s')} AND 1=0"
             base_params = []
             print(f"[AUTORIZACAO_ORIENTADOR] Usuário sem marcas não-SUS - nenhum resultado")
+        # Quimio ocular só na tela dela (Tratamento Quimio Ocular), como em
+        # Solicitações: aqui cada aplicação virava mais um card em Documentação.
+        trecho_quimio, params_quimio = _fora_quimio(cursor, "s")
+        base_where += trecho_quimio
+        base_params.extend(params_quimio)
+        # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
+        trecho_med, params_med, _ = _filtro_modo_medico("s")
+        base_where += trecho_med
+        base_params.extend(params_med)
         if termo_busca:
             like = f"%{termo_busca.lower()}%"
             base_where += """
@@ -2576,6 +3114,8 @@ def autorizacao_orientador():
         proxima_url = None
         if page < total_paginas:
             proxima_url = url_for("autorizacao.autorizacao_orientador", status_id=status_id_final,
+                                  medico=filtros_medico or None, convenio=filtros_convenio or None,
+                                  empresa=filtros_empresa or None, marca=filtros_marca or None,
                                   view=view, page=page + 1, busca=termo_busca or None)
 
         contexto = dict(
@@ -2596,7 +3136,7 @@ def autorizacao_orientador():
             total_registros=total_registros,
             total_urgentes=total_urgentes,
             total_exigencia=total_exigencia,
-            urgent_hours=urgent_hours,
+            urgent_hours=int(urgent_hours),
             proxima_url=proxima_url,
         )
 
@@ -2617,7 +3157,8 @@ def autorizacao_orientador():
 
 @bp.route("/autorizacao_orientador/contadores", methods=["GET"])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("AutorizacaoOrientador")
+@menu_required("autorizacao_orientador")
 def autorizacao_orientador_contadores():
     try:
         conn = get_mysql_connection()
@@ -2638,6 +3179,15 @@ def autorizacao_orientador_contadores():
         else:
             base_where = f"WHERE p.ConvenioCod NOT IN (129, 130, 131, 132){filtro_convenios('p')} AND 1=0"
             base_params = []
+        # Quimio ocular só na tela dela (Tratamento Quimio Ocular), como em
+        # Solicitações: aqui cada aplicação virava mais um card em Documentação.
+        trecho_quimio, params_quimio = _fora_quimio(cursor, "p")
+        base_where += trecho_quimio
+        base_params.extend(params_quimio)
+        # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
+        trecho_med, params_med, _ = _filtro_modo_medico("p")
+        base_where += trecho_med
+        base_params.extend(params_med)
 
         if termo_busca:
             like = f"%{termo_busca.lower()}%"
@@ -2699,6 +3249,7 @@ def autorizacao_orientador_contadores():
 # -------------------------
 @bp.route('/autorizacao_sus_orientador', methods=['GET', 'POST'])
 @login_required
+@menu_required("autorizacao_sus_orientador")
 def autorizacao_sus_orientador():
     """Página baseada em autorizacao_orientador mas com status SUS"""
     try:
@@ -2752,6 +3303,15 @@ def autorizacao_sus_orientador():
                 if status_id_atual:
                     redirect_url += f"?status_id={status_id_atual}"
                 return redirect(redirect_url)
+
+            # Etapa desativada em Configurações › Fluxo não recebe guias.
+            from app.utils import fluxo as _fluxo
+            _nome_inativo = _fluxo.status_inativo(cursor, novo_status_id)
+            if _nome_inativo:
+                flash(_fluxo.msg_inativo(_nome_inativo), "error")
+                cursor.close()
+                conn.close()
+                return redirect(request.referrer or request.url)
 
             try:
                 usuario_id = (
@@ -2906,8 +3466,14 @@ def autorizacao_sus_orientador():
                 traceback.print_exc()
                 flash(f"Erro ao atualizar status: {str(e)}", "error")
             finally:
-                cursor.close()
-                conn.close()
+                # Os desvios acima (convênio, CID, nº da operadora…) já fecham e
+                # retornam; fechar de novo devolvia a conexão duas vezes ao pool
+                # ("queue is full") e a tela respondia erro 500 no lugar do aviso.
+                for _obj in (cursor, conn):
+                    try:
+                        _obj.close()
+                    except Exception:
+                        pass
             
             # Redireciona para o NOVO status (onde o card foi movido)
             redirect_url = url_for('autorizacao.autorizacao_sus_orientador')
@@ -3020,7 +3586,7 @@ def autorizacao_sus_orientador():
                     status_counts[status_id] = total
                     print(f"[AUTORIZACAO_SUS_ORIENTADOR] Contador processado: StatusID={status_id}, total={total}")
                 # Garante que todos os status SUS tenham entrada (mesmo que 0)
-                status_ids_sus = [1, 4, 6, 9, 11, 12, 25, 26, 14, 16, 20, 15]
+                status_ids_sus = [1, 4, 6, 9, 11, 12, 25, 26, 14, 16, 15]
                 for status_id in status_ids_sus:
                     if status_id not in status_counts:
                         status_counts[status_id] = 0
@@ -3237,6 +3803,8 @@ def autorizacao_sus_orientador():
         proxima_url = None
         if page < total_paginas:
             proxima_url = url_for("autorizacao.autorizacao_sus_orientador", status_id=status_id_final,
+                                  medico=filtros_medico or None, convenio=filtros_convenio or None,
+                                  empresa=filtros_empresa or None, marca=filtros_marca or None,
                                   view=view, page=page + 1, busca=termo_busca or None)
 
         contexto = dict(
@@ -3257,7 +3825,7 @@ def autorizacao_sus_orientador():
             total_registros=total_registros,
             total_urgentes=total_urgentes,
             total_exigencia=total_exigencia,
-            urgent_hours=urgent_hours,
+            urgent_hours=int(urgent_hours),
             proxima_url=proxima_url,
         )
 
@@ -3280,6 +3848,7 @@ def autorizacao_sus_orientador():
 
 @bp.route("/autorizacao_sus_orientador/contadores", methods=["GET"])
 @login_required
+@menu_required("autorizacao_sus_orientador")
 def autorizacao_sus_orientador_contadores():
     """Endpoint para buscar contadores de status SUS Orientador"""
     try:
@@ -3356,7 +3925,7 @@ def autorizacao_sus_orientador_contadores():
             status_counts[status_id] = total
             print(f"[AUTORIZACAO_SUS_ORIENTADOR_CONTADORES] StatusID={status_id}, total={total}")
             # Garante que todos os status SUS tenham entrada (mesmo que 0)
-            status_ids_sus = [1, 2, 4, 6, 9, 11, 12, 25, 26, 14, 20, 15]
+            status_ids_sus = [1, 2, 4, 6, 9, 11, 12, 25, 26, 14, 15]
             for status_id in status_ids_sus:
                 if status_id not in status_counts:
                     status_counts[status_id] = 0
@@ -4047,7 +4616,7 @@ def requisicoes_vinculadas_list():
 # ==========================================================
 @bp.route('/pesquisa_solicitacao')
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("Solicitacao", "Autorizacao", "AutorizacaoOrientador")
 def pesquisa_solicitacao():
     termo = request.args.get("q", "").strip()
 
@@ -4229,7 +4798,8 @@ def pesquisa_solicitacao():
 # -------------------------
 @bp.route('/autorizacao_sus', methods=['GET', 'POST'])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("Autorizacao")
+@menu_required("autorizacao_sus")
 def autorizacao_sus():
     """Redireciona para autorizacao_sus_orientador - página SUS unificada"""
     # Redireciona para a página SUS Orientador mantendo parâmetros
@@ -4270,6 +4840,15 @@ def autorizacao_sus():
                 cursor.close()
                 conn.close()
                 return redirect(url_for('autorizacao.autorizacao_sus'))
+
+            # Etapa desativada em Configurações › Fluxo não recebe guias.
+            from app.utils import fluxo as _fluxo
+            _nome_inativo = _fluxo.status_inativo(cursor, novo_status_id)
+            if _nome_inativo:
+                flash(_fluxo.msg_inativo(_nome_inativo), "error")
+                cursor.close()
+                conn.close()
+                return redirect(request.referrer or request.url)
 
             try:
                 usuario_id = (
@@ -5156,7 +5735,8 @@ def autorizacao_sus():
 
 @bp.route("/autorizacao_sus/contadores", methods=["GET"])
 @login_required
-@perfil_required("Solicitacao")
+@perfil_required("Autorizacao")
+@menu_required("autorizacao_sus")
 def autorizacao_sus_contadores():
     """Redireciona para autorizacao_sus_orientador/contadores"""
     return redirect(url_for('autorizacao.autorizacao_sus_orientador_contadores'))
@@ -5233,7 +5813,7 @@ def autorizacao_sus_contadores():
                 continue
         # Garante que todos os status SUS tenham contador (mesmo que 0)
         # IMPORTANTE: Inclui StatusID=2 (Solicitada) que é o status inicial
-        sus_status_ids = [2, 4, 5, 9, 25, 26, 14, 20, 15]
+        sus_status_ids = [2, 4, 5, 9, 25, 26, 14, 15]
         for status_id in sus_status_ids:
             if status_id not in status_counts:
                 status_counts[status_id] = 0
@@ -5253,3 +5833,96 @@ def autorizacao_sus_contadores():
         if conn:
             conn.close()
         return jsonify({"status_counts": {}})
+
+
+# ==========================================================
+# 🔹 Fluxo de Autorização — Autorização + Orientador numa tela só
+# ==========================================================
+# As etapas viram FASES (o caminho da guia) e, dentro de cada fase, as etapas.
+# Com as duas telas somadas são ~20 etapas; numa fila de abas só, metade ficava
+# fora da vista. Duas linhas curtas — "onde no caminho" e "em qual etapa" —
+# mostram tudo sem rolar. Etapa fora destas listas cai em "Outras".
+FASES_FLUXO = [
+    ("entrada", "Entrada e documentação", (1, 2, 3, 4, 38, 5, 25, 28, 29, 30)),
+    ("operadora", "Na operadora", (6, 7, 8, 21, 22, 31, 13, 19)),
+    ("autorizadas", "Autorizadas", (9, 10, 32, 23, 33, 34)),
+    ("agendamento", "Agendamento", (12, 14, 20, 18, 26)),
+    ("encerradas", "Encerradas", (15, 16, 17, 11, 24, 37)),
+]
+
+
+def _etapas_fluxo(cursor, perfil_id):
+    """Etapas das duas telas que o perfil enxerga, sem repetir, e as fases."""
+    from app.utils.modo import modulos_do_usuario
+    from app.utils.menus import telas_bloqueadas
+    mods = set(modulos_do_usuario() or [])
+    bloq = set(telas_bloqueadas(perfil_id) or [])
+    vistas = {}
+    for modulo, tela in (("Autorizacao", "autorizacao"), ("AutorizacaoOrientador", "autorizacao_orientador")):
+        if (mods and modulo not in mods) or tela in bloq:
+            continue
+        for s in (get_status_etapas_menu(cursor, tela, perfil_id) or get_status_etapas_tela(cursor, tela)):
+            vistas.setdefault(s["StatusID"], s["StatusNome"])
+    fases, usadas = [], set()
+    for slug, nome, ids in FASES_FLUXO:
+        etapas = [{"StatusID": i, "StatusNome": vistas[i]} for i in ids if i in vistas]
+        usadas.update(ids)
+        if etapas:
+            fases.append({"slug": slug, "nome": nome, "etapas": etapas})
+    outras = [{"StatusID": i, "StatusNome": n} for i, n in vistas.items() if i not in usadas]
+    if outras:
+        fases.append({"slug": "outras", "nome": "Outras", "etapas": outras})
+    status_list = [e for f in fases for e in f["etapas"]]
+    return status_list, fases
+
+
+def _fora_quimio(cursor, alias):
+    """Trecho SQL que tira os procedimentos de quimio ocular. Falha = nada sai."""
+    try:
+        from app.utils import quimio
+        return quimio.filtro_fora_das_solicitacoes(cursor, alias)
+    except Exception as e:
+        print(f"[AUTORIZACAO] filtro de quimio indisponível: {e}")
+        return "", []
+
+
+@bp.route('/fluxo_autorizacao', methods=['GET', 'POST'])
+@login_required
+@perfil_required("Autorizacao", "AutorizacaoOrientador")
+def fluxo_autorizacao():
+    """Autorização e Autorização Orientador numa tela só (a listagem da Autorização)."""
+    import inspect
+    from flask import g
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    try:
+        perfil_id = session.get("perfil_id") or session.get("PerfilID") or (session.get("user") or {}).get("PerfilID")
+        g.aut_status_list, g.aut_fases = _etapas_fluxo(cur, perfil_id)
+    finally:
+        cur.close()
+        conn.close()
+    if not g.aut_status_list:
+        flash("Seu perfil não tem etapas de autorização liberadas.", "error")
+        return redirect(url_for("core.index"))
+    g.aut_titulo = "Fluxo de Autorização"
+    g.aut_menu = "fluxo_autorizacao"
+    g.aut_rota = "autorizacao.fluxo_autorizacao"
+    g.aut_rota_contadores = "autorizacao.fluxo_autorizacao_contadores"
+    resposta = inspect.unwrap(autorizacao)()
+    # Depois de mover a etapa a Autorização redireciona para si mesma; aqui a
+    # pessoa continua no Fluxo, na aba de destino.
+    if getattr(resposta, "status_code", 200) in (301, 302, 303):
+        from urllib.parse import urlparse
+        destino = urlparse(resposta.headers.get("Location") or "")
+        if destino.path.rstrip("/").endswith("/autorizacao"):
+            resposta.headers["Location"] = url_for("autorizacao.fluxo_autorizacao") + (
+                f"?{destino.query}" if destino.query else "")
+    return resposta
+
+
+@bp.route('/fluxo_autorizacao/contadores', methods=['GET'])
+@login_required
+@perfil_required("Autorizacao", "AutorizacaoOrientador")
+def fluxo_autorizacao_contadores():
+    import inspect
+    return inspect.unwrap(autorizacao_contadores)()

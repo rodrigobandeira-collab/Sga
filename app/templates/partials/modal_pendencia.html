@@ -54,6 +54,13 @@ console.log("🟠 Script de pendência carregado.");
 // 🔹 Função Toast
 // ======================================================
 function showToast(msg, tipo = "sucesso") {
+    // As telas que usam este modal não carregam toast.css: o .toast criado
+    // abaixo ficava invisível e a pessoa achava que o botão não fazia nada.
+    // O aviso do sistema (dialogo.js) existe em todas as bases.
+    if (typeof window.notificar === "function") {
+        window.notificar({ titulo: msg, tom: tipo === "erro" ? "erro" : "ok" });
+        return;
+    }
     const toast = document.createElement("div");
     toast.className = `toast ${tipo === "erro" ? "erro" : ""}`;
     toast.textContent = msg;
@@ -71,7 +78,13 @@ function showToast(msg, tipo = "sucesso") {
 // ======================================================
 function moverCardDeAba(solicitacaoId, novoStatus) {
     const card = document.querySelector(`.card[data-solicitacao='${solicitacaoId}']`);
-    if (!card) return;
+    if (!card) {
+        // Telas em lista (autorização, quimio, fila de exames) não têm as colunas
+        // abaixo: recarrega para a guia sair da etapa antiga.
+        if (typeof atualizarCards === "function") atualizarCards();
+        else setTimeout(() => location.reload(), 900);
+        return;
+    }
 
     const containers = {
         7: "#coluna-pendentes",
@@ -118,6 +131,12 @@ async function abrirModalPendencia(solicitacaoId, statusId) {
 // ======================================================
 // 🔹 Execução central das ações
 // ======================================================
+const MSG_PENDENCIA = {
+    7: "A guia está em Pendente.",
+    21: "Pendência resolvida. A guia foi para Pendência Resolvida.",
+    6: "Resolução confirmada.",
+};
+
 async function executarAcaoPendencia(url, solicitacaoId, body) {
     const resp = await fetch(url, {
         method: "POST",
@@ -129,7 +148,7 @@ async function executarAcaoPendencia(url, solicitacaoId, body) {
     modal.style.display = "none";
 
     if (data.success) {
-        showToast(data.mensagem, "sucesso");
+        showToast(data.mensagem || MSG_PENDENCIA[data.novo_status] || "Pendência atualizada.", "sucesso");
         if (data.novo_status) moverCardDeAba(solicitacaoId, data.novo_status);
     } else {
         showToast("❌ " + (data.error || "Erro desconhecido."), "erro");

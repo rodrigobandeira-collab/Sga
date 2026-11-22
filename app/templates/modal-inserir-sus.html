@@ -13,9 +13,9 @@
             <input type="text" id="data_solicitacao_preview_sus" readonly>
 
             <!-- PACIENTE -->
-            <label for="paciente_busca_sus">Paciente (nome ou prontuário)</label>
+            <label for="paciente_busca_sus">Paciente (nome, CPF ou código MV)</label>
             <div class="campo-busca">
-                <input type="text" id="paciente_busca_sus" placeholder="Buscar paciente por código ou nome"
+                <input type="text" id="paciente_busca_sus" placeholder="Nome, CPF ou código MV"
                     autocomplete="off" required>
                 <button type="button" id="btn-limpar-paciente-sus" title="Limpar">×</button>
                 <ul id="lista_paciente_sus" class="lista-opcoes"></ul>
@@ -71,11 +71,12 @@
 
             <!-- LATERALIDADE -->
             <label for="lateralidade_sus">Lateralidade</label>
+            <!-- Só OD ou OE, como no resto do sistema: dois olhos são dois
+                 procedimentos, uma linha cada, com o seu lado. -->
             <select id="lateralidade_sus" required>
                 <option value="">Selecione</option>
                 <option value="OD">OD</option>
                 <option value="OE">OE</option>
-                <option value="AO">AO</option>
             </select>
 
             <!-- MARCA (fixa como SUS) -->

@@ -1,6 +1,6 @@
 {% extends "base_sga.html" %}
 {% set active = 'painel_etapas' %}
-{% block title %}Painel por etapa · SGA{% endblock %}
+{% block title %}Painel por etapa · SGA Max Day{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
@@ -13,15 +13,27 @@
       <div class="page-title-row">
         <h1 class="page-title">Painel por etapa</h1>
       </div>
+      {# Os ids existem para a atualização automática da tela cheia poder
+         repintar estes números sem recarregar a página (static/js/painel.js). #}
       <div class="page-counters">
-        <span><strong>{{ total_geral }}</strong> {{ escopo_label }} no período</span>
+        <span><strong id="pc-total">{{ total_geral }}</strong> {{ escopo_label }} {{ 'em cada etapa agora' if visao == 'atual' else 'no período' }}</span>
         <span class="sep"></span>
-        <span class="is-alert">{{ total_atrasadas }} paradas há mais de 20 dias</span>
+        <span class="is-alert"><span id="pc-atrasadas">{{ total_atrasadas }}</span> paradas há mais de 20 dias</span>
         <span class="sep"></span>
         <span>{{ periodo_label }}</span>
       </div>
     </div>
     <div class="page-actions">
+      {# Histórico = o que ENTROU em cada etapa no período; Status atual = onde
+         cada solicitação está agora, com o tempo dentro da etapa. #}
+      <div class="viewtoggle" role="group" aria-label="Visão">
+        <a class="viewtoggle__btn {% if visao != 'atual' %}is-active{% endif %}"
+           href="{{ url_visao_periodo }}">Histórico no período</a>
+        <a class="viewtoggle__btn {% if visao == 'atual' %}is-active{% endif %}"
+           href="{{ url_visao_atual }}">Status atual</a>
+      </div>
+      <a class="btn" href="{{ url_for('painel.etapas_fila') }}"
+         title="Lista de pacientes com uma aba por etapa">Abrir etapas</a>
       <button type="button" class="btn" id="toggle-filtros">Ocultar filtros</button>
       {# tela cheia: esconde menu, filtros e abas e mostra só os cards #}
       <button type="button" class="btn" id="btn-fullscreen"
@@ -36,6 +48,7 @@
 {% block content %}
 <form class="filtros-card" id="filtros" method="get" action="{{ url_for('painel.etapas') }}">
   <input type="hidden" name="escopo" value="{{ escopo }}">
+  {% if visao == 'atual' %}<input type="hidden" name="visao" value="atual">{% endif %}
   <div class="filtros-card__grid">
     <label class="fld">
       <span class="fld__label">Médico</span>
@@ -67,6 +80,7 @@
         {% for m in marcas %}<option value="{{ m.id }}" {% if query.marca == m.id %}selected{% endif %}>{{ m.nome }}</option>{% endfor %}
       </select>
     </label>
+    {% if visao != 'atual' %}
     <label class="fld">
       <span class="fld__label">Período por</span>
       <select class="field" name="campo_data">
@@ -85,11 +99,15 @@
         <input class="field" type="date" name="ate" value="{{ query.ate or '' }}">
       </span>
     </label>
+    {% endif %}
   </div>
 
   <div class="filtros-card__bar">
     {# Atalhos de período. São botões de submit com o mesmo name: só o clicado
        viaja, e o servidor faz o atalho vencer os campos de data (resolver_periodo). #}
+    {% if visao == 'atual' %}
+    <span class="fld__label">Status atual: sem período — cada solicitação conta uma vez, na etapa em que está, com o tempo desde que entrou nela.</span>
+    {% else %}
     <div class="periodo-atalhos" role="group" aria-label="Período">
       <span class="periodo-atalhos__label">Atalhos</span>
       {% for slug, label in presets %}
@@ -98,67 +116,18 @@
                 {% if preset == slug %}aria-current="true"{% endif %}>{{ label }}</button>
       {% endfor %}
     </div>
-    <a class="link-btn" href="{{ url_for('painel.etapas') }}">Limpar filtros</a>
+    {% endif %}
+    <a class="link-btn" href="{{ url_for('painel.etapas', visao='atual') if visao == 'atual' else url_for('painel.etapas') }}">Limpar filtros</a>
     <button type="submit" class="btn btn--primary">Filtrar</button>
   </div>
 </form>
 
-<section class="etapas" id="etapas">
-  <div class="etapas__fsbar">
-    <div>
-      <div class="etapas__fstitle">Painel por etapa</div>
-      <div class="etapas__fssub">{{ periodo_label }} · {{ total_geral }} {{ escopo_label }} · {{ total_atrasadas }} paradas há mais de 20 dias</div>
-    </div>
-    <button type="button" class="btn" id="btn-sair-fullscreen">Sair da tela cheia</button>
-  </div>
-
-  {% if not etapas %}
-  <div class="painel__vazio">Nenhuma etapa configurada para este escopo.</div>
-  {% endif %}
-
-  {% for e in etapas %}
-  <article class="etapa">
-    <div class="etapa__head">
-      <div class="etapa__id">
-        <div class="etapa__nome">{{ e.nome }}</div>
-        <div class="etapa__pct">{{ e.pct }} do total</div>
-      </div>
-      <div class="etapa__total">{{ e.total }}</div>
-    </div>
-
-    <div class="etapa__seg">
-      {% for b in e.buckets %}
-      <span class="etapa__segpart etapa__segpart--{{ b.slug }}" style="width: {{ b.pct }}%"></span>
-      {% endfor %}
-    </div>
-
-    <div class="etapa__buckets">
-      {% for b in e.buckets %}
-      <a class="bucket bucket--{{ b.slug }} {% if b.total == 0 %}is-empty{% endif %}"
-         href="{{ e.url }}{% if '?' in e.url %}&{% else %}?{% endif %}faixa={{ b.slug }}">
-        <span class="bucket__n">{{ b.total }}</span>
-        <span class="bucket__label">{{ b.label }}</span>
-      </a>
-      {% endfor %}
-    </div>
-
-    <div class="etapa__foot">
-      <div>
-        <div class="etapa__foot-label">Tempo médio</div>
-        <div class="etapa__foot-row">
-          <span class="etapa__tempo">{{ e.tempo_medio }}</span>
-          {% if e.delta %}
-            <span class="etapa__delta {% if e.melhor %}is-up{% else %}is-down{% endif %}">{{ e.delta }}</span>
-          {% endif %}
-        </div>
-      </div>
-      <div>
-        <div class="etapa__foot-label">Média histórica</div>
-        <div class="etapa__historica">{{ e.media_historica }}</div>
-      </div>
-    </div>
-  </article>
-  {% endfor %}
+{# data-cards-url: endereço do miolo, já com os filtros em vigor. Vem do
+   servidor para o JS não ter de remontar a query string nem adivinhar o
+   prefixo de publicação. #}
+<section class="etapas" id="etapas"
+         data-cards-url="{{ url_for('painel.etapas_cards', **query) }}">
+  {% include 'painel/_etapas_conteudo.html' %}
 </section>
 {% endblock %}
 

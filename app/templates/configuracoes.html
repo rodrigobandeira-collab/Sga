@@ -1,7 +1,7 @@
 {% extends "base_sga.html" %}
 {% set active = 'configuracoes' %}
 {% set cfg_aba = (request.args.get('aba') or 'usuarios') %}
-{% block title %}Configurações · SGA{% endblock %}
+{% block title %}Configurações · SGA Max Day{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/config_usuarios.css') }}">
@@ -155,5 +155,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script defer src="{{ url_for('static', filename='js/config_usuarios.js') }}"></script>
+<script defer src="{{ url_for('static', filename='js/config_usuarios.js', v='20260930a') }}"></script>
 {% endblock %}

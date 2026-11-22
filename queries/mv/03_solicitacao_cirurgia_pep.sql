@@ -31,6 +31,11 @@ SELECT
     COALESCE(cir.DS_CIRURGIA, t.DS_TIP_PRESC)     AS ProcedimentoNome,
     p.CD_PRESTADOR                                AS MedicoCod,
     pre.NM_PRESTADOR                              AS MedicoNome,
+    -- CRM do solicitante, no formato da guia: "CRM 14130/PE".
+    CASE WHEN pre.DS_CODIGO_CONSELHO IS NOT NULL
+         THEN NVL(cons.DS_CONSELHO, 'CRM') || ' ' || TRIM(pre.DS_CODIGO_CONSELHO)
+              || NVL2(cons.CD_UF, '/' || cons.CD_UF, '') END
+                                                  AS MedicoCrm,
     a.CD_CONVENIO                                 AS ConvenioCod,
     conv.NM_CONVENIO                              AS ConvenioNome,
     a.CD_MULTI_EMPRESA                            AS EmpresaCod,
@@ -39,6 +44,18 @@ SELECT
     -- Texto livre digitado pelo médico na tela.
     i.DS_ITPRE_MED                                AS Observacao,
     i.DS_JUSTIFICATIVA                            AS IndicacaoClinica,
+    -- CID do atendimento: o do item (ITPRE_MED.CD_CID) vem sempre vazio.
+    COALESCE(i.CD_CID, a.CD_CID)                  AS Cid,
+    -- TUSS do procedimento: o do convênio, senão o geral, senão o CD_PRO_FAT
+    -- (que na tabela cirúrgica já é o código TUSS).
+    COALESCE(
+      (SELECT MIN(tu.CD_TUSS) FROM DBAMV.TUSS tu
+        WHERE tu.CD_PRO_FAT = cir.CD_PRO_FAT AND tu.CD_CONVENIO = a.CD_CONVENIO
+          AND (tu.DT_FIM_VIGENCIA IS NULL OR tu.DT_FIM_VIGENCIA > SYSDATE)),
+      (SELECT MIN(tu.CD_TUSS) FROM DBAMV.TUSS tu
+        WHERE tu.CD_PRO_FAT = cir.CD_PRO_FAT AND tu.CD_CONVENIO IS NULL
+          AND (tu.DT_FIM_VIGENCIA IS NULL OR tu.DT_FIM_VIGENCIA > SYSDATE)),
+      cir.CD_PRO_FAT)                             AS CodigoTuss,
     i.TP_SITUACAO                                 AS SituacaoItem,
     p.SN_FECHADO                                  AS PrescricaoFechada,
     t.CD_TIP_PRESC                                AS ItemCatalogoMV
@@ -49,6 +66,7 @@ JOIN      DBAMV.ATENDIME       a    ON a.CD_ATENDIMENTO   = p.CD_ATENDIMENTO
 LEFT JOIN DBAMV.CIRURGIA       cir  ON cir.CD_CIRURGIA    = t.CD_CIRURGIA
 LEFT JOIN DBAMV.PACIENTE       pac  ON pac.CD_PACIENTE    = a.CD_PACIENTE
 LEFT JOIN DBAMV.PRESTADOR      pre  ON pre.CD_PRESTADOR   = p.CD_PRESTADOR
+LEFT JOIN DBAMV.CONSELHO       cons ON cons.CD_CONSELHO   = pre.CD_CONSELHO
 LEFT JOIN DBAMV.CONVENIO       conv ON conv.CD_CONVENIO   = a.CD_CONVENIO
 LEFT JOIN DBAMV.MULTI_EMPRESAS emp  ON emp.CD_MULTI_EMPRESA = a.CD_MULTI_EMPRESA
 WHERE t.CD_CIRURGIA IS NOT NULL

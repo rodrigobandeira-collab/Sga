@@ -1,21 +1,24 @@
 {% extends "base_sga.html" %}
 {% set active = 'mapa_cirurgico' %}
-{% block title %}Mapa cirúrgico · SGA{% endblock %}
+{# O mapa precisa da largura toda: o menu abre recolhido (só ícones). #}
+{% set menu_recolhido = true %}
+{% block title %}Mapa cirúrgico · SGA Max Day{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}?v=20261013a">
 {% endblock %}
 
 {% block header %}
 {# Filtros que a navegação por dia precisa preservar; o período fica de fora
    porque avançar um dia significa justamente trocá-lo. #}
-{% set _q = 'centro=' ~ filtros.centro ~ '&sala=' ~ filtros.sala ~ '&prestador=' ~ filtros.prestador ~ '&' %}
+{% set _q = 'centro=' ~ filtros.centro ~ '&sala=' ~ filtros.sala ~ '&esp=' ~ filtros.esp ~ '&prestador=' ~ filtros.prestador ~ '&visao=' ~ visao ~ '&' %}
 {% set _sit = namespace(q='') %}
 {% for s in filtros.situacao %}{% set _sit.q = _sit.q ~ 'situacao=' ~ s ~ '&' %}{% endfor %}
-<header class="page-header">
-  <div class="page-header__top">
-    <div class="page-header__id">
+<header class="page-header mc-topo">
+  {% set _filtros_ativos = (1 if filtros.centro else 0) + (1 if filtros.sala else 0) + (1 if filtros.prestador else 0) + (1 if filtros.esp else 0) + (1 if filtros.de != filtros.ate else 0) %}
+  <form class="mc-linha" method="get" action="/central/cirurgia" id="mcForm">
+    <div class="page-header__id mc-id">
       <h1 class="page-title">Mapa cirúrgico</h1>
       <p class="page-sub">
         {{ total }} cirurgia{{ '' if total == 1 else 's' }} ·
@@ -29,15 +32,37 @@
       <a class="mc-nav__btn mc-nav__btn--texto" href="/central/cirurgia?{{ _q }}{{ _sit.q }}de={{ hoje.isoformat() }}">Hoje</a>
       <a class="mc-nav__btn" href="/central/cirurgia?{{ _q }}{{ _sit.q }}de={{ dia_pos }}" aria-label="Próximo dia">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
-      <span class="mc-nav__data">{{ periodo }}
-        {% if filtros.de == filtros.ate and filtros.de == hoje.isoformat() %}<span class="mc-hoje">Hoje</span>{% endif %}</span>
+      {# A data abre um calendário do mês com quantas cirurgias há em cada dia;
+         clicar num dia leva o mapa para ele, mantendo os filtros. #}
+      <div class="mc-cal" id="mcCal" data-q="{{ _q }}{{ _sit.q }}" data-de="{{ filtros.de }}"
+           data-ate="{{ filtros.ate }}" data-hoje="{{ hoje.isoformat() }}">
+        <button type="button" class="mc-nav__data mc-cal__abrir" id="mcCalBtn"
+                aria-haspopup="dialog" aria-expanded="false" aria-controls="mcCalPainel"
+                title="Escolher data no calendário">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+          {{ periodo }}
+          {% if filtros.de == filtros.ate and filtros.de == hoje.isoformat() %}<span class="mc-hoje">Hoje</span>{% endif %}
+          <svg class="mc-cal__seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="mc-cal__painel" id="mcCalPainel" role="dialog" aria-label="Calendário de cirurgias" hidden>
+          <div class="mc-cal__topo">
+            <button type="button" class="mc-nav__btn" data-cal-mes="-1" aria-label="Mês anterior">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <strong class="mc-cal__mes" id="mcCalMes"></strong>
+            <button type="button" class="mc-nav__btn" data-cal-mes="1" aria-label="Próximo mês">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+          </div>
+          <div class="mc-cal__semana" aria-hidden="true">
+            <span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>
+          </div>
+          <div class="mc-cal__grade" id="mcCalGrade"></div>
+          <p class="mc-cal__rodape" id="mcCalRodape"></p>
+        </div>
+      </div>
     </nav>
-  </div>
-
-  {# Um formulário só: situação é chip (caixa estilizada) e envia na hora; os
-     selects e as datas esperam o Filtrar, para escolher vários de uma vez. #}
-  <form class="filters mc-filtros" method="get" action="/central/cirurgia">
-    <span class="mc-rotulo">Mostrar</span>
+    <span class="mc-espaco"></span>
+    {# Situação é chip e envia na hora; o resto fica no painel Filtros. #}
+    <div class="mc-chips" role="group" aria-label="Mostrar situações">
     {% for cod, nome in situacoes_todas.items() %}
       <label class="mc-chip mc-chip--{{ cod }}">
         <input type="checkbox" name="situacao" value="{{ cod }}"
@@ -47,34 +72,67 @@
         {% if por_situacao.get(cod) %}<strong>{{ por_situacao[cod] }}</strong>{% endif %}
       </label>
     {% endfor %}
-    <span class="mc-espaco"></span>
-    <select class="field" name="centro" aria-label="Centro cirúrgico">
-      <option value="">Todos os centros</option>
-      {% for c in centros %}
-        <option value="{{ c.COD }}" {% if filtros.centro == c.COD|string %}selected{% endif %}>
-          {{ c.NOME }}</option>
-      {% endfor %}
-    </select>
-    <select class="field" name="sala" aria-label="Sala">
-      <option value="">Todas as salas</option>
-      {% for s in salas %}
-        <option value="{{ s.COD }}" {% if filtros.sala == s.COD|string %}selected{% endif %}>
-          {{ s.NOME }}</option>
-      {% endfor %}
-    </select>
-    <select class="field" name="prestador" aria-label="Cirurgião">
-      <option value="">Todos os cirurgiões</option>
-      {% for m in medicos|default([], true) %}
-        <option value="{{ m.COD }}" {% if filtros.prestador == m.COD|string %}selected{% endif %}>
-          {{ m.NOME }}</option>
-      {% endfor %}
-    </select>
-    <input class="field" type="date" name="de" value="{{ filtros.de }}" aria-label="De">
-    <span class="filters__sep">até</span>
-    <input class="field" type="date" name="ate" value="{{ filtros.ate }}" aria-label="Até">
-    <a class="link-btn" href="/central/cirurgia">Limpar</a>
-    <button type="submit" class="btn btn--primary">Filtrar</button>
+    </div>
+    <button type="button" class="mc-filtros-btn" id="mcFiltrosBtn" aria-expanded="{{ 'true' if _filtros_ativos else 'false' }}" aria-controls="mcFiltros">
+      Filtros <span class="mc-filtros-btn__qt{% if _filtros_ativos %} is-on{% endif %}">{{ _filtros_ativos }}</span></button>
+    <input type="search" class="field mc-busca" id="mcBusca" placeholder="Buscar paciente ou médico" aria-label="Buscar paciente ou médico no mapa" autocomplete="off">
+    {# Grade (salas nas colunas) ou linha do tempo (salas nas linhas), como as
+       duas visões do mapa do Intelectah. #}
+    <input type="hidden" name="visao" value="{{ visao }}">
+    <div class="mc-visao" role="group" aria-label="Visão do mapa">
+      {% set _base = '/central/cirurgia?centro=' ~ filtros.centro ~ '&sala=' ~ filtros.sala ~ '&esp=' ~ filtros.esp ~ '&prestador=' ~ filtros.prestador ~ '&' ~ _sit.q ~ 'de=' ~ filtros.de ~ '&ate=' ~ filtros.ate %}
+      <a class="mc-visao__btn{% if visao == 'grade' %} is-on{% endif %}" href="{{ _base }}&visao=grade" title="Salas nas colunas"
+         {% if visao == 'grade' %}aria-current="true"{% endif %}><i class="fa-solid fa-table-columns" aria-hidden="true"></i> Grade</a>
+      <a class="mc-visao__btn{% if visao == 'linha' %} is-on{% endif %}" href="{{ _base }}&visao=linha" title="Salas nas linhas, horas na horizontal"
+         {% if visao == 'linha' %}aria-current="true"{% endif %}><i class="fa-solid fa-bars-staggered" aria-hidden="true"></i> Linha do tempo</a>
+    </div>
+    {% if pode_sga is not defined or pode_sga %}
+    <button type="button" class="mc-filtros-btn" id="mcLivresBtn" aria-haspopup="dialog">
+      <i class="fa-regular fa-calendar-check" aria-hidden="true"></i> Horário livre</button>
+    {% endif %}
+    <a class="mc-filtros-btn" href="{{ url_for('relatorios.mapa_procedimentos') }}">
+      <i class="fa-solid fa-print" aria-hidden="true"></i> Mapa para imprimir</a>
+    <a class="mc-filtros-btn" href="/central/cirurgia/painel?centro={{ filtros.centro }}&esp={{ filtros.esp }}">
+      <i class="fa-solid fa-gauge" aria-hidden="true"></i> Painel</a>
+    <a class="mc-filtros-btn" href="/central/cirurgia/relatorios?centro={{ filtros.centro }}">
+      <i class="fa-solid fa-chart-column" aria-hidden="true"></i> Relatórios</a>
+
+    <div class="filters mc-filtros" id="mcFiltros" {% if not _filtros_ativos %}hidden{% endif %}>
+      <select class="field" name="centro" aria-label="Centro cirúrgico">
+        <option value="">Todos os centros</option>
+        {% for c in centros %}
+          <option value="{{ c.COD }}" {% if filtros.centro == c.COD|string %}selected{% endif %}>{{ c.NOME }}</option>
+        {% endfor %}
+      </select>
+      <select class="field" name="sala" aria-label="Sala">
+        <option value="">Todas as salas</option>
+        {% for s in salas %}
+          <option value="{{ s.COD }}" {% if filtros.sala == s.COD|string %}selected{% endif %}>{{ s.NOME }}</option>
+        {% endfor %}
+      </select>
+      {# Especialidade do cirurgião (a principal no MV). Escolher reduz a lista
+         de cirurgiões abaixo; "Oftalmologia" traz só os pacientes dos oftalmos. #}
+      <select class="field" name="esp" aria-label="Especialidade do cirurgião" onchange="this.form.submit()">
+        <option value="">Todas as especialidades</option>
+        {% for e in especialidades|default([], true) %}
+          <option value="{{ e.COD }}" {% if filtros.esp == e.COD|string %}selected{% endif %}>{{ e.NOME|title }} ({{ e.QT }})</option>
+        {% endfor %}
+      </select>
+      <select class="field" name="prestador" aria-label="Cirurgião">
+        <option value="">Todos os cirurgiões</option>
+        {% for m in medicos|default([], true) %}
+          <option value="{{ m.COD }}" {% if filtros.prestador == m.COD|string %}selected{% endif %}>{{ m.NOME }}</option>
+        {% endfor %}
+      </select>
+      <input class="field" type="date" name="de" value="{{ filtros.de }}" aria-label="De">
+      <span class="filters__sep">até</span>
+      <input class="field" type="date" name="ate" value="{{ filtros.ate }}" aria-label="Até">
+      <a class="link-btn" href="/central/cirurgia">Limpar</a>
+      <button type="submit" class="btn btn--primary">Filtrar</button>
+    </div>
   </form>
+  {# Busca de paciente: os dias em que ele tem cirurgia, mesmo fora do período aberto. #}
+  <div class="cm-resultado" id="mcResultado" hidden aria-live="polite"></div>
 </header>
 {% endblock %}
 
@@ -91,7 +149,17 @@
     'origem': ('Agenda cirúrgica, encaixe (horário incerto)' if b.ENCAIXE
                else 'Agenda cirúrgica (aviso sem hora)' if b.HORA_AGENDA
                else 'Aviso' if not b.SEM_HORA else ''),
-    'encaixe': b.ENCAIXE}|tojson|forceescape }}
+    'encaixe': b.ENCAIXE, 'crm': b.CRM or '',
+    'nasc': b.NASCIMENTO_TXT or '', 'idade': b.IDADE if b.IDADE is not none else '',
+    'pac': b.CD_PACIENTE or '', 'sala_cod': b.SALA or '', 'dia': b.DIA.isoformat() if b.DIA else '',
+    'hora': b.HORA, 'min': b.MINUTOS, 'transferida': b.TRANSFERIDA,
+    'fase': (b.FASE or {}).get('status', ''), 'fase_cor': (b.FASE or {}).get('cor', ''),
+    'sid': (b.FASE or {}).get('sid', ''),
+    'alertas': b.ALERTAS_TXT or []}|tojson|forceescape }}
+{%- endmacro %}
+
+{% macro icones(b) -%}
+{% for a in b.ALERTAS %}<i class="fa-solid {{ alertas_def[a][1] }} cir-ico cir-ico--{{ a }}" title="{{ alertas_def[a][0] }}" aria-label="{{ alertas_def[a][0] }}"></i>{% endfor %}
 {%- endmacro %}
 
 {% block content %}
@@ -139,52 +207,105 @@
   {% endif %}
 
   {% if d.colunas %}
+  {% if visao == 'linha' %}
+  {# Linha do tempo: a mesma grade transposta — salas (e subcolunas) nas
+     linhas, faixas de 15 min nas colunas. As posições são as da grade com
+     linha e coluna trocadas, então os mesmos números servem. #}
+  <div class="cirl" style="--faixas: {{ d.horas|length }}; --linhas: {{ d.total_colunas }}"
+       data-dia="{{ d.dia.isoformat() }}" {% if d.dia == hoje %}data-hoje data-ini="{{ d.ini_min }}"{% endif %}>
+    <div class="cirl__canto">Salas</div>
+    {% for h in d.horas %}
+      <div class="cirl__hora{% if h.endswith(':00') %} is-hora{% endif %}" style="grid-column: {{ loop.index + 1 }}" data-h="{{ h }}">
+        {% if h.endswith(':00') %}{{ h }}{% endif %}</div>
+    {% endfor %}
+    {% set _l = namespace(n=2) %}
+    {% for s in d.colunas %}
+      <div class="cirl__sala{% if s.vazia %} is-vazia{% endif %}" style="grid-row: {{ _l.n }} / span {{ s.subcolunas }}"
+           data-cod="{{ s.COD }}" data-nome="{{ s.NOME }}" title="{{ s.NOME }} · {{ s.ocupacao }}% ocupada">
+        <span class="cirl__sala-nome">{{ s.NOME }}</span>
+        <span class="cirl__sala-ocup">{{ s.ocupacao }}%</span></div>
+      <div class="cirl__trilho" style="grid-row: {{ _l.n }} / span {{ s.subcolunas }}; grid-column: 2 / span {{ d.horas|length }}"
+           data-cod="{{ s.COD }}" data-nome="{{ s.NOME }}"></div>
+      {% set _l.n = _l.n + s.subcolunas %}
+    {% endfor %}
+    {% for f in d.bloqueios %}
+      <div class="cir-bloq" style="grid-column: {{ f.linha }} / span {{ f.span }}; grid-row: {{ f.coluna }} / span {{ f.largura }}"
+           title="{{ f.motivo }} ({{ f.faixa }})"></div>
+    {% endfor %}
+    {% for b in d.blocos %}
+      <button type="button" class="cir-bloco cirl-bloco cir-bloco--{{ b.SITUACAO }}{% if b.HORA_AGENDA %} cir-bloco--agenda{% endif %}"
+              style="grid-column: {{ b.linha }} / span {{ b.span }}; grid-row: {{ b.coluna }};{% if b.FASE %} --fase: {{ b.FASE.cor }};{% endif %}"
+              {% if b.FASE %}data-fase{% endif %} draggable="{{ 'true' if pode_mv and b.SITUACAO in ('G',) else 'false' }}"
+              aria-label="{{ b.HORA }}, {{ b.CIRURGIAO or 'sem cirurgião' }}, paciente {{ b.PACIENTE }}, {{ b.SITUACAO_NOME }}"
+              aria-describedby="mcDica" data-info="{{ info(b) }}">
+        <span class="cir-bloco__medico">{{ b.PACIENTE }}</span>
+        <span class="cir-bloco__icones">{{ icones(b) }}</span>
+      </button>
+    {% endfor %}
+    <div class="cirl__agora" hidden><span></span></div>
+  </div>
+  {% else %}
   {# Grade: coluna 1 são as horas; cada sala ocupa tantas colunas quantas forem
      as cirurgias que se sobrepõem nela. As linhas são faixas de 15 min, e o
      bloco ocupa quantas faixas durar (grid-row: span). #}
   <div class="cir" style="--cols: {{ d.total_colunas }}; --linhas: {{ d.horas|length }}"
-       {% if d.dia == hoje %}data-hoje data-ini="{{ d.ini_min }}"{% endif %}>
+       data-dia="{{ d.dia.isoformat() }}" {% if d.dia == hoje %}data-hoje data-ini="{{ d.ini_min }}"{% endif %}>
     <div class="cir__canto"></div>
+    {% set _col = namespace(n=2) %}
+    {% set _nomes = d.colunas|map(attribute='NOME')|list %}
     {% for s in d.colunas %}
-      <div class="cir__sala" style="grid-column: span {{ s.subcolunas }}">
-        <div class="cir__sala-topo">
-          <span class="cir__sala-nome">{{ s.NOME }}</span>
-          <span class="cir__sala-ocup">{{ s.ocupacao }}% ocupada</span>
-        </div>
+      <div class="cir__sala{% if s.vazia %} is-vazia{% endif %}" style="grid-column: span {{ s.subcolunas }}"
+           data-cod="{{ s.COD }}" data-nome="{{ s.NOME }}"
+           title="{{ s.NOME }} · {{ s.ocupacao }}% ocupada{% if s.vazia %} · sem cirurgia no dia{% endif %}">
+        <span class="cir__sala-ocup{% if s.ocupacao >= 80 %} is-cheia{% endif %}">{{ s.ocupacao }}%</span>
         <div class="cir__barra"><i class="{% if s.ocupacao >= 80 %}is-cheia{% endif %}"
                                    style="width: {{ s.ocupacao }}%"></i></div>
+        <span class="cir__sala-nome">{{ s.NOME }}</span>
+        {% if _nomes.count(s.NOME) > 1 %}<span class="cir__sala-centro">{{ s.CENTRO_NOME|title }}</span>{% endif %}
         {% if s.subcolunas > 1 %}<span class="cir__sobrep">{{ s.subcolunas }} ao mesmo tempo</span>{% endif %}
       </div>
+      {# Fundo da coluna da sala: separa as salas, hachura a vazia e recebe o
+         clique em horário vazio (agendar) e o arrastar de um bloco. #}
+      <div class="cir__coluna{% if s.vazia %} is-vazia{% endif %}" data-cod="{{ s.COD }}" data-nome="{{ s.NOME }}"
+           style="grid-row: 2 / span {{ d.horas|length }}; grid-column: {{ _col.n }} / span {{ s.subcolunas }}"></div>
+      {% set _col.n = _col.n + s.subcolunas %}
     {% endfor %}
 
     {% for h in d.horas %}
-      <div class="cir__hora" style="grid-row: {{ loop.index + 1 }}">
+      <div class="cir__hora" style="grid-row: {{ loop.index + 1 }}" data-h="{{ h }}">
         {% if h.endswith(':00') %}{{ h }}{% endif %}
       </div>
-      {# Faixa de fundo, para a linha da hora atravessar a grade toda. #}
       <div class="cir__faixa {% if h.endswith(':00') %}is-hora{% endif %}"
            style="grid-row: {{ loop.index + 1 }}; grid-column: 2 / span {{ d.total_colunas }}"></div>
     {% endfor %}
 
+    {# Fora do horário da sala, sala fechada ou interditada: como o vermelho do Intelectah. #}
+    {% for f in d.bloqueios %}
+      <div class="cir-bloq" style="grid-row: {{ f.linha }} / span {{ f.span }}; grid-column: {{ f.coluna }} / span {{ f.largura }}"
+           title="{{ f.motivo }} ({{ f.faixa }})"><span>{{ f.motivo }}</span></div>
+    {% endfor %}
+
     {% for b in d.blocos %}
       <button type="button" class="cir-bloco cir-bloco--{{ b.SITUACAO }}{% if b.HORA_AGENDA %} cir-bloco--agenda{% endif %}"
-              style="grid-row: {{ b.linha }} / span {{ b.span }}; grid-column: {{ b.coluna }}"
-              aria-label="{{ b.PACIENTE }}, {{ b.HORA }}, {{ b.SITUACAO_NOME }}{% if b.HORA_AGENDA %}, horário da agenda{% endif %}"
+              style="grid-row: {{ b.linha }} / span {{ b.span }}; grid-column: {{ b.coluna }};{% if b.FASE %} --fase: {{ b.FASE.cor }};{% endif %}"
+              {% if b.FASE %}data-fase{% endif %} draggable="{{ 'true' if pode_mv and b.SITUACAO in ('G',) else 'false' }}"
+              aria-label="{{ b.HORA }}, {{ b.CIRURGIAO or 'sem cirurgião' }}, paciente {{ b.PACIENTE }}, {{ b.SITUACAO_NOME }}{% if b.HORA_AGENDA %}, horário da agenda{% endif %}"
+              aria-describedby="mcDica"
               data-info="{{ info(b) }}">
-        <span class="cir-bloco__hora">{{ b.HORA }}–{{ b.FIM }}
+        <span class="cir-bloco__hora" title="{{ b.HORA }}–{{ b.FIM }}">{{ b.HORA }}
           {% if b.NATUREZA in ('U', 'E') %}<span class="cir-nat">{{ b.NATUREZA_NOME }}</span>{% endif %}
-          {% if b.ENCAIXE %}<span class="cir-encaixe">Encaixe</span>{% endif %}</span>
-        <span class="cir-bloco__paciente">{{ b.PACIENTE }}</span>
+          {% if b.ENCAIXE %}<span class="cir-encaixe">Encaixe</span>{% endif %}
+          <span class="cir-bloco__icones">{{ icones(b) }}</span></span>
+        <span class="cir-bloco__medico">{{ b.CIRURGIAO or 'Sem cirurgião no aviso' }}</span>
         {% if b.span > 2 %}
           <span class="cir-bloco__proc">{{ b.PROCEDIMENTOS or 'Sem procedimento no aviso' }}</span>
         {% endif %}
-        {% if b.span > 3 %}
-          <span class="cir-bloco__medico">{{ b.CIRURGIAO or 'Sem cirurgião no aviso' }}</span>
-        {% endif %}
+        <span class="cir-bloco__paciente">{% if b.span > 3 %}Pac.: {% endif %}{{ b.PACIENTE }}</span>
       </button>
     {% endfor %}
     <div class="cir__agora" hidden><span></span></div>
   </div>
+  {% endif %}
   {% if d.blocos|selectattr('HORA_AGENDA')|list %}
   <p class="mc-legenda">
     <span class="mc-legenda__amostra"></span>
@@ -195,9 +316,49 @@
   {% endif %}
 </section>
 {% endfor %}
+
+{# Rodapé como o do Intelectah: o que significa cada cor/ícone e os totais. #}
+<section class="mc-rodape" aria-label="Legenda e totais">
+  <div class="mc-rodape__leg">
+    <h3 class="mc-rel__tit">Situação no MV</h3>
+    <div class="mc-rodape__chips">
+      {% for cod, nome in situacoes_todas.items() %}<span class="mc-chip-leg cir-bloco--{{ cod }}">{{ nome }}</span>{% endfor %}
+      <span class="mc-chip-leg cir-bloq-leg">Fora do horário / interditada</span>
+    </div>
+    {% if fases_legenda %}
+    <h3 class="mc-rel__tit">Etapa no SGA (borda do bloco)</h3>
+    <div class="mc-rodape__chips">
+      {% for nome, cor in fases_legenda.items() %}<span class="mc-chip-fase" style="--fase: {{ cor }}">{{ nome }}</span>{% endfor %}
+    </div>
+    {% endif %}
+    <h3 class="mc-rel__tit">Ícones</h3>
+    <div class="mc-rodape__chips">
+      {% for k, v in alertas_def.items() %}<span class="mc-ico-leg"><i class="fa-solid {{ v[1] }} cir-ico cir-ico--{{ k }}" aria-hidden="true"></i>{{ v[0] }}</span>{% endfor %}
+    </div>
+  </div>
+  <div class="mc-rodape__tot">
+    <h3 class="mc-rel__tit">Regime</h3>
+    <dl>{% for n, q in resumo.regime %}<dt>{{ n }}</dt><dd>{{ q }}</dd>{% endfor %}</dl>
+  </div>
+  <div class="mc-rodape__tot">
+    <h3 class="mc-rel__tit">Procedimento</h3>
+    <dl>{% for n, q in resumo.procedimento %}<dt>{{ n }}</dt><dd>{{ q }}</dd>{% endfor %}
+      <dt><strong>Total</strong></dt><dd><strong>{{ resumo.total }}</strong></dd></dl>
+  </div>
+</section>
 </div>
 
 {% if dias %}
+{# Detalhe ao passar o mouse (ou focar com Tab): o essencial sem abrir a
+   gaveta. Preenchido pelo script com o mesmo JSON do bloco. #}
+<div class="mc-dica" id="mcDica" role="tooltip" hidden>
+  <span class="mc-dica__seta" aria-hidden="true"></span>
+  <div class="mc-dica__topo"><span class="mc-dica__faixa"></span><span class="mc-dica__sit"></span></div>
+  <strong class="mc-dica__medico"></strong>
+  <span class="mc-dica__crm"></span>
+  <dl class="mc-dica__lista"></dl>
+  <span class="mc-dica__rodape">Clique para abrir todos os detalhes</span>
+</div>
 {# Gaveta: entra pela direita ao selecionar uma cirurgia e o mapa encolhe para
    dar lugar a ela; ao fechar, o mapa volta à largura toda. Fixa ao lado do
    mapa o tempo todo, ela tomava 320px e com 11 salas a grade saía cortada. #}
@@ -207,9 +368,14 @@
     <span class="mc-det__sit"></span>
     <h2 class="mc-det__paciente"></h2>
     <span class="mc-det__quando"></span>
+    {# Atalho para a ação mais usada (transferir), logo no topo: lá embaixo, em
+       Ações, ela sumia depois da lista de solicitações. Montado pelo JS. #}
+    <div class="mc-det__atalhos" data-r="atalhos"></div>
     <dl class="mc-det__lista">
       <dt>Procedimento</dt><dd data-k="proc"></dd>
       <dt>Cirurgião</dt><dd data-k="medico"></dd>
+      <dt>CRM</dt><dd data-k="crm" class="mc-mono"></dd>
+      <dt>Nascimento</dt><dd data-k="nasc"></dd>
       <dt>Anestesista</dt><dd data-k="anestesista"></dd>
       <dt>Convênio</dt><dd data-k="convenio"></dd>
       <dt>Natureza</dt><dd data-k="nat_nome"></dd>
@@ -218,10 +384,41 @@
       <dt>Horário de</dt><dd data-k="origem"></dd>
       <dt>Observação</dt><dd data-k="obs"></dd>
     </dl>
+    {# Relações: solicitações do SGC ligadas a este aviso e outras cirurgias do
+       paciente no MV. Vêm de /central/cirurgia/aviso/<n>/relacoes ao abrir. #}
+    <section class="mc-rel" aria-label="Relacionados">
+      <h3 class="mc-rel__tit">Solicitações no SGA</h3>
+      <div class="mc-rel__sol" data-r="sol"></div>
+      <h3 class="mc-rel__tit">Outras cirurgias do paciente</h3>
+      <ul class="mc-rel__lista" data-r="outras"></ul>
+    </section>
+    {# Uma lista só de ações, em grupos (cirurgia, solicitação do SGC, MV).
+       Só aparece o que se aplica a esta cirurgia — nada de botão apagado. Os
+       grupos são montados por mapa-cirurgico.js. #}
+    <section class="mc-acoes" aria-label="Ações">
+      <h3 class="mc-rel__tit">Ações</h3>
+      <div class="mc-acoes__lista" data-r="acoes"></div>
+      <div class="mc-ferr" data-r="ferramentas"></div>
+    </section>
   </div>
 </aside>
 {% endif %}
 </div>
+{# Diálogo das ferramentas, do horário livre e do agendar em horário vazio. #}
+<div class="mc-modal" id="mcModal" hidden>
+  <div class="mc-modal__fundo" data-fechar></div>
+  <div class="mc-modal__caixa" role="dialog" aria-modal="true" aria-labelledby="mcModalTit">
+    <header class="mc-modal__topo"><h2 id="mcModalTit"></h2>
+      <button type="button" class="mc-det__fechar" data-fechar aria-label="Fechar">&times;</button></header>
+    <div class="mc-modal__corpo" id="mcModalCorpo"></div>
+  </div>
+</div>
+<div class="mc-faixa-modo" id="mcModo" hidden>
+  <span id="mcModoTexto"></span>
+  <button type="button" class="btn" id="mcModoCancelar">Cancelar</button>
+</div>
+<script>window.MAPA_CIR = {{ {'pode_mv': pode_mv, 'pode_sga': pode_sga if pode_sga is defined else true, 'pode_historico': pode_historico if pode_historico is defined else true, 'filtros': filtros, 'visao': visao}|tojson }};</script>
+<script src="{{ url_for('static', filename='js/mapa-cirurgico.js', v='20261104a') }}" defer></script>
 {% endblock %}
 
 {% block scripts %}
@@ -261,10 +458,85 @@
     det.querySelectorAll('dd[data-k]').forEach(function (dd) {
       var k = dd.dataset.k, v = x[k];
       if (k === 'aviso' && v) v = 'nº ' + v;
+      if (k === 'nasc' && v && x.idade !== '') v = v + ' (' + x.idade + ' anos)';
       dd.textContent = v || VAZIO[k] || '—';
       dd.classList.toggle('is-alerta', (k === 'nat_nome' && (x.nat === 'U' || x.nat === 'E'))
                                     || (k === 'origem' && x.encaixe));
     });
+    carregarRelacoes(x);
+  });
+
+  // ---------- Relações e ações da cirurgia selecionada ----------
+  var ESC = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+    });
+  };
+  var BRL = function (v) { return Number(v || 0).toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'}); };
+  var reqRel = 0;
+  function botao(a, primario) {
+    return '<a class="btn btn--sm btn--block' + (primario ? ' btn--primary' : '') + '" href="' + ESC(a.url) +
+      '" target="_blank" rel="noopener"' + (a.dica ? ' title="' + ESC(a.dica) + '"' : '') + '>' +
+      '<i class="fa-solid ' + ESC(a.icone || 'fa-arrow-up-right-from-square') + '" aria-hidden="true"></i> ' + ESC(a.rotulo) + '</a>';
+  }
+  function acoesFixas(x) {
+    // Ações que não dependem do SGC: valem para qualquer aviso do mapa.
+    var l = [];
+    if (x.sala_cod && x.dia) l.push(botao({rotulo: 'Ver a sala neste dia', icone: 'fa-door-open',
+      url: '/central/cirurgia?sala=' + encodeURIComponent(x.sala_cod) + '&de=' + x.dia}));
+    l.push('<button type="button" class="btn btn--sm btn--block" data-acao="copiar" data-v="' + ESC(x.aviso) + '"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copiar nº do aviso</button>');
+    return l.join('');
+  }
+  function carregarRelacoes(x) {
+    var sol = det.querySelector('[data-r="sol"]'), out = det.querySelector('[data-r="outras"]'),
+        ac = det.querySelector('[data-r="acoes"]');
+    var meu = ++reqRel;
+    sol.innerHTML = '<span class="mc-rel__vazio">Carregando…</span>';
+    out.innerHTML = '';
+    ac.innerHTML = acoesFixas(x);
+    var q = 'pac=' + encodeURIComponent(x.pac || '') + '&atend=' + encodeURIComponent(x.atendimento || '');
+    fetch('/central/cirurgia/aviso/' + encodeURIComponent(x.aviso) + '/relacoes?' + q, {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (meu !== reqRel) return;   // o usuário já clicou em outra cirurgia
+        if (d.erro) { sol.innerHTML = '<span class="mc-rel__vazio">' + ESC(d.erro) + '</span>'; return; }
+        // As ações da solicitação (rastrear, etapa, pendência…) dependem de
+        // qual solicitação foi achada: avisa o mapa-cirurgico.js.
+        document.dispatchEvent(new CustomEvent('mc:relacoes', {detail: {aviso: x.aviso, solicitacoes: d.solicitacoes || []}}));
+        var s = d.solicitacoes || [];
+        sol.innerHTML = s.length ? s.map(function (r, i) {
+          var info = [];
+          if (r.Status) info.push('<span class="mc-rel__pill">' + ESC(r.Status) + '</span>');
+          info.push(r.Anexos + ' anexo' + (r.Anexos === 1 ? '' : 's'));
+          if (r.Pendencias) info.push('<span class="is-alerta">' + r.Pendencias + ' pendência' + (r.Pendencias === 1 ? '' : 's') + '</span>');
+          if (r.Orcamento) info.push('Orçamento ' + ESC(r.Orcamento.numero || '') + ' ' + BRL(r.Orcamento.valor));
+          return '<article class="mc-rel__card">' +
+            '<div class="mc-rel__topo"><strong class="mc-mono">' + ESC(r.SolicitacaoID) + '</strong>' +
+            '<span class="mc-rel__via">' + ESC(r.VinculoNome) + (r.DataSolicitacao ? ' · ' + ESC(r.DataSolicitacao) : '') + '</span></div>' +
+            '<div class="mc-rel__proc">' + ESC(r.Procedimentos) + '</div>' +
+            '<div class="mc-rel__info">' + info.join(' · ') + '</div>' +
+            '<div class="mc-rel__botoes">' + r.Acoes.map(function (a, j) { return botao(a, i === 0 && j === 0); }).join('') + '</div>' +
+            '</article>';
+        }).join('') : '<span class="mc-rel__vazio">Nenhuma solicitação do SGA ligada a este aviso ou atendimento.</span>';
+        var o = d.outras_cirurgias || [];
+        out.innerHTML = o.length ? o.map(function (r) {
+          return '<li><span class="mc-mono">' + ESC(r.data) + '</span> · <span class="cir-bloco--' + ESC(r.sit) + ' mc-rel__sit">' + ESC(r.situacao) + '</span>' +
+            '<div class="mc-rel__proc">' + ESC(r.proc || 'Sem procedimento') + (r.sala ? ' · ' + ESC(r.sala) : '') + ' · aviso ' + ESC(r.aviso) + '</div></li>';
+        }).join('') : '<li class="mc-rel__vazio">Nenhuma outra cirurgia no MV.</li>';
+      })
+      .catch(function () {
+        if (meu === reqRel) sol.innerHTML = '<span class="mc-rel__vazio">Não foi possível carregar as relações.</span>';
+      });
+  }
+  if (det) det.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-acao]');
+    if (!b) return;
+    if (b.dataset.acao === 'imprimir') window.print();
+    if (b.dataset.acao === 'copiar' && navigator.clipboard) {
+      navigator.clipboard.writeText(b.dataset.v).then(function () {
+        var t = b.innerHTML; b.textContent = 'Copiado'; setTimeout(function () { b.innerHTML = t; }, 1200);
+      });
+    }
   });
 
   function fechar() {
@@ -296,6 +568,229 @@
   }
   agora();
   setInterval(agora, 60000);
+  // O menu recolhe/expande e a grade muda de largura: reposiciona a linha.
+  window.addEventListener('resize', agora);
+
+  // ---- Detalhe ao passar o mouse (ou focar com Tab) ----------------------
+  var dica = document.getElementById('mcDica');
+  var sobre = null, timer = null;
+  function linhaDica(dl, k, v, cls) {
+    var dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = k; dd.textContent = v;
+    if (cls) dd.className = cls;
+    dl.append(dt, dd);
+  }
+  function mostrarDica(b) {
+    if (!dica || !b.dataset.info) return;
+    var x = JSON.parse(b.dataset.info);
+    dica.querySelector('.mc-dica__faixa').textContent = x.faixa + ' · ' + x.duracao;
+    var sit = dica.querySelector('.mc-dica__sit');
+    sit.textContent = x.sit_nome; sit.className = 'mc-dica__sit cir-bloco--' + x.sit;
+    dica.querySelector('.mc-dica__medico').textContent = x.medico || 'Sem cirurgião no aviso';
+    dica.querySelector('.mc-dica__crm').textContent = [x.crm ? 'CRM ' + x.crm : '', x.sala].filter(Boolean).join(' · ');
+    var dl = dica.querySelector('.mc-dica__lista'); dl.replaceChildren();
+    // Procedimentos vêm juntos com " + ": o primeiro é o principal.
+    var procs = (x.proc || '').split(' + ').filter(Boolean);
+    linhaDica(dl, 'Paciente', x.paciente);
+    if (x.nasc) linhaDica(dl, 'Nascimento', x.nasc + (x.idade !== '' ? ' (' + x.idade + ' anos)' : ''));
+    linhaDica(dl, 'Convênio', x.convenio || '—');
+    linhaDica(dl, 'Procedimento', procs[0] || 'Sem procedimento no aviso', procs[0] ? '' : 'is-vazio');
+    if (procs.length > 1) linhaDica(dl, 'Demais proc.', procs.slice(1).join(' · '));
+    linhaDica(dl, 'Anestesista', x.anestesista || 'Não informado no aviso', x.anestesista ? '' : 'is-vazio');
+    linhaDica(dl, 'Caráter', x.nat_nome || '—', (x.nat === 'U' || x.nat === 'E') ? 'is-alerta' : '');
+    linhaDica(dl, 'Aviso', 'nº ' + x.aviso, 'mc-mono');
+    if (x.atendimento) linhaDica(dl, 'Atendimento', x.atendimento, 'mc-mono');
+    if (x.origem && x.origem !== 'Aviso') linhaDica(dl, 'Horário de', x.origem, x.encaixe ? 'is-alerta' : '');
+    if (x.obs) linhaDica(dl, 'Observação', x.obs);
+    dica.hidden = false;
+    // Ao lado do bloco: à direita; sem espaço, à esquerda. Alinha ao topo dele
+    // e não deixa passar da janela.
+    var r = b.getBoundingClientRect(), w = dica.offsetWidth, h = dica.offsetHeight;
+    var direita = r.right + 10 + w <= window.innerWidth - 8;
+    var left = direita ? r.right + 10 : Math.max(8, r.left - 10 - w);
+    var top = Math.min(Math.max(8, r.top - 4), window.innerHeight - h - 8);
+    dica.style.left = left + 'px'; dica.style.top = top + 'px';
+    dica.classList.toggle('is-esquerda', !direita);
+    dica.querySelector('.mc-dica__seta').style.top = Math.min(Math.max(12, r.top - top + 10), h - 16) + 'px';
+  }
+  function esconderDica() { clearTimeout(timer); if (dica) dica.hidden = true; sobre = null; }
+  document.addEventListener('mouseover', function (ev) {
+    var b = ev.target.closest('.cir-bloco[data-info]');
+    if (b === sobre) return;
+    clearTimeout(timer);
+    if (!b) { esconderDica(); return; }
+    sobre = b;
+    timer = setTimeout(function () { mostrarDica(b); }, 250);
+  });
+  document.addEventListener('focusin', function (ev) {
+    var b = ev.target.closest && ev.target.closest('.cir-bloco[data-info]');
+    if (b) { sobre = b; mostrarDica(b); } else esconderDica();
+  });
+  document.addEventListener('click', esconderDica, true);
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') esconderDica(); });
+  document.addEventListener('scroll', esconderDica, true);
+
+  // ---- Filtros: centro, sala, cirurgião e período ficam num painel ------
+  var fb = document.getElementById('mcFiltrosBtn'), fp = document.getElementById('mcFiltros');
+  if (fb && fp) fb.addEventListener('click', function () {
+    fp.hidden = !fp.hidden;
+    fb.setAttribute('aria-expanded', fp.hidden ? 'false' : 'true');
+    if (!fp.hidden) { var c = fp.querySelector('select'); if (c) c.focus(); }
+  });
+
+  // ---- Busca: apaga no mapa o que não bate com o paciente ou o médico ----
+  var busca = document.getElementById('mcBusca');
+  function semAcento(t) { return (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  // …e lista os dias em que o paciente tem cirurgia, em qualquer data (o
+  // mapa só mostra o período aberto). Clicar abre o mapa naquele dia.
+  var faixa = document.getElementById('mcResultado'), espera, pedido = 0;
+  var urlAtual = new URLSearchParams(location.search);
+  var deAtual = urlAtual.get('de') || '{{ filtros.de }}', ateAtual = urlAtual.get('ate') || '{{ filtros.ate }}';
+  function item(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  function buscarOutrosDias() {
+    var bruto = busca.value.trim();
+    if (bruto.length < 3) { faixa.hidden = true; faixa.replaceChildren(); return; }
+    var meu = ++pedido;
+    fetch('/central/cirurgia/busca?q=' + encodeURIComponent(bruto), {headers: {'Accept': 'application/json'}})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (meu !== pedido) return;
+        var itens = d.itens || [];
+        // Busca por médico: nada de paciente, mas o mapa já destacou os blocos.
+        if (!itens.length && document.querySelector('.cir-bloco.is-achado')) { faixa.hidden = true; return; }
+        faixa.replaceChildren(item('span', 'cm-resultado__resumo', itens.length
+          ? itens.length + (d.limite ? '+' : '') + ' cirurgia' + (itens.length > 1 ? 's' : '') + ' de “' + bruto + '”:'
+          : 'Nenhum paciente “' + bruto + '” com cirurgia de um mês atrás até seis meses à frente.'));
+        itens.forEach(function (it) {
+          var aqui = it.dia >= deAtual && it.dia <= ateAtual;
+          var a = item('a', 'cm-resultado__item' + (aqui ? ' is-aqui' : ''));
+          var q = new URLSearchParams({de: it.dia, ate: it.dia, visao: urlAtual.get('visao') || 'grade', q: bruto});
+          // Suspensa e cancelada não aparecem no mapa sem marcar a situação.
+          ['G', 'P', 'R'].concat(['S', 'C'].indexOf(it.situacao) >= 0 ? [it.situacao] : [])
+            .forEach(function (sit) { q.append('situacao', sit); });
+          a.href = '/central/cirurgia?' + q.toString();
+          a.title = it.paciente + ' · aviso ' + it.aviso + (it.medico ? ' · ' + it.medico : '') +
+                    (aqui ? ' — já está no período aberto' : '');
+          a.appendChild(item('strong', null, it.quando));
+          a.appendChild(document.createTextNode(' · ' + (it.paciente.split(' ')[0] || '') + ' · ' + it.sala +
+                                                (it.situacao !== 'G' ? ' · ' + it.situacao_nome : '')));
+          faixa.appendChild(a);
+        });
+        faixa.hidden = false;
+      })
+      .catch(function () {
+        if (meu !== pedido) return;
+        faixa.replaceChildren(item('span', 'cm-resultado__resumo', 'Não foi possível buscar agora. Tente de novo.'));
+        faixa.hidden = false;
+      });
+  }
+  if (busca) busca.addEventListener('input', function () {
+    clearTimeout(espera); espera = setTimeout(buscarOutrosDias, 350);
+    var t = semAcento(busca.value.trim());
+    document.querySelectorAll('.cir-bloco[data-info]').forEach(function (b) {
+      if (!t) { b.classList.remove('is-apagado', 'is-achado'); return; }
+      var x = JSON.parse(b.dataset.info);
+      var ok = semAcento(x.paciente + ' ' + x.medico + ' ' + x.anestesista).indexOf(t) >= 0;
+      b.classList.toggle('is-apagado', !ok);
+      b.classList.toggle('is-achado', ok);
+    });
+    var primeiro = t && document.querySelector('.cir-bloco.is-achado');
+    if (primeiro) primeiro.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  });
+  if (busca && urlAtual.get('q')) {
+    busca.value = urlAtual.get('q');
+    busca.dispatchEvent(new Event('input'));
+  }
+})();
+
+/* ---------- Calendário do mês (abre na data do topo) ---------- */
+(function () {
+  var cal = document.getElementById('mcCal');
+  if (!cal) return;
+  var btn = document.getElementById('mcCalBtn');
+  var painel = document.getElementById('mcCalPainel');
+  var grade = document.getElementById('mcCalGrade');
+  var rotulo = document.getElementById('mcCalMes');
+  var rodape = document.getElementById('mcCalRodape');
+  var q = cal.dataset.q, de = cal.dataset.de, ate = cal.dataset.ate, hoje = cal.dataset.hoje;
+  var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho',
+               'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  var atual = de.slice(0, 7);          // 'AAAA-MM' exibido
+  var cache = {}, pedido = 0;
+
+  function iso(a, m, d) { return a + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); }
+  function somaMes(mes, n) {
+    var a = +mes.slice(0, 4), m = +mes.slice(5, 7) - 1 + n;
+    a += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+    return a + '-' + String(m + 1).padStart(2, '0');
+  }
+  function horas(min) {
+    if (!min) return '';
+    var h = Math.floor(min / 60), m = min % 60;
+    return h ? (h + 'h' + (m ? String(m).padStart(2, '0') : '')) : (m + ' min');
+  }
+
+  function desenhar(mes, dias) {
+    var a = +mes.slice(0, 4), m = +mes.slice(5, 7);
+    rotulo.textContent = MESES[m - 1] + ' ' + a;
+    var primeiro = new Date(a, m - 1, 1).getDay();
+    var total = new Date(a, m, 0).getDate();
+    var max = 0, soma = 0, comCir = 0;
+    Object.keys(dias || {}).forEach(function (k) { max = Math.max(max, dias[k].qt); soma += dias[k].qt; comCir++; });
+    var html = '';
+    for (var i = 0; i < primeiro; i++) html += '<span class="mc-cal__vazio"></span>';
+    for (var d = 1; d <= total; d++) {
+      var k = iso(a, m, d), info = dias ? dias[k] : null, qt = info ? info.qt : 0;
+      // Quatro tons pela carga do dia em relação ao dia mais cheio do mês.
+      var nivel = qt ? Math.min(4, Math.ceil(qt / max * 4)) : 0;
+      var cls = 'mc-cal__dia mc-cal__dia--n' + nivel;
+      if (k === hoje) cls += ' is-hoje';
+      if (k >= de && k <= ate) cls += ' is-sel';
+      var titulo = d + '/' + m + ': ' + (qt ? qt + ' cirurgia' + (qt === 1 ? '' : 's') +
+                   (info.minutos ? ' · ' + horas(info.minutos) + ' em sala' : '') : 'sem cirurgias');
+      html += '<a class="' + cls + '" href="/central/cirurgia?' + q + 'de=' + k + '" title="' + titulo + '" aria-label="' + titulo + '">' +
+              '<span class="mc-cal__num">' + d + '</span>' +
+              (dias ? '<span class="mc-cal__qt">' + (qt || '') + '</span>' : '') + '</a>';
+    }
+    grade.innerHTML = html;
+    rodape.textContent = !dias ? 'Carregando…'
+      : soma ? soma + ' cirurgia' + (soma === 1 ? '' : 's') + ' em ' + comCir + ' dia' + (comCir === 1 ? '' : 's')
+      : 'Nenhuma cirurgia neste mês com os filtros atuais.';
+  }
+
+  function carregar(mes) {
+    atual = mes;
+    if (cache[mes]) { desenhar(mes, cache[mes]); return; }
+    desenhar(mes, null);
+    var meu = ++pedido;
+    fetch('/central/cirurgia/calendario?' + q + 'mes=' + mes, {headers: {'X-Requested-With': 'fetch'}})
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (meu !== pedido) return;
+        if (!j) { rodape.textContent = 'Não foi possível carregar o mês.'; return; }
+        cache[mes] = j.dias || {};
+        desenhar(mes, cache[mes]);
+      })
+      .catch(function () { if (meu === pedido) rodape.textContent = 'Falha de rede ao carregar o mês.'; });
+  }
+
+  function abrir() {
+    painel.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    carregar(de.slice(0, 7));
+  }
+  function fechar() { painel.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+
+  btn.addEventListener('click', function () { painel.hidden ? abrir() : fechar(); });
+  painel.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-cal-mes]');
+    if (b) carregar(somaMes(atual, +b.dataset.calMes));
+  });
+  document.addEventListener('click', function (ev) {
+    if (!painel.hidden && !cal.contains(ev.target)) fechar();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && !painel.hidden) { fechar(); btn.focus(); }
+  });
 })();
 </script>
 {% endblock %}

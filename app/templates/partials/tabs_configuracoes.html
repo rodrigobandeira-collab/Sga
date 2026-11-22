@@ -1,0 +1,49 @@
+{# Barra de abas de Configurações.
+
+   As abas de usuários, perfis, etapas etc. trocam painéis NA MESMA página
+   (abrirAba). Convênios e Tipos de anexo são telas próprias, com JS e CSS
+   próprios — viram links, e não botões. Assim eles passam a viver dentro de
+   Configurações para quem navega, sem precisar mudar de lugar no código.
+
+   `aba_ativa` é o nome da aba desta tela; nas telas-link, as abas de painel
+   viram links para Configurações já abrindo a aba pedida (?aba=...). #}
+{% set _pagina = aba_ativa in ('convenios', 'tipos_anexo', 'tempos') %}
+{# tabs--config: estas doze abas QUEBRAM em vez de rolar. Ver a regra em
+   sga.css — vale nas três telas que incluem este arquivo. #}
+<div class="tabs tabs--config" role="tablist" aria-label="Configurações">
+  {% for id, rotulo, icone, contagem in [
+        ('usuarios',      'Usuários',        'fa-users',            usuarios|default([])|length),
+        ('orientadores',  'Orientadores',    'fa-user-doctor',      orientadores|default([])|length),
+        ('autorizadores', 'Autorizadores',   'fa-user-check',       None),
+        ('medicos',       'Médicos',         'fa-user-nurse',       None),
+        ('vinculos',      'Vínculos',        'fa-link',             None),
+        ('perfis',        'Perfis',          'fa-user-tag',         None),
+        ('fluxo-status',  'Fluxo de status', 'fa-diagram-project',  None),
+        ('etapas',        'Etapas',          'fa-list-ol',          None),
+        ('telas',         'Telas',           'fa-display',          None),
+        ('menu-etapa',    'Menus de etapa',  'fa-layer-group',      None)
+     ] %}
+    {% if _pagina %}
+      <a class="tab" href="{{ url_for('configuracoes.pagina_configuracoes') }}?aba={{ id }}">
+        <i class="fa-solid {{ icone }}"></i> {{ rotulo }}</a>
+    {% else %}
+      <button class="tab {% if aba_ativa == id %}active{% endif %}" id="tab-{{ id }}"
+              role="tab" aria-selected="{{ 'true' if aba_ativa == id else 'false' }}"
+              aria-controls="{{ id }}" type="button" onclick="abrirAba('{{ id }}')">
+        <i class="fa-solid {{ icone }}"></i> {{ rotulo }}
+        {% if contagem is not none %}<span class="cfg-tab-qt">{{ contagem }}</span>{% endif %}
+      </button>
+    {% endif %}
+  {% endfor %}
+
+  {# Telas próprias: sempre links, dos dois lados. #}
+  <a class="tab {% if aba_ativa == 'convenios' %}active{% endif %}"
+     href="{{ url_for('configuracoes.convenios') }}">
+    <i class="fa-solid fa-handshake"></i> Convênios</a>
+  <a class="tab {% if aba_ativa == 'tipos_anexo' %}active{% endif %}"
+     href="{{ url_for('configuracoes.tipos_anexo') }}">
+    <i class="fa-solid fa-paperclip"></i> Tipos de anexo</a>
+  <a class="tab {% if aba_ativa == 'tempos' %}active{% endif %}"
+     href="{{ url_for('configuracoes.tempos_alertas') }}">
+    <i class="fa-solid fa-stopwatch"></i> Tempos e alertas</a>
+</div>

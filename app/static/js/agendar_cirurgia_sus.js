@@ -116,7 +116,7 @@ function initAgendarCirurgiaSus() {
   if (btnCancelar) {
     btnCancelar.addEventListener('click', (e) => {
       e.preventDefault();
-      window.location.href = '/autorizacao_sus_orientador?status_id=12';
+      window.location.href = SGA_URL('/autorizacao_sus_orientador?status_id=12');
     });
   }
 

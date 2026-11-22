@@ -75,8 +75,87 @@
 }
 .dense--catalogo .dense__head,
 .dense--catalogo .dense__row {
-    grid-template-columns: 74px 96px 74px minmax(140px, 1fr) minmax(200px, 1.5fr) minmax(180px, 1.2fr) 84px;
+    grid-template-columns: 58px 66px 96px 64px minmax(130px, 1fr) minmax(220px, 1.7fr) minmax(170px, 1.1fr) 76px;
 }
+/* Fora do fluxo: continua na lista para poder religar, mas apagado. */
+.exame-row.is-fora > :not(.flx-switch) { opacity: .5; }
+.exame-row .chip { margin-left: 6px; vertical-align: 1px; }
+.unif-cab.is-fora { opacity: .6; }
+
+/* Chave liga/desliga (fluxo de exame e de grupo) */
+.flx-switch { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
+.flx-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.flx-switch__trilho {
+    width: 32px; height: 18px; border-radius: 999px;
+    background: #cfd4da; transition: background .15s;
+    position: relative;
+}
+.flx-switch__trilho::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25);
+    transition: transform .15s;
+}
+.flx-switch input:checked + .flx-switch__trilho { background: var(--primary); }
+.flx-switch input:checked + .flx-switch__trilho::after { transform: translateX(14px); }
+.flx-switch input:focus-visible + .flx-switch__trilho { box-shadow: 0 0 0 3px var(--primary-light); }
+.flx-switch input:disabled + .flx-switch__trilho { opacity: .45; cursor: not-allowed; }
+
+/* Grupos de procedimento */
+.grp-fluxo {
+    margin-bottom: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+.grp-fluxo > summary {
+    display: flex; align-items: center; gap: 8px;
+    padding: 11px 14px; cursor: pointer; font-size: 13px;
+    list-style: none;
+}
+.grp-fluxo > summary::-webkit-details-marker { display: none; }
+.grp-fluxo > summary::after { content: "▾"; margin-left: auto; color: var(--ink-3); }
+.grp-fluxo:not([open]) > summary::after { content: "▸"; }
+.grp-fluxo > summary i { color: var(--ink-3); }
+.grp-fluxo > summary span { color: var(--ink-3); font-size: 12px; }
+.grp-fluxo__lista {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 6px;
+    padding: 0 14px 14px;
+}
+.grp-fluxo__item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 10px;
+    align-items: center;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+.grp-fluxo__item .flx-switch { grid-row: span 2; }
+.grp-fluxo__nome {
+    font-size: 12.5px; font-weight: 600; color: var(--ink);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none;
+}
+.grp-fluxo__nome:hover { text-decoration: underline; }
+.grp-fluxo__meta { font-size: 11px; color: var(--ink-3); }
+.grp-fluxo__item.is-fora { background: #f6f7f9; }
+.grp-fluxo__exames { grid-column: 2; font-size: 11px; color: var(--ink-3); }
+.grp-fluxo__exames .link-btn { padding: 0; min-height: 0; font-size: 11px; background: none; border: 0; cursor: pointer; }
+.grp-fluxo__item.is-fora .grp-fluxo__exames { visibility: hidden; }
+.grp-fluxo__acoes {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 0 14px 10px; font-size: 12px; color: var(--ink-3);
+}
+.flx-massa {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin-bottom: 10px; padding: 9px 14px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    font-size: 12.5px;
+}
+.flx-massa > span { margin-right: auto; }
+.grp-fluxo__item.is-fora .grp-fluxo__nome { color: var(--ink-3); text-decoration: line-through; }
 .exame-row { cursor: pointer; }
 .exame-row.is-open { background: #f7f9fe; background: oklch(0.98 0.012 250); }
 
@@ -167,8 +246,21 @@
 .dense--exames .dense__head,
 .dense--exames .dense__row {
     grid-template-columns: minmax(150px, 1.4fr) minmax(170px, 1.6fr) 104px
-                           minmax(120px, 1.1fr) minmax(110px, 1fr) 92px 92px 152px;
+                           minmax(120px, 1.1fr) minmax(110px, 1fr) 92px 92px 196px;
 }
+/* Ações em lista: os botões principais em cima, os ícones (anexos, comentários,
+   lembrete, pendência, desfazer) embaixo — antes a lista só tinha os dois
+   primeiros. */
+.dense--exames .dense__actions { flex-wrap: wrap; row-gap: 5px; }
+.dense__icones { display: flex; gap: 4px; justify-content: flex-end; flex-basis: 100%; }
+.dense__icones .icon-btn { width: 28px; height: 26px; }
+.dense__icones .icon-btn--qtd { width: auto; min-width: 28px; padding: 0 6px; gap: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+.dense__icones .icon-btn--qtd .badge-anexo,
+.dense__icones .icon-btn--qtd .qtd-comentarios { font-weight: 600; color: var(--ink-3); background: none; padding: 0; min-width: 0; }
+.dense__icones .icon-btn--warn { color: var(--warn-ink, #8a5a00); }
+.dense__icones .icon-btn--danger { color: var(--alert-ink, #b3261e); }
+.dense__icones .icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+.dense__icones .btn-lembrete.definido { color: var(--primary, #3d5fa8); border-color: var(--primary-light, #6b8fd4); }
 .card__actions--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 /* O sga.css chama esta peça de .chip; os templates do handoff de exames usam
@@ -532,3 +624,47 @@ body.modal-aberto { overflow: hidden; }
 
 /* "ver N exames" dentro da sub-linha da tabela densa da fila. */
 .link-btn--inline { padding: 0 0 0 2px; font-family: var(--sans, inherit); font-size: 11px; }
+
+/* Exames unificados: cabeçalho do exame (vários cadastros no MV) e pendências. */
+.unif-cab {
+    display: flex; align-items: center; gap: 8px; min-width: 900px;
+    padding: 7px 14px; border-bottom: 1px solid var(--divider);
+    background: var(--surface-2); font-size: 12px; font-weight: 700; color: var(--ink);
+}
+.unif-cab i { color: var(--ink-3); }
+.unif-cab small { font-weight: 400; color: var(--ink-3); }
+.unif-cab .right { margin-left: auto; font-weight: 600; }
+.unif-cab--pend { background: #fff4ce; color: #7a4d00; }
+.unif-cab--pend i { color: #b7791f; }
+.exame-row--unif > :nth-child(6) { padding-left: 14px; position: relative; }
+.exame-row--unif > :nth-child(6)::before { content: "↳"; position: absolute; left: 0; color: var(--ink-3); }
+.exame-row--pend { background: #fffbeb; }
+
+.unif-pend {
+    margin-bottom: 14px; padding: 12px 14px; border: 1px solid #f3d98b; border-radius: 10px;
+    background: #fffbeb;
+}
+.unif-pend__titulo { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; color: #7a4d00; }
+.unif-pend__titulo span { font-size: 12px; color: #8a6d3b; }
+.unif-pend__linha {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 320px) auto; gap: 8px; align-items: center;
+    padding: 8px 0; border-top: 1px dashed #f3d98b;
+}
+.unif-pend__linha:has(.unif-novo:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(180px, 240px) minmax(220px, 320px) auto; }
+.unif-pend__nome { font-size: 12.5px; font-weight: 600; min-width: 0; }
+.unif-pend__nome small { display: block; font-weight: 400; color: var(--ink-3); }
+
+/* Celular: as tabelas densas já rolam dentro do .dense; aqui, filtros e
+   pendências de unificação empilham. */
+@media (max-width: 640px) {
+    .filters--uma-linha .field--grow { flex: 1 1 100%; min-width: 0; }
+    .filters--uma-linha input[type="date"].field { flex: 1 1 0; min-width: 0; }
+    .filters__check { min-height: 40px; }
+    .field--min { width: 100%; }
+    .unif-pend__linha,
+    .unif-pend__linha:has(.unif-novo:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+    .dem-convenios { padding-left: 14px; }
+    .dem-conv { grid-template-columns: minmax(0, 1fr) 48px 80px; }
+    .dem-conv > :nth-child(2) { display: none; }
+    .abrir-convenios { min-height: 36px; }
+}

@@ -1,0 +1,414 @@
+{% extends "base_sga.html" %}
+{% set active = 'agendar_paciente' %}
+{% block title %}Agendar paciente · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+<style>
+  .ap { display:grid; grid-template-columns: minmax(280px, 360px) 1fr; gap:16px; align-items:start; }
+  @media (max-width: 900px) { .ap { grid-template-columns: 1fr; } }
+  .ap-bloco { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px; }
+  .ap-bloco h2 { font-size:14px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color:var(--label, #5b6573); }
+  .ap-campo { width:100%; padding:9px 10px; border:1px solid var(--border); border-radius:8px; font-size:14px; }
+  .ap-lista { list-style:none; margin:8px 0 0; padding:0; max-height:300px; overflow:auto; }
+  .ap-lista li { padding:8px 10px; border:1px solid var(--border); border-radius:8px; margin-bottom:6px; cursor:pointer; }
+  .ap-lista li:hover, .ap-lista li.is-sel { border-color:var(--primary); background:#f3f7ff; }
+  .ap-sub { display:block; font-size:12px; color:var(--label, #5b6573); margin-top:2px; }
+  .ap-escolhido { padding:10px; border-radius:8px; background:#f3f7ff; border:1px solid var(--primary); font-size:14px; }
+  .ap-escolhido button { float:right; }
+  .ap-agenda { border:1px solid var(--border); border-radius:10px; margin-bottom:12px; }
+  .ap-agenda > header { padding:10px 12px; border-bottom:1px solid var(--border); font-weight:600; }
+  .ap-dias { display:flex; gap:8px; flex-wrap:wrap; padding:10px 12px; }
+  .ap-turno { border:1px solid var(--border); border-radius:8px; padding:8px 10px; min-width:150px; cursor:pointer; background:#fff; text-align:left; }
+  .ap-turno:hover { border-color:var(--primary); }
+  .ap-turno b { display:block; }
+  .ap-vagas { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 12px; }
+  .ap-vaga { border:1px solid var(--border); border-radius:6px; padding:5px 9px; cursor:pointer; background:#fff; font-variant-numeric:tabular-nums; }
+  .ap-vaga:hover { border-color:var(--primary); background:#f3f7ff; }
+  .ap-aviso { padding:10px 12px; border-radius:8px; background:#fff8eb; border:1px solid #f5c26b; font-size:13px; margin-bottom:12px; }
+  .ap-ok { background:#eefaf1; border-color:#7ccf95; }
+  .ap-erro { background:#fdeeee; border-color:#e59a9a; }
+  .ap-vazio { color:var(--label, #5b6573); font-size:13px; padding:8px 0; }
+  .ap-turno.is-sel { border-color:var(--primary); background:#e8f0ff; box-shadow:0 0 0 2px var(--primary) inset; }
+  /* Só a lista de vagas rola: o bloco 3 ocupa a altura da tela e a lista tem a própria barra de rolagem;
+     o quadro do horário escolhido fica acima dela, sempre à vista. */
+  .ap-bloco--vagas { display:flex; flex-direction:column; height:calc(100vh - 150px); min-height:420px; }
+  .ap-bloco--vagas #apLivres { flex:1; min-height:0; overflow-y:auto; padding-right:4px; }
+  @media (max-width: 900px) { .ap-bloco--vagas { height:auto; } .ap-bloco--vagas #apLivres { max-height:70vh; } }
+  .ap-escolha { background:#fff; border:2px solid var(--primary); border-radius:10px; padding:10px 12px; margin-bottom:12px; }
+  .ap-escolha h3 { margin:0 0 8px; font-size:14px; }
+  .ap-escolha .ap-vagas { padding:0; }
+  .ap-filtros { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .ap-filtros input { flex:1; min-width:160px; }
+  .ap-mais { margin:0 12px 10px; }
+  .ap-cesta li { cursor:default; display:flex; gap:8px; align-items:flex-start; }
+  .ap-cesta li > div { flex:1; min-width:0; }
+  .ap-cesta .ap-tirar { border:0; background:none; color:#b42318; font-size:18px; line-height:1; cursor:pointer; padding:0 4px; }
+  .ap-cesta li.ap-res-ok { border-color:#7ccf95; background:#eefaf1; }
+  .ap-cesta li.ap-res-erro { border-color:#e59a9a; background:#fdeeee; }
+  .ap-confirmar { width:100%; margin-top:8px; }
+  .ap-vaga.is-cesta { background:#e8f0ff; border-color:var(--primary); font-weight:600; }
+</style>
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id"><h1 class="page-title">Agendar paciente</h1></div>
+  </div>
+  <p class="page-sub" style="margin:4px 0 0;color:var(--label,#5b6573);font-size:13px">Consulta ou exame direto na agenda do MV. O convênio da marcação é o da carteira do paciente no MV.</p>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not grava %}
+<div class="ap-aviso">A gravação no MV está desligada (SGC_AGENDA_EXAME_MV=0): a tela confere a vaga, mas não marca. Peça ao administrador para ligar.</div>
+{% endif %}
+<div id="apResultado"></div>
+<div class="ap">
+  <div>
+    <section class="ap-bloco">
+      <h2>1. Paciente</h2>
+      <div id="apPacienteEscolhido" hidden></div>
+      <div id="apPacienteBusca">
+        <input class="ap-campo" id="apPacienteQ" placeholder="Nome, CPF ou prontuário" autocomplete="off">
+        <ul class="ap-lista" id="apPacientes"></ul>
+      </div>
+      <div id="apConv" hidden>
+        <p class="ap-sub" style="margin-top:10px"><b>Convênio e plano da marcação</b></p>
+        <label class="ap-sub" for="apCart" id="apCartRotulo" hidden>Carteira</label>
+        <select class="ap-campo" id="apCart" hidden></select>
+        <div id="apOutro" hidden style="margin-top:6px">
+          <label class="ap-sub" for="apConvSel">Convênio</label>
+          <select class="ap-campo" id="apConvSel"></select>
+          <label class="ap-sub" for="apPlanoSel" style="margin-top:6px">Plano</label>
+          <select class="ap-campo" id="apPlanoSel" disabled><option value="">Escolha o convênio primeiro</option></select>
+        </div>
+        <p class="ap-sub" id="apCartInfo"></p>
+        <p class="ap-sub" id="apConvAviso"></p>
+      </div>
+      <div id="apPacienteInfo"></div>
+    </section>
+    <section class="ap-bloco" style="margin-top:12px">
+      <h2>2. O que agendar</h2>
+      <div id="apItemEscolhido" hidden></div>
+      <div id="apItemBusca">
+        <input class="ap-campo" id="apItemQ" placeholder="Nome, código do item ou TUSS (ex.: consulta oftalmo, 41301323)" autocomplete="off">
+        <ul class="ap-lista" id="apItens"></ul>
+      </div>
+    </section>
+    <section class="ap-bloco" style="margin-top:12px" id="apCestaBloco" hidden>
+      <h2>4. Para agendar</h2>
+      <ul class="ap-lista ap-cesta" id="apCesta"></ul>
+      <button type="button" class="btn btn--primary ap-confirmar" id="apConfirmar">Confirmar agendamento</button>
+      <p class="ap-sub" style="margin-top:6px">Agenda tudo de uma vez no MV: se um item for recusado, nenhum fica marcado.</p>
+    </section>
+  </div>
+  <section class="ap-bloco ap-bloco--vagas">
+    <h2>3. Vaga</h2>
+    <div class="ap-filtros" id="apFiltros" hidden>
+      <input class="ap-campo" id="apFiltroMedico" placeholder="Filtrar por médico ou consultório">
+      <input class="ap-campo" id="apFiltroData" type="date" title="A partir desta data">
+    </div>
+    <div id="apEscolha"></div>
+    <div id="apLivres"><p class="ap-vazio">Escolha o paciente e o que agendar para ver as vagas livres.</p></div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  "use strict";
+  var E = { paciente: null, item: null, cesta: [], conv: null, carteiras: [] };
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var get = function (url) { return fetch(url, { headers: { "X-Requested-With": "fetch" } }).then(function (r) { return r.json(); }); };
+  var adiar = function (fn, ms) { var t; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; };
+  var msg = function (texto, cls) { $("apResultado").innerHTML = texto ? '<div class="ap-aviso ' + (cls || "") + '">' + esc(texto) + "</div>" : ""; };
+
+  // 1. paciente
+  $("apPacienteQ").addEventListener("input", adiar(function () {
+    var q = $("apPacienteQ").value.trim();
+    if (q.length < 3) { $("apPacientes").innerHTML = ""; return; }
+    get("/agendar-paciente/pacientes?q=" + encodeURIComponent(q)).then(function (d) {
+      $("apPacientes").innerHTML = (d.itens || []).map(function (p, i) {
+        return '<li data-i="' + i + '"><b>' + esc(p.PacienteNome) + '</b><span class="ap-sub">Prontuário ' + esc(p.PacienteID) +
+          (p.PacienteNascimento ? " · nasc. " + esc(p.PacienteNascimento) : "") + (p.PacienteTelefone ? " · " + esc(p.PacienteTelefone) : "") + "</span></li>";
+      }).join("") || '<li class="ap-vazio">Nenhum paciente encontrado.</li>';
+      Array.prototype.forEach.call($("apPacientes").querySelectorAll("li[data-i]"), function (li) {
+        li.onclick = function () { escolherPaciente(d.itens[+li.dataset.i]); };
+      });
+    });
+  }, 350));
+
+  function escolherPaciente(p) {
+    E.paciente = p;
+    $("apPacienteBusca").hidden = true;
+    $("apPacienteEscolhido").hidden = false;
+    $("apPacienteEscolhido").innerHTML = '<div class="ap-escolhido"><button type="button" class="btn btn--sm" id="apTrocaPac">Trocar</button><b>' +
+      esc(p.PacienteNome) + '</b><span class="ap-sub">Prontuário ' + esc(p.PacienteID) + "</span></div>";
+    $("apTrocaPac").onclick = function () { E.paciente = null; E.cesta = []; E.conv = null; $("apConv").hidden = true; $("apCartInfo").textContent = ""; desenharCesta(); $("apPacienteBusca").hidden = false; $("apPacienteEscolhido").hidden = true; $("apPacienteInfo").innerHTML = ""; $("apPacienteQ").focus(); carregarLivres(); };
+    $("apPacienteInfo").innerHTML = '<p class="ap-vazio">Carregando convênios e agendamentos…</p>';
+    get("/agendar-paciente/paciente/" + encodeURIComponent(p.PacienteID)).then(function (d) {
+      E.carteiras = d.carteiras || [];
+      montarConvenio();
+      var dias = Object.keys(d.agendados || {}).sort();
+      $("apPacienteInfo").innerHTML = 
+        (dias.length ? '<p class="ap-sub"><b>Já agendado:</b> ' + dias.map(function (k) {
+          return esc(d.agendados[k].data_fmt) + " — " + d.agendados[k].itens.map(function (i) { return esc(i.descricao); }).join(", ");
+        }).join("; ") + "</p>" : '<p class="ap-sub">Nada agendado nos próximos dias.</p>');
+    });
+    carregarLivres();
+  }
+
+  // 2. item
+  $("apItemQ").addEventListener("input", adiar(function () {
+    var q = $("apItemQ").value.trim();
+    if (q.length < 3) { $("apItens").innerHTML = ""; return; }
+    if (!E.paciente || !E.conv || (E.conv.precisaPlano && !E.conv.plano)) {
+      $("apItens").innerHTML = '<li class="ap-vazio">Escolha o paciente, o convênio e o plano primeiro: a lista mostra só o que o convênio cobre.</li>'; return;
+    }
+    $("apItens").innerHTML = '<li class="ap-vazio">Procurando o que ' + esc(E.conv.nome) + ' cobre…</li>';
+    get("/agendar-paciente/itens?q=" + encodeURIComponent(q) + "&convenio=" + E.conv.cd + (E.conv.plano ? "&plano=" + E.conv.plano : "")).then(function (d) {
+      $("apItens").innerHTML = (d.itens || []).map(function (it, i) {
+        return '<li data-i="' + i + '"><b>' + esc(it.nome) + '</b><span class="ap-sub">' + esc(it.tipo) + " · código " + it.cod +
+          (it.tuss ? " · TUSS " + esc(it.tuss) : "") + (it.cd_pro_fat && it.cd_pro_fat !== it.tuss ? " · procedimento " + esc(it.cd_pro_fat) : "") + " · " + it.agendas + " agenda(s) com vaga · primeira " + esc(it.primeira || "—") + "</span></li>";
+      }).join("") || '<li class="ap-vazio">Nada coberto por ' + esc(E.conv.nome) + ' com vaga nos próximos 45 dias.</li>';
+      Array.prototype.forEach.call($("apItens").querySelectorAll("li[data-i]"), function (li) {
+        li.onclick = function () { escolherItem(d.itens[+li.dataset.i]); };
+      });
+    });
+  }, 400));
+
+  function escolherItem(it) {
+    E.item = it;
+    $("apItemBusca").hidden = true;
+    $("apItemEscolhido").hidden = false;
+    $("apItemEscolhido").innerHTML = '<div class="ap-escolhido"><button type="button" class="btn btn--sm" id="apTrocaItem">Trocar</button><b>' +
+      esc(it.nome) + '</b><span class="ap-sub">' + esc(it.tipo) + " · código " + it.cod + "</span></div>";
+    if (E.paciente) { carregarConvenios(); }
+    $("apTrocaItem").onclick = function () { E.item = null; $("apItemBusca").hidden = false; $("apItemEscolhido").hidden = true; $("apItemQ").focus(); carregarLivres(); };
+    carregarLivres();
+  }
+
+  // convênio e plano: as carteiras do paciente; "Outro convênio" abre a lista dos convênios (os que aceitam o item primeiro)
+  function montarConvenio() {
+    // Convênio e plano sempre à vista, nesta ordem. Com carteira no MV, já vêm preenchidos com ela (a válida mais nova);
+    // com mais de uma carteira, a lista "Carteira" troca entre elas. Sem carteira, a pessoa escolhe.
+    $("apConv").hidden = false;
+    $("apOutro").hidden = false;
+    $("apCart").innerHTML = E.carteiras.map(function (c, i) {
+      return '<option value="' + i + '">' + esc(c.convenio) + (c.plano ? " · " + esc(c.plano) : "") + (c.carteira ? " · cart. " + esc(c.carteira) : "") +
+        (c.vencida ? " (VENCIDA " + esc(c.validade) + ")" : (c.validade ? " (até " + esc(c.validade) + ")" : "")) + "</option>";
+    }).join("");
+    $("apCartRotulo").hidden = $("apCart").hidden = E.carteiras.length < 2;
+    $("apPlanoSel").innerHTML = '<option value="">Escolha o convênio primeiro</option>'; $("apPlanoSel").disabled = true;
+    var i = -1;
+    E.carteiras.forEach(function (c, n) { if (i < 0 && !c.vencida) { i = n; } });
+    if (i < 0 && E.carteiras.length) { i = 0; }
+    if (i >= 0) { $("apCart").value = String(i); aplicarCarteira(E.carteiras[i]); }
+    else { E.conv = null; carregarConvenios(); avisoConvenio(); carregarLivres(); }
+  }
+  function aplicarCarteira(c) {
+    E.conv = { cd: c.cd_convenio, plano: c.cd_con_pla, nome: c.convenio + (c.plano ? " · " + c.plano : ""), precisaPlano: true };
+    $("apCartInfo").textContent = "Da carteira do paciente: " + (c.carteira || "sem número") + (c.validade ? " · validade " + c.validade : "") + (c.vencida ? " (VENCIDA: o MV pode recusar)" : "");
+    carregarConvenios(c.cd_convenio);
+  }
+  function trocarCarteira() { aplicarCarteira(E.carteiras[+$("apCart").value]); }
+  function carregarConvenios(fixo) {
+    get("/agendar-paciente/convenios" + (E.item ? "?item=" + E.item.cod : "")).then(function (d) {
+      var atual = fixo || (E.conv && E.conv.cd) || "";
+      $("apConvSel").innerHTML = '<option value="">Escolha o convênio…</option>' + (d.itens || []).map(function (c) {
+        return '<option value="' + c.cd_convenio + '"' + (c.aceita ? "" : " disabled") + (String(c.cd_convenio) === String(atual) ? " selected" : "") + ">" + esc(c.nome) +
+          (E.item ? (c.aceita ? "" : " — sem agenda para este item") : "") + "</option>";
+      }).join("");
+      if (atual) { carregarPlanos(atual); }
+    });
+  }
+  function carregarPlanos(cd) {
+    $("apPlanoSel").disabled = true;
+    get("/agendar-paciente/planos/" + cd).then(function (d) {
+      var ps = d.itens || [];
+      $("apPlanoSel").innerHTML = ps.length ? '<option value="">Escolha o plano…</option>' + ps.map(function (p) { return '<option value="' + p.cd_con_pla + '">' + esc(p.nome) + "</option>"; }).join("")
+                                            : '<option value="">Convênio sem plano</option>';
+      $("apPlanoSel").disabled = !ps.length;
+      if (E.conv && E.conv.cd === +cd && E.conv.plano) { $("apPlanoSel").value = String(E.conv.plano); }
+      if (ps.length === 1) { $("apPlanoSel").value = String(ps[0].cd_con_pla); }
+      escolherOutro();
+    });
+  }
+  function escolherOutro() {
+    var cd = $("apConvSel").value, pl = $("apPlanoSel").value;
+    var nomeC = cd ? $("apConvSel").selectedOptions[0].textContent : "", nomeP = pl ? $("apPlanoSel").selectedOptions[0].textContent : "";
+    E.conv = cd ? { cd: +cd, plano: pl ? +pl : null, nome: nomeC + (nomeP ? " · " + nomeP : ""), precisaPlano: !$("apPlanoSel").disabled } : null;
+    avisoConvenio(); revalidarItem(); carregarLivres();
+  }
+  function revalidarItem() {  // o item escolhido continua coberto pelo convênio/plano novo? senão, sai
+    if (!E.item || !E.conv || (E.conv.precisaPlano && !E.conv.plano)) { return; }
+    var it = E.item;
+    get("/agendar-paciente/itens?q=" + it.cod + "&convenio=" + E.conv.cd + (E.conv.plano ? "&plano=" + E.conv.plano : "")).then(function (d) {
+      if (E.item !== it) { return; }
+      if (!(d.itens || []).some(function (x) { return x.cod === it.cod; })) {
+        E.item = null; $("apItemBusca").hidden = false; $("apItemEscolhido").hidden = true; carregarLivres();
+        msg(it.nome + " não é coberto por " + E.conv.nome + ". Escolha outro item.", "ap-erro");
+      }
+    });
+  }
+  $("apCart").addEventListener("change", trocarCarteira);
+  $("apConvSel").addEventListener("change", function () {
+    E.conv = null; avisoConvenio();
+    var c = E.carteiras[+$("apCart").value || 0];
+    if (!c || String(c.cd_convenio) !== $("apConvSel").value) { $("apCartInfo").textContent = $("apConvSel").value ? "Convênio escolhido à mão (o paciente não tem carteira dele no MV)." : ""; }
+    if ($("apConvSel").value) { carregarPlanos($("apConvSel").value); }
+    else { $("apPlanoSel").innerHTML = '<option value="">Escolha o convênio primeiro</option>'; $("apPlanoSel").disabled = true; carregarLivres(); }
+  });
+  $("apPlanoSel").addEventListener("change", escolherOutro);
+  function avisoConvenio() {
+    var t = !E.conv ? (E.carteiras.length ? "Escolha o convênio e depois o plano." : "Paciente sem carteira no MV: escolha o convênio e depois o plano.")
+          : (!E.conv.plano && E.conv.precisaPlano ? "Escolha o plano." : "Vagas filtradas pelas agendas que aceitam " + E.conv.nome + ".");
+    $("apConvAviso").textContent = t;
+  }
+
+  // 3. vagas: agendas -> dias/turnos (os primeiros dias; "mais dias" abre o resto) -> horários no painel fixo do topo
+  var LIV = [];
+  var DIAS_VISIVEIS = 6;
+  function carregarLivres() {
+    $("apEscolha").innerHTML = "";
+    if (!E.item) { $("apFiltros").hidden = true; $("apLivres").innerHTML = '<p class="ap-vazio">Escolha o que agendar para ver as vagas livres.</p>'; return; }
+    $("apLivres").innerHTML = '<p class="ap-vazio">Buscando vagas no MV…</p>';
+    get("/agendar-paciente/livres/" + E.item.cod + (E.conv ? "?convenio=" + E.conv.cd : "")).then(function (d) {
+      LIV = d.agendas || [];
+      $("apFiltros").hidden = !LIV.length;
+      desenhar();
+    });
+  }
+  $("apFiltroMedico").addEventListener("input", adiar(function () { desenhar(); }, 250));
+  $("apFiltroData").addEventListener("change", function () { desenhar(); });
+
+  function desenhar() {
+    var f = $("apFiltroMedico").value.trim().toLowerCase(), de = $("apFiltroData").value;
+    var html = [];
+    LIV.forEach(function (ag, a) {
+      if (f && (ag.nome + " " + ag.prestador).toLowerCase().indexOf(f) < 0) { return; }
+      var dias = ag.dias.map(function (dia, x) { return { dia: dia, x: x }; }).filter(function (o) { return !de || o.dia.data >= de; });
+      if (!dias.length) { return; }
+      var aberto = ag._aberto;
+      html.push('<div class="ap-agenda"><header>' + esc(ag.nome) + (ag.prestador && ag.prestador !== ag.nome ? ' <span class="ap-sub" style="display:inline">· ' + esc(ag.prestador) + "</span>" : "") +
+        '</header><div class="ap-dias">' + (aberto ? dias : dias.slice(0, DIAS_VISIVEIS)).map(function (o) {
+          return o.dia.turnos.map(function (t, y) {
+            return '<button type="button" class="ap-turno" data-a="' + a + '" data-x="' + o.x + '" data-y="' + y + '"><b>' + esc(o.dia.semana) + " " + esc(o.dia.data_fmt) +
+              "</b>" + esc(t.turno) + " " + esc(t.hr_inicio || "") + "–" + esc(t.hr_fim || "") + '<span class="ap-sub">' + t.livres + " livre(s)" +
+              (t.por_chegada ? " · por ordem de chegada" : "") + "</span></button>";
+          }).join("");
+        }).join("") + "</div>" + (!aberto && dias.length > DIAS_VISIVEIS ? '<button type="button" class="btn btn--sm ap-mais" data-mais="' + a + '">Mais ' + (dias.length - DIAS_VISIVEIS) + " dia(s)</button>" : "") + "</div>");
+    });
+    $("apLivres").innerHTML = html.join("") || '<p class="ap-vazio">Nenhuma agenda com esse filtro.</p>';
+    Array.prototype.forEach.call($("apLivres").querySelectorAll(".ap-turno"), function (b) {
+      b.onclick = function () {
+        Array.prototype.forEach.call($("apLivres").querySelectorAll(".ap-turno.is-sel"), function (x) { x.classList.remove("is-sel"); });
+        b.classList.add("is-sel");
+        mostrarVagas(+b.dataset.a, +b.dataset.x, +b.dataset.y);
+      };
+    });
+    Array.prototype.forEach.call($("apLivres").querySelectorAll("[data-mais]"), function (b) {
+      b.onclick = function () { LIV[+b.dataset.mais]._aberto = true; desenhar(); };
+    });
+  }
+
+  function mostrarVagas(a, x, y) {
+    var ag = LIV[a], dia = ag.dias[x], t = dia.turnos[y];
+    var titulo = esc(dia.semana) + " " + esc(dia.data_fmt) + " · " + esc(t.turno) + " · " + esc(ag.nome) + (ag.prestador && ag.prestador !== ag.nome ? " / " + esc(ag.prestador) : "");
+    var botoes;
+    if (t.por_chegada) {  // turno por chegada: a primeira vaga livre; a hora do MV é só a ordem interna
+      botoes = '<button type="button" class="btn btn--primary ap-vaga" data-s="' + t.vagas[0].slot + '" data-r="ordem de chegada">Marcar neste turno (ordem de chegada, a partir das ' + esc(t.hr_inicio || "") + ")</button>";
+    } else {
+      botoes = t.vagas.map(function (v) { return '<button type="button" class="ap-vaga' + (E.cesta.some(function (c) { return c.slot === v.slot; }) ? " is-cesta" : "") + '" data-s="' + v.slot + '" data-r="' + esc(v.hora) + '">' + esc(v.hora) + "</button>"; }).join("");
+    }
+    $("apEscolha").innerHTML = '<div class="ap-escolha"><h3>' + (t.por_chegada ? "Turno escolhido: " : "Escolha o horário (entra na lista para agendar) — ") + titulo + '</h3><div class="ap-vagas">' + botoes + "</div></div>";
+    Array.prototype.forEach.call($("apEscolha").querySelectorAll(".ap-vaga"), function (b) {
+      b.onclick = function () { confirmar(ag, dia, t, +b.dataset.s, b.dataset.r); };
+    });
+
+  }
+
+  // 4. cesta: cada horário escolhido entra na lista; "Confirmar agendamento" marca tudo de uma vez
+  function confirmar(ag, dia, t, slot, rotulo) {
+    if (!E.paciente) { msg("Escolha o paciente antes da vaga.", "ap-erro"); $("apPacienteQ").focus(); return; }
+    if (E.cesta.some(function (c) { return c.slot === slot; })) { return; }
+    if (!E.conv || (E.conv.precisaPlano && !E.conv.plano)) { msg("Escolha o convênio e o plano do paciente antes da vaga.", "ap-erro"); $("apCart").focus(); return; }
+    var quando = dia.semana + " " + dia.data_fmt + " · " + t.turno + (t.por_chegada ? " · ordem de chegada, a partir das " + (t.hr_inicio || "") : " · às " + rotulo);
+    var novo = { item: E.item.cod, nome: E.item.nome, tp_item: E.item.tp_item, agenda_central: t.agenda_central, slot: slot, data: dia.data,
+                 quando: quando, onde: ag.nome + (ag.prestador && ag.prestador !== ag.nome ? " / " + ag.prestador : ""),
+                 convenio: E.conv.cd, plano: E.conv.plano, conv_nome: E.conv.nome };
+    var mesmo = -1;  // o mesmo item já na lista: troca o horário em vez de marcar duas vezes
+    E.cesta.forEach(function (c, i) { if (c.item === novo.item) { mesmo = i; } });
+    if (mesmo >= 0) { E.cesta[mesmo] = novo; } else { E.cesta.push(novo); }
+    desenharCesta();
+    msg("");
+    // pronto para o próximo item: volta para a busca
+    E.item = null; $("apItemBusca").hidden = false; $("apItemEscolhido").hidden = true; $("apItemQ").value = ""; $("apItens").innerHTML = "";
+    carregarLivres(); $("apItemQ").focus();
+  }
+
+  function desenharCesta(resultados) {
+    $("apCestaBloco").hidden = !E.cesta.length;
+    $("apCesta").innerHTML = E.cesta.map(function (c, i) {
+      var r = resultados && resultados[i];
+      return '<li class="' + (r ? (r.ok ? "ap-res-ok" : "ap-res-erro") : "") + '"><div><b>' + esc(c.nome) + '</b><span class="ap-sub">' + esc(c.quando) + "</span>" +
+        '<span class="ap-sub">' + esc(c.onde) + "</span>" + '<span class="ap-sub">Convênio: ' + esc(c.conv_nome) + "</span>" + (r && r.msg ? '<span class="ap-sub"><b>' + esc(r.msg) + "</b></span>" : "") + "</div>" +
+        (resultados ? "" : '<button type="button" class="ap-tirar" data-i="' + i + '" title="Tirar da lista">×</button>') + "</li>";
+    }).join("");
+    $("apConfirmar").hidden = !!resultados;
+    $("apConfirmar").textContent = "Confirmar agendamento (" + E.cesta.length + ")";
+    Array.prototype.forEach.call($("apCesta").querySelectorAll(".ap-tirar"), function (b) {
+      b.onclick = function () { E.cesta.splice(+b.dataset.i, 1); desenharCesta(); };
+    });
+  }
+
+  $("apConfirmar").onclick = function () {
+    if (!E.paciente || !E.cesta.length) { return; }
+    var lista = E.cesta.map(function (c) { return "• " + c.nome + " — " + c.quando + " — " + c.conv_nome; }).join("\n");
+    var pergunta = window.confirmar ? window.confirmar({
+      titulo: "Agendar " + E.cesta.length + " item(ns) no MV?", alvo: E.paciente.PacienteNome + " · prontuário " + E.paciente.PacienteID,
+      texto: lista + "\nSe um item for recusado, nenhum fica marcado.", ok: "Agendar", cancelar: "Voltar", perigo: false
+    }) : Promise.resolve(window.confirm("Agendar para " + E.paciente.PacienteNome + "?\n" + lista));
+    pergunta.then(function (sim) { if (sim) { gravar(); } });
+  };
+
+  function gravar() {
+    var bt = $("apConfirmar");
+    bt.disabled = true; bt.textContent = "Agendando no MV…";
+    fetch("/agendar-paciente/agendar-varios", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "fetch" },
+      body: JSON.stringify({ paciente: E.paciente.PacienteID, itens: E.cesta.map(function (c) {
+        return { item: c.item, nome: c.nome, tp_item: c.tp_item, agenda_central: c.agenda_central, slot: c.slot, convenio: c.convenio, plano: c.plano }; }) })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      bt.disabled = false;
+      var texto = d.ok ? (E.cesta.length + " item(ns) agendado(s) no MV." + (d.atencao ? " Atenção: " + d.atencao : "")) : (d.erro || "Não foi possível agendar.");
+      msg(texto, d.ok ? "ap-ok" : "ap-erro");
+      if (window.notificar) { window.notificar({ tom: d.ok ? "ok" : "erro", titulo: d.ok ? "Agendado no MV" : "Não agendado", texto: texto }); }
+      if (d.ok) {
+        desenharCesta(d.resultados || []);   // mostra o resultado de cada um; a próxima seleção começa lista nova
+        var feitos = E.cesta; E.cesta = [];
+        $("apConfirmar").hidden = true;
+        escolherPaciente(E.paciente);
+        $("apCestaBloco").hidden = false;
+        $("apCesta").innerHTML = feitos.map(function (c, i) {
+          var r = (d.resultados || [])[i] || {};
+          return '<li class="ap-res-ok"><div><b>' + esc(c.nome) + '</b><span class="ap-sub">' + esc(c.quando) + '</span><span class="ap-sub">' + esc(c.onde) +
+            "</span>" + (r.msg ? '<span class="ap-sub"><b>' + esc(r.msg) + "</b></span>" : "") + "</div></li>";
+        }).join("");
+      } else {
+        desenharCesta();
+        var res = d.resultados || [];
+        Array.prototype.forEach.call($("apCesta").querySelectorAll("li"), function (li, i) {
+          if (res[i] && res[i].msg && !res[i].ok) { li.classList.add("ap-res-erro"); li.querySelector("div").insertAdjacentHTML("beforeend", '<span class="ap-sub"><b>' + esc(res[i].msg) + "</b></span>"); }
+        });
+        carregarLivres();
+      }
+    }).catch(function () { bt.disabled = false; desenharCesta(); msg("Falha de comunicação. Confira na Agenda antes de tentar de novo.", "ap-erro"); });
+  }
+})();
+</script>
+{% endblock %}

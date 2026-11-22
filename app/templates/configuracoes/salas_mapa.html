@@ -1,0 +1,88 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'salas_mapa' %}
+{% block title %}Salas do mapa · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-convenios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+<style>
+  .dense--salas .dense__head, .dense--salas .dense__row {
+    grid-template-columns: 58px 70px minmax(180px, 2fr) minmax(140px, 1.4fr); align-items: center; }
+</style>
+{% endblock %}
+
+{% block header %}{% endblock %}
+
+{% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Cadastros</span>
+    <h1 class="cf-topo__titulo">Salas do mapa</h1>
+    <p class="cf-topo__desc">Quais salas do centro cirúrgico do MV aparecem no Mapa cirúrgico. Desmarcada, a sala e as cirurgias dela saem do mapa — nada muda no MV. Sala nova cadastrada no MV aparece sozinha.</p>
+  </div>
+</header>
+<div class="cf-corpo">
+{% if erro %}<div class="empty"><div class="empty__title">{{ erro }}</div></div>{% endif %}
+<div class="page-counters">
+  <span><strong>{{ salas|length }}</strong> salas no MV</span>
+  <span class="sep"></span>
+  <span class="cv-on"><strong id="smVisiveis">{{ visiveis }}</strong> no mapa</span>
+</div>
+{% if salas %}
+<div class="dense dense--salas" id="salasMapa">
+  <div class="dense__head"><span>Mapa</span><span>Código</span><span>Sala</span><span>Centro cirúrgico</span></div>
+  {% for s in salas %}
+  <div class="dense__row cv-linha{% if not s.Visivel %} cv-linha--off{% endif %}" data-cod="{{ s.COD }}" data-nome="{{ s.NOME }}">
+    <span>
+      <label class="switch" title="Mostrar no mapa cirúrgico">
+        <input type="checkbox" class="sm-check" {% if s.Visivel %}checked{% endif %} aria-label="Mostrar {{ s.NOME }} no mapa">
+        <span class="switch__trilho"><span class="switch__bola"></span></span>
+      </label>
+    </span>
+    <span class="mono">{{ s.COD }}</span>
+    <span class="truncate" title="{{ s.NOME }}">{{ s.NOME }}</span>
+    <span class="truncate">{{ s.CENTRO_NOME or s.CENTRO or '—' }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+</div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* A chave só muda depois que o servidor confirma, como em Convênios. */
+(function () {
+  var lista = document.getElementById('salasMapa');
+  if (!lista) { return; }
+  lista.addEventListener('change', async function (ev) {
+    var check = ev.target.closest('.sm-check');
+    if (!check) { return; }
+    var linha = check.closest('.cv-linha'), desejado = check.checked;
+    check.disabled = true;
+    try {
+      var r = await fetch('/configuracoes/salas_mapa/alternar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cod: linha.dataset.cod, nome: linha.dataset.nome, visivel: desejado })
+      });
+      var d = await r.json();
+      if (!r.ok || !d.success) { throw new Error(d.error || ('HTTP ' + r.status)); }
+      check.checked = !!d.visivel;
+      linha.classList.toggle('cv-linha--off', !d.visivel);
+      document.getElementById('smVisiveis').textContent =
+        lista.querySelectorAll('.sm-check:checked').length;
+    } catch (e) {
+      check.checked = !desejado;
+      (window.avisar || window.alert)('Não foi possível gravar: ' + e.message);
+    } finally { check.disabled = false; }
+  });
+})();
+</script>
+{% endblock %}

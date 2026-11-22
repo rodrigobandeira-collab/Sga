@@ -1,46 +1,45 @@
 {% extends "base_sga.html" %}
-{% set active = 'convenios' %}
-{% block title %}Convênios · SGA{% endblock %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'convenios' %}
+{% block title %}Convênios · SGA Max Day{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-convenios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
 {% endblock %}
 
-{% block header %}
-<header class="page-header">
-  <div class="page-header__top">
-    <div class="page-header__id">
-      <h1 class="page-title">Convênios</h1>
-      <p class="page-lead">Escolha de quais convênios as solicitações aparecem no sistema.
-        Quem estiver desmarcado some das filas de cirurgias e de exames — nada é apagado,
-        e marcar de novo traz tudo de volta na hora.</p>
-    </div>
-  </div>
-
-  <div class="page-counters">
-    <span><strong>{{ resumo.Total or 0 }}</strong> convênios</span>
-    <span class="sep"></span>
-    <span class="cv-on"><strong>{{ resumo.Ligados or 0 }}</strong> trazendo solicitações</span>
-    <span class="sep"></span>
-    <span class="cv-off"><strong>{{ resumo.Ocultos or 0 }}</strong> ocultos</span>
-  </div>
-
-  <form class="filters" method="get" action="{{ url_for('configuracoes.convenios') }}">
-    <input class="field field--busca" type="search" name="q" value="{{ filtros.q }}"
-           placeholder="Buscar por nome ou código">
-    <select class="field" name="ver">
-      <option value="todos"   {% if filtros.ver == 'todos'   %}selected{% endif %}>Todos</option>
-      <option value="ativos"  {% if filtros.ver == 'ativos'  %}selected{% endif %}>Só os que trazem</option>
-      <option value="ocultos" {% if filtros.ver == 'ocultos' %}selected{% endif %}>Só os ocultos</option>
-    </select>
-    <button type="submit" class="btn btn--primary">Filtrar</button>
-    <a class="link-btn" href="{{ url_for('configuracoes.convenios') }}">Limpar</a>
-  </form>
-</header>
-{% endblock %}
+{% block header %}{% endblock %}
 
 {% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Cadastros</span>
+    <h1 class="cf-topo__titulo">Convênios</h1>
+    <p class="cf-topo__desc">De quais convênios as solicitações aparecem no sistema. Desmarcado some das filas de cirurgias e de exames — nada é apagado.</p>
+  </div>
+</header>
+<div class="cf-corpo">
+<div class="page-counters">
+  <span><strong>{{ resumo.Total or 0 }}</strong> convênios</span>
+  <span class="sep"></span>
+  <span class="cv-on"><strong>{{ resumo.Ligados or 0 }}</strong> trazendo solicitações</span>
+  <span class="sep"></span>
+  <span class="cv-off"><strong>{{ resumo.Ocultos or 0 }}</strong> ocultos</span>
+</div>
+<form class="filters cf-barra" method="get" action="{{ url_for('configuracoes.convenios') }}">
+  <input class="field cf-busca" type="search" name="q" value="{{ filtros.q }}" placeholder="Buscar por nome ou código" aria-label="Buscar convênio">
+  <select class="field" name="ver" aria-label="Mostrar">
+    <option value="todos"   {% if filtros.ver == 'todos'   %}selected{% endif %}>Todos</option>
+    <option value="ativos"  {% if filtros.ver == 'ativos'  %}selected{% endif %}>Só os que trazem</option>
+    <option value="ocultos" {% if filtros.ver == 'ocultos' %}selected{% endif %}>Só os ocultos</option>
+  </select>
+  <button type="submit" class="btn">Filtrar</button>
+  <a class="link-btn" href="{{ url_for('configuracoes.convenios') }}">Limpar</a>
+</form>
 {# As ações em massa agem sobre a busca atual, e o rótulo diz isso: em uma tela
    com 54 convênios, "marcar todos" sem saber o alcance é um tiro no escuro. #}
 <div class="cv-massa" data-q="{{ filtros.q }}">
@@ -87,6 +86,9 @@
   {% endfor %}
 </div>
 {% endif %}
+</div>
+</div>
+</div>
 {% endblock %}
 
 {% block scripts %}

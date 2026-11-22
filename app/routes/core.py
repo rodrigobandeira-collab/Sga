@@ -26,10 +26,73 @@ def index():
     perfil_id = session.get("perfil_id")
     if not perfil_id or int(perfil_id) == 0:
         return render_template("sem_perfil.html", usuario=session.get("user"))
-    return redirect(url_for("painel.index"))
+    # Abre a primeira tela que o perfil pode ver. Ir sempre para o Painel
+    # criava um laço para quem não tem o módulo Painel: o Painel negava e
+    # mandava de volta para cá.
+    destino = _primeira_tela_permitida(perfil_id)
+    if destino:
+        return redirect(destino)
+    return render_template("sem_perfil.html", usuario=session.get("user"))
+
+
+# (módulo, endpoint) na ordem do menu lateral.
+_TELA_DO_MODULO = [
+    ("Painel", "painel.index"), ("Solicitacao", "solicitacao.solicitacao"),
+    ("SolicitacoesMedico", "secretaria.solicitacoes"),
+    ("Autorizacao", "autorizacao.autorizacao"), ("AutorizacaoOrientador", "autorizacao.autorizacao_orientador"),
+    ("Agenda", "agenda.agenda"), ("Exames", "exames.fila"), ("Historico", "historico.historico_geral"),
+    ("Relatorios", "relatorios.index"), ("Configuracoes", "configuracoes.pagina_configuracoes"),
+]
+
+
+def _primeira_tela_permitida(perfil_id):
+    conn = get_mysql_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT Modulo FROM perfil_modulo WHERE PerfilID = %s", (perfil_id,))
+        tem = {r[0] for r in cur.fetchall()}
+    finally:
+        cur.close()
+        conn.close()
+    from app.utils.menus import telas_bloqueadas
+    bloq = telas_bloqueadas(perfil_id)
+    for modulo, endpoint in _TELA_DO_MODULO:
+        # Tela de autorização com o menu desativado para o perfil: pula, senão
+        # a tela nega e manda de volta para cá.
+        if modulo in tem and endpoint.split(".")[-1] not in bloq:
+            return url_for(endpoint)
+    for modulo, url in (("OpmeSetor", "/opme/quadro"), ("Opme", "/opme/?etapa=abertos"), ("EquipeAssistencial", "/equipe/cirurgias"), ("MapaCirurgico", "/central/cirurgia"), ("CentroCirurgico", "/central/cirurgia/dia"),
+                        ("Central", "/central/mapa"),
+                        ("Orcamentos", "/orcamento/consulta"), ("Creditos", "/orcamento/creditos")):
+        if modulo in tem:
+            return url
+    return None
 
 
 # ================= Verificar Perfil =================
+# ==============================================================
+# 📄 Documentação funcional — PÁGINA PÚBLICA
+# ==============================================================
+# Sem login de propósito: serve para apresentar o sistema a quem ainda não tem
+# acesso a ele. É página estática, gerada em app/static/docs/index.html, e não
+# consulta banco nenhum — não há o que vazar de dados de paciente.
+#
+# Se um dia precisar ser fechada, basta pôr @login_required aqui.
+
+@bp.route("/docs")
+@bp.route("/docs/")
+def docs():
+    from flask import current_app, send_from_directory
+    import os
+
+    caminho = os.path.join(current_app.static_folder, "docs")
+    resposta = send_from_directory(caminho, "index.html")
+    # A página muda pouco e é pública; meia hora de cache tira a maior parte
+    # dos acessos repetidos do servidor sem atrapalhar uma correção de texto.
+    resposta.headers["Cache-Control"] = "public, max-age=1800"
+    return resposta
+
+
 @bp.route("/verificar_perfil", methods=["GET"])
 @login_required
 def verificar_perfil():

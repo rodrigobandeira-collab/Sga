@@ -1582,3 +1582,39 @@ input:focus, select:focus {
                 border-radius:0 0 10px 10px; }
 .cfg-tablebar .end { margin-left:auto; display:flex; gap:6px; }
 .cfg-tablebar .btn-sm { padding:5px 11px; font-size:11px; }
+
+/* Dica do login quando ele veio sugerido pelo nome. Cor de informação, não de
+   erro: é um palpite pronto para usar, não um problema a corrigir. */
+#hintLoginUsuario.is-sugerido { color: #2f6fe4; }
+
+/* Acesso a Cirurgias / Exames no cadastro de usuário. Duas opções grandes, e
+   não duas caixinhas soltas: é a escolha que mais muda o que a pessoa vê ao
+   entrar, e o alvo de clique tem de ser o cartão inteiro. */
+.acesso-opcoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.acesso-op {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 13px; border: 1px solid #d7dce3; border-radius: 8px;
+  cursor: pointer; font-size: 13px; background: #fff;
+  transition: border-color .12s, background .12s;
+}
+.acesso-op:hover { border-color: #b9c1cc; }
+.acesso-op input { margin: 0; }
+.acesso-op i { color: #7a828d; }
+.acesso-op:has(input:checked) { border-color: #2f6fe4; background: #eef3fd; }
+.acesso-op:has(input:checked) i,
+.acesso-op:has(input:checked) span { color: #2f6fe4; font-weight: 600; }
+.acesso-op:has(input:disabled) { opacity: .6; cursor: default; }
+#hintAcessoUsuario.is-erro { color: #a52f21; font-weight: 600; }
+
+/* Alternador Cirurgias / Exames da aba Fluxo de status. Trilho, e não duas
+   caixas soltas: são exclusivos entre si, e a aba inteira responde a ele. */
+.fluxo-modo { display: inline-flex; gap: 2px; padding: 2px; background: #eef0f4; border-radius: 8px; }
+.fluxo-modo__btn {
+  border: 0; background: none; border-radius: 6px; padding: 7px 13px; cursor: pointer;
+  font: 500 12.5px/1 'IBM Plex Sans', system-ui; color: #5b6472;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.fluxo-modo__btn:hover { color: #1c2128; }
+.fluxo-modo__btn.is-active { background: #fff; color: #2f6fe4; font-weight: 600;
+                             box-shadow: 0 1px 2px rgba(16,24,40,.08); }
+.fluxo-modo__btn i { font-size: 11px; }

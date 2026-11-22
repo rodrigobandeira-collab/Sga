@@ -1,12 +1,51 @@
 """
 Utilitários para controle de acesso SUS
 """
-from flask import session
+from flask import g, has_request_context, session
 
 
 # Códigos de convênio SUS
 SUS_CONVENIO_CODS = [129, 130, 131, 132]
 SUS_MARCA = 'SEOP'
+
+
+def perfil_nome():
+    """Nome do perfil do usuário logado, UMA consulta por requisição.
+
+    Antes cada checagem de SUS ia ao banco, e elas são muitas: a tela de
+    solicitações fazia 7 vezes a MESMA pergunta, cada uma com a sua conexão do
+    pool. O perfil não muda no meio de uma requisição — perguntar de novo é
+    trabalho sem resposta nova.
+
+    O cache é o `g` do Flask, que morre no fim da requisição (mesmo caminho já
+    usado em modo_medico). Fora de requisição, consulta direto.
+    """
+    perfil_id = session.get("perfil_id") if has_request_context() else None
+    if not perfil_id:
+        return None
+    if has_request_context() and "_perfil_nome" in g:
+        return g._perfil_nome
+
+    from app.utils.database import get_mysql_connection
+    nome = None
+    try:
+        conn = get_mysql_connection()
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute("SELECT PerfilNome, Ativo FROM perfis WHERE PerfilID = %s",
+                        (perfil_id,))
+            linha = cur.fetchone()
+            # Perfil inativo conta como sem perfil, que era o efeito do
+            # "AND Ativo = 1" da consulta antiga.
+            if linha and linha.get("Ativo") == 1:
+                nome = linha.get("PerfilNome")
+        finally:
+            cur.close(); conn.close()
+    except Exception as e:
+        print(f"[SUS] Erro ao ler o perfil {perfil_id}: {e}")
+    if has_request_context():
+        g._perfil_nome = nome
+    return nome
 
 
 def usuario_tem_perfil_sus():
@@ -17,33 +56,8 @@ def usuario_tem_perfil_sus():
     Returns:
         bool: True se o usuário tem perfil SUS, False caso contrário
     """
-    from app.utils.database import get_mysql_connection
-    
-    perfil_id = session.get('perfil_id')
-    if not perfil_id:
-        return False
-    
-    try:
-        conn = get_mysql_connection()
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute("""
-            SELECT PerfilNome 
-            FROM perfis 
-            WHERE PerfilID = %s AND Ativo = 1
-        """, (perfil_id,))
-        perfil = cursor.fetchone()
-        cursor.close()
-        conn.close()
-        
-        if perfil and perfil.get('PerfilNome'):
-            perfil_nome = perfil['PerfilNome'].upper()
-            if 'SUS' in perfil_nome:
-                print(f"[SUS] ✅ Usuário tem PERFIL SUS: {perfil['PerfilNome']} (PerfilID: {perfil_id})")
-                return True
-    except Exception as e:
-        print(f"[SUS] ⚠️ Erro ao verificar perfil SUS: {e}")
-    
-    return False
+    nome = perfil_nome()
+    return bool(nome) and 'SUS' in nome.upper()
 
 
 def usuario_tem_acesso_sus():
@@ -57,12 +71,10 @@ def usuario_tem_acesso_sus():
     """
     # PRIMEIRO: Verifica o PERFIL SUS
     if usuario_tem_perfil_sus():
-        print(f"[SUS] ✅ Usuário tem PERFIL SUS")
         return True
     
     # SEGUNDO: Se não tem perfil SUS, verifica MARCAS permitidas (apenas marca "SUS", não "SEOP")
     marcas_permitidas = session.get('marcas_permitidas', [])
-    print(f"[SUS] Verificando acesso SUS - marcas_permitidas da sessão: {marcas_permitidas} (tipo: {type(marcas_permitidas)})")
     
     # Garante que marcas_permitidas é uma lista
     if not isinstance(marcas_permitidas, list):
@@ -77,27 +89,12 @@ def usuario_tem_acesso_sus():
     tem_sus = 'SUS' in marcas_upper or 'SUS' in marcas_permitidas
     
     if tem_sus:
-        print(f"[SUS] ✅ Usuário tem marca SUS nas marcas permitidas: {marcas_permitidas}")
         return True
     
-    # Se não tem nem perfil SUS nem marca SUS, não tem acesso
-    perfil_id = session.get('perfil_id')
-    perfil_nome = 'N/A'
-    if perfil_id:
-        try:
-            from app.utils.database import get_mysql_connection
-            conn = get_mysql_connection()
-            cursor = conn.cursor(dictionary=True)
-            cursor.execute("SELECT PerfilNome FROM perfis WHERE PerfilID = %s", (perfil_id,))
-            perfil_result = cursor.fetchone()
-            cursor.close()
-            conn.close()
-            if perfil_result:
-                perfil_nome = perfil_result.get('PerfilNome', 'N/A')
-        except:
-            pass
-    
-    print(f"[SUS] ❌ Usuário NÃO tem acesso SUS - Perfil: {perfil_nome}, Marcas: {marcas_permitidas}")
+    # Sem perfil SUS e sem marca SUS. O nome do perfil sai do cache — havia
+    # aqui uma segunda ida ao banco que existia só para escrever esta linha.
+    print(f"[SUS] Sem acesso SUS - Perfil: {perfil_nome() or 'N/A'}, "
+          f"Marcas: {marcas_permitidas}")
     return False
 
 

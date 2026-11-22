@@ -32,6 +32,22 @@
         <span class="chip {% if p.EsperaAlerta %}chip--alert{% else %}chip--muted{% endif %}"
               title="{% if p.ExamesNaFila %}Nesta etapa desde{% else %}Solicitado em{% endif %} {{ p.EtapaDesdeFmt or '—' }}">
           {% if p.ExamesNaFila %}na etapa há{% else %}pedido há{% endif %} {{ p.EsperaFmt or '—' }}</span>
+        {# Origem dos itens. Só aparece quando há algo do médico: dizer
+           "lançado direto" em todo card seria repetir o caso comum 16 mil
+           vezes e não ajudaria ninguém a achar o que é exceção. #}
+        {% if p.QtdDoMedico %}
+          <span class="chip chip--ok"
+                title="{{ p.QtdDoMedico }} item(ns) vindos da prescrição do médico no PEP{% if p.QtdDireto %}; {{ p.QtdDireto }} lançado(s) direto no pedido{% endif %}">
+            {% if p.QtdDireto %}{{ p.QtdDoMedico }} do médico{% else %}solicitado pelo médico{% endif %}</span>
+        {% endif %}
+        {# Ainda não é pedido no MV: o médico prescreveu, mas a prescrição não
+           foi fechada. O setor não tem esse exame na lista dele — e é por isso
+           que o aviso precisa estar no card, e não só no filtro. #}
+        {% if p.QtdSoPrescricao %}
+          <span class="chip chip--warn"
+                title="Prescrição {{ p.EstadoPrescricao or 'aberta' }} — estes itens ainda não geraram pedido no MV">
+            só na prescrição{% if p.EstadoPrescricao == 'aberta' %} · aberta{% endif %}</span>
+        {% endif %}
       </div>
     </div>
 
@@ -59,14 +75,24 @@
        desfazer) são trabalho de fila e vivem lá — esta tela é o espelho do PEP,
        e enchê-la de botões que quase sempre não se aplicam só atrapalha. #}
     <div class="card__actions card__actions--1">
-      {% if p.ExamesNaFila and p.StatusID in (12, 35) %}
+      {% if p.ExamesAgendaveis %}
       {% set _exs = [] %}
-      {% for ex in p.ExamesNaFila %}{% set _ = _exs.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
+      {% for ex in p.ExamesAgendaveis %}{% set _ = _exs.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
       <button type="button" class="btn btn--primary btn--grid js-agendar-mv"
               data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
               data-paciente-id="{{ p.PacienteID }}"
               data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
-              data-exames='{{ _exs|tojson }}'>Agendar</button>
+              data-exames='{{ _exs|tojson }}'
+              {% if p.QtdSoPrescricao %}data-so-prescricao="{{ p.QtdSoPrescricao }}"{% endif %}>Agendar</button>
+      {# Só existe na prescrição: o exame ainda não é pedido no MV e o setor não
+         o enxerga. Lançar cria o PED_RX amarrado ao item prescrito, sem agendar
+         — há exame que precisa existir antes, para o convênio autorizar. #}
+      {% if p.QtdSoPrescricao %}
+      <button type="button" class="btn btn--sm js-lancar-mv"
+              data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
+              data-qtd="{{ p.QtdSoPrescricao }}"
+              title="Gera o pedido no MV para {{ p.QtdSoPrescricao }} exame(s) que hoje só existem na prescrição">Lançar no MV</button>
+      {% endif %}
       {% else %}
       <button type="button" class="btn btn--primary btn--grid" disabled
               title="{% if not p.ExamesNaFila %}Pedido fora da fila: marque o exame e o convênio no catálogo{% else %}A etapa atual não permite agendar{% endif %}">Agendar</button>
@@ -113,14 +139,24 @@
       <span class="cell__sub">{% if p.ExamesNaFila %}na etapa{% else %}desde o pedido{% endif %}</span>
     </div>
     <div class="dense__actions">
-      {% if p.ExamesNaFila and p.StatusID in (12, 35) %}
+      {% if p.ExamesAgendaveis %}
       {% set _exsd = [] %}
-      {% for ex in p.ExamesNaFila %}{% set _ = _exsd.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
+      {% for ex in p.ExamesAgendaveis %}{% set _ = _exsd.append({'id': ex.SolicitacaoExameID, 'codigo': ex.CodigoExame, 'nome': ex.NomeExame, 'lat': ex.Lateralidade}) %}{% endfor %}
       <button type="button" class="btn btn--primary btn--sm js-agendar-mv"
               data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
               data-paciente-id="{{ p.PacienteID }}"
               data-paciente="{{ (p.PacienteNome or '')|replace("'", "\\'") }}"
-              data-exames='{{ _exsd|tojson }}'>Agendar</button>
+              data-exames='{{ _exsd|tojson }}'
+              {% if p.QtdSoPrescricao %}data-so-prescricao="{{ p.QtdSoPrescricao }}"{% endif %}>Agendar</button>
+      {# Só existe na prescrição: o exame ainda não é pedido no MV e o setor não
+         o enxerga. Lançar cria o PED_RX amarrado ao item prescrito, sem agendar
+         — há exame que precisa existir antes, para o convênio autorizar. #}
+      {% if p.QtdSoPrescricao %}
+      <button type="button" class="btn btn--sm js-lancar-mv"
+              data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
+              data-qtd="{{ p.QtdSoPrescricao }}"
+              title="Gera o pedido no MV para {{ p.QtdSoPrescricao }} exame(s) que hoje só existem na prescrição">Lançar no MV</button>
+      {% endif %}
       {% else %}
       <button type="button" class="btn btn--primary btn--sm" disabled
               title="{% if not p.ExamesNaFila %}Pedido fora da fila: marque o exame e o convênio no catálogo{% else %}A etapa atual não permite agendar{% endif %}">Agendar</button>

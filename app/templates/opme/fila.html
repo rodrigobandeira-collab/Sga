@@ -1,0 +1,72 @@
+{% extends "base_sga.html" %}
+{% set active = 'opme' %}
+{% block title %}Pedidos de OPME · SGA Max Day{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-opme.css', v='20261112c') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row"><h1 class="page-title">Pedidos de OPME</h1></div>
+      <div class="page-counters">
+        <span><strong>{{ contagem.get('abertos', 0) }}</strong> em aberto</span>
+        {% if contagem.get('novo') %}<span class="sep"></span><span><strong>{{ contagem.novo }}</strong> novo{{ 's' if contagem.novo != 1 }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="page-actions">
+      <form method="get" class="op-busca">
+        <input type="hidden" name="etapa" value="{{ etapa }}">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" name="q" value="{{ q }}" placeholder="Paciente, prontuário, nº do pedido, guia ou aviso" aria-label="Buscar pedido">
+      </form>
+      <div class="op-visao" role="group" aria-label="Visualização">
+        <a class="btn btn-sm" href="{{ url_for('opme.quadro') }}"><i class="fa-solid fa-table-columns" aria-hidden="true"></i> Quadro</a>
+        <a class="btn btn-sm op-visao--ativa" href="{{ url_for('opme.fila', etapa='abertos') }}" aria-current="page"><i class="fa-solid fa-list" aria-hidden="true"></i> Lista</a>
+      </div>
+      <a class="btn btn-primary" href="{{ url_for('opme.novo') }}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Novo pedido</a>
+    </div>
+  </div>
+  <nav class="op-abas" aria-label="Etapas">
+    <a href="?etapa=abertos&q={{ q }}" class="op-aba{{ ' op-aba--ativa' if etapa == 'abertos' }}">Em aberto <span>{{ contagem.get('abertos', 0) }}</span></a>
+    {% for k, nome, ic in etapas %}
+      <a href="?etapa={{ k }}&q={{ q }}" class="op-aba{{ ' op-aba--ativa' if etapa == k }}"><i class="fa-solid {{ ic }}" aria-hidden="true"></i> {{ nome }} <span>{{ contagem.get(k, 0) }}</span></a>
+    {% endfor %}
+    <a href="?etapa=todos&q={{ q }}" class="op-aba{{ ' op-aba--ativa' if etapa == 'todos' }}">Todos</a>
+  </nav>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not pedidos %}
+  <div class="op-vazio"><i class="fa-solid fa-box-open" aria-hidden="true"></i><p>Nenhum pedido {{ 'com essa busca' if q else 'nesta etapa' }}.</p></div>
+{% else %}
+<div class="op-tabela-wrap">
+<table class="op-tabela">
+  <thead><tr>
+    <th>Pedido</th><th>Paciente</th><th>Cirurgia</th><th>Itens</th><th>Etapa</th><th>MV</th>
+  </tr></thead>
+  <tbody>
+  {% for p in pedidos %}
+    <tr class="{{ 'op-linha--alerta' if p.atrasado }}" onclick="location.href='{{ url_for('opme.pedido', pedido_id=p.PedidoID) }}'">
+      <td><a href="{{ url_for('opme.pedido', pedido_id=p.PedidoID) }}"><strong>#{{ p.PedidoID }}</strong></a>
+        {% if p.Urgente %}<span class="op-chip op-chip--urgente">Urgente</span>{% endif %}
+        <small>{{ p.CriadoEm.strftime('%d/%m %H:%M') }} · {{ p.CriadoPorNome }}</small></td>
+      <td><strong>{{ p.PacienteNome }}</strong><small>Guia {{ p.SolicitacaoID }} · {{ p.MedicoNome or '' }}</small></td>
+      <td>{% if p.DataCirurgia %}{{ p.DataCirurgia.strftime('%d/%m/%Y') }}
+            <small class="{{ 'op-prazo--alerta' if p.atrasado }}">{% if p.dias == 0 %}hoje{% elif p.dias == 1 %}amanhã{% elif p.dias < 0 %}há {{ -p.dias }} dia{{ 's' if p.dias != -1 }}{% else %}em {{ p.dias }} dias{% endif %}</small>
+          {% else %}<span class="op-mudo">sem data</span>{% endif %}</td>
+      <td class="op-itens">{{ p.Itens or '—' }}</td>
+      <td><span class="op-etapa op-etapa--{{ p.Etapa }}">{{ nome_etapa[p.Etapa] }}</span></td>
+      <td>{% if p.MvStatus == 'gravado' %}<span class="op-chip op-chip--ok" title="Itens no aviso {{ p.CdAviso }}">Aviso {{ p.CdAviso }}</span>
+          {% elif p.MvStatus == 'erro' %}<span class="op-chip op-chip--erro" title="{{ p.MvMensagem }}">Falhou</span>
+          {% elif p.MvStatus == 'pendente' %}<span class="op-chip">A enviar</span>
+          {% else %}<span class="op-chip op-chip--mudo">Sem aviso</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

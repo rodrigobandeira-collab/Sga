@@ -76,7 +76,10 @@ input,select,button,textarea{font-family:inherit;font-size:inherit;color:inherit
 .sidebar__brand{display:flex;align-items:center;gap:10px;padding:20px 18px;border-bottom:1px solid var(--nav-divider)}
 .sidebar__brand img{width:28px;height:28px;display:block}
 .sidebar__brand span{font-weight:600;letter-spacing:.06em;font-size:15px;color:#fff}
-.sidebar__nav{display:flex;flex-direction:column;gap:2px;padding:10px 8px;overflow-y:auto}
+/* Só o layout. A barra de rolagem do menu mora em menu-modo.css, que as
+   tres cascas carregam: aqui ela valia so nas telas do SGA, e em
+   Solicitacoes/Historico o menu rolava com a barra padrao do navegador. */
+.sidebar__nav{display:flex;flex-direction:column;gap:2px;padding:10px 8px}
 .nav-item{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:7px;
   font-size:13.5px;color:var(--nav-ink);transition:background .12s,color .12s}
 .nav-item:hover{background:var(--nav-hover);color:#fff}
@@ -140,6 +143,11 @@ input,select,button,textarea{font-family:inherit;font-size:inherit;color:inherit
 .tabs{display:flex;gap:2px;overflow-x:auto;margin:0 -4px;scroll-behavior:smooth;
   scrollbar-width:none;-ms-overflow-style:none}
 .tabs::-webkit-scrollbar{display:none}
+/* Configurações quebra em vez de rolar. As outras telas têm poucas abas e
+   contam com as setas do .tabs-wrap; aqui são doze, o .tabs-wrap não é
+   usado, e rolar escondia as últimas atrás de um arrasto que ninguém
+   adivinha — fora a barrinha que nascia colada ao sublinhado da aba ativa. */
+.tabs--config{flex-wrap:wrap;gap:0 2px;overflow:visible}
 .tab{padding:9px 12px;font-size:13px;color:var(--ink-3);border-bottom:2px solid transparent;white-space:nowrap}
 .tab:hover{color:var(--ink)}
 .tab.is-active{font-weight:600;color:var(--primary-ink);border-bottom-color:var(--primary)}
@@ -184,6 +192,7 @@ input,select,button,textarea{font-family:inherit;font-size:inherit;color:inherit
 .chip--warn{background:var(--warn-bg);color:var(--warn-ink)}
 .chip--alert{background:var(--alert-bg);color:var(--alert-ink)}
 .chip--muted{background:#f2f4f6;color:var(--ink-3)}
+.chip--ok{background:#dcfce7;color:#166534}
 .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 
 /* ---------- cards ---------- */
@@ -263,3 +272,81 @@ input,select,button,textarea{font-family:inherit;font-size:inherit;color:inherit
            text-decoration:none; white-space:nowrap; cursor:pointer; }
 .cfg-tab:hover { background:#f7f8fa; color:#1c2128; }
 .cfg-tab.is-active { color:#2f6fe4; border-bottom-color:#2f6fe4; background:#eef3fd; font-weight:600; }
+
+/* Nº da operadora (static/js/operadora.js) */
+.op-modal{position:fixed;inset:0;z-index:2700;background:rgba(20,24,33,.5);display:flex;align-items:center;justify-content:center;padding:20px}
+.op-modal[hidden]{display:none}
+.op-caixa{background:var(--surface,#fff);width:420px;max-width:100%;border-radius:12px;box-shadow:0 18px 48px rgba(16,24,40,.28);padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.op-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.op-topo h3{margin:0;font-size:16px}
+.op-sub{margin:3px 0 0;font-size:12px;color:var(--label,#8e969f)}
+.op-x{border:0;background:transparent;font-size:22px;line-height:1;cursor:pointer;color:var(--label,#8e969f)}
+.op-campo{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--ink-2,#4a535e)}
+.op-campo input{height:38px;padding:0 12px;border:1px solid var(--border-field,#d7dbe1);border-radius:8px;font:inherit;font-size:14px;font-weight:400}
+.op-campo input:focus{outline:none;border-color:var(--primary-light,#418ad1);box-shadow:0 0 0 3px rgba(42,117,186,.14)}
+.op-erro{margin:0;font-size:12.5px;color:var(--alert-ink,#af2c1f);font-weight:600}
+.op-pe{display:flex;justify-content:flex-end;gap:10px}
+
+/* Card atrasado: a cor acompanha o tamanho do atraso (tempos.Alertas.faixa).
+   1 vencido = amarelo · 2 = laranja · 3 = vermelho. */
+.card.card--atraso-1 { border-color: #f1d27a; box-shadow: inset 4px 0 0 #e0a800; background: #fffcf0; }
+.card.card--atraso-2 { border-color: #f3b27d; box-shadow: inset 4px 0 0 #e8710a; background: #fff7ef; }
+.card.card--atraso-3 { border-color: #e6a79d; box-shadow: inset 4px 0 0 #c0392b; background: #fdf2f1; }
+.dense__row.dense__row--atraso-1 { box-shadow: inset 4px 0 0 #e0a800; background: #fffcf0; }
+.dense__row.dense__row--atraso-2 { box-shadow: inset 4px 0 0 #e8710a; background: #fff7ef; }
+.dense__row.dense__row--atraso-3 { box-shadow: inset 4px 0 0 #c0392b; background: #fdf2f1; }
+
+/* Fluxo de Autorização: fases do caminho da guia, acima das abas de etapa.
+   Em grade, quebram linha em vez de rolar — as cinco ficam sempre à vista. */
+.fases{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:4px 0 6px}
+.fase{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border:1px solid var(--border);
+  border-radius:8px;background:var(--surface);color:var(--ink-2);font-size:13px;text-decoration:none}
+.fase:hover{background:var(--surface-2);color:var(--ink)}
+.fase.is-active{border-color:var(--primary);background:var(--surface);color:var(--primary-ink);font-weight:600;
+  box-shadow:inset 0 -2px 0 var(--primary)}
+.fase__nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fase__n{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink-3)}
+.fase.is-active .fase__n{color:var(--primary-ink)}
+
+/* Liberada: "Agendar cirurgia" ocupa a linha toda, acima das demais ações. */
+.card__actions .btn--agendar{grid-column:1 / -1;gap:6px;justify-content:center;white-space:nowrap}
+
+/* =============================================================================
+   Celular. A casca (gaveta do menu) mora em menu-modo.css; aqui, o que vale
+   para todas as telas do SGA: gutter de 16px, cabeçalho que não gruda (ele é
+   alto demais para ficar sempre à vista numa tela pequena), filtros empilhados
+   e área de toque de 40px. Tabela larga rola dentro do próprio contêiner
+   (.dense, .sga-rolagem), nunca a página.
+============================================================================= */
+@media (max-width:900px){
+  .content{padding:16px 16px 32px}
+  .page-header{padding:12px 16px 0;position:static}
+  .page-header__top{gap:12px}
+  .page-actions{flex-wrap:wrap}
+  .cards-grid{grid-template-columns:repeat(auto-fill,minmax(min(276px,100%),1fr))}
+  .sga-rolagem{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  /* A tabela densa rola por dentro; ela mesma nunca passa da largura do pai
+     (dentro de um flex em coluna crescia até os 900px das linhas). */
+  .dense{max-width:100%;min-width:0;position:relative}
+}
+@media (max-width:640px){
+  .page-title{font-size:19px}
+  .page-header__top > *{min-width:0;max-width:100%}
+  .filters > .field,.filters > .field--grow,.filters > select,.filters > input{flex:1 1 100%;min-width:0;max-width:none}
+  .field{min-height:40px;font-size:16px;max-width:100%}
+  .btn{min-height:40px}
+  .btn--sm{min-height:36px}
+  .link-btn{min-height:40px}
+  .icon-btn{width:36px;height:36px}
+  .viewtoggle__btn{min-height:36px}
+  .tab{padding:11px 12px}
+  .tabs-nav{width:36px;height:36px}
+  .empty{padding:32px 16px}
+  .op-modal{padding:16px}
+  /* Tabela larga rola dentro dela mesma, não a página. */
+  .content table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  /* Rede de segurança: campo com largura fixa da tela (busca de 260–300px,
+     select de 240px) nunca passa da largura disponível. */
+  .content input:not([type=checkbox]):not([type=radio]),.content select,.content textarea,
+  .page-header input:not([type=checkbox]):not([type=radio]),.page-header select{max-width:100%;min-width:0}
+}

@@ -1,0 +1,122 @@
+{% extends "base_sga.html" %}
+{% set active = 'painel' %}
+{% block title %}Paradas na agenda · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
+<style>
+  .ap-barra { position: sticky; top: 0; z-index: 5; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+              background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 0 0 14px; }
+  .ap-barra__txt { font-size: 13px; color: var(--label); margin-right: auto; }
+  .ap-barra__txt strong { color: var(--text, inherit); }
+  .ap-grupo { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; margin: 0 0 14px; overflow: hidden; }
+  .ap-grupo.is-foco { border-color: var(--accent, #2f6fde); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #2f6fde) 25%, transparent); }
+  .ap-grupo__head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--surface-2); }
+  .ap-grupo__nome { font-weight: 700; font-size: 14px; margin-right: auto; }
+  .ap-tab { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .ap-tab th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--label); padding: 7px 10px; }
+  .ap-tab td { padding: 8px 10px; border-top: 1px solid var(--divider, #eef0f3); vertical-align: top; }
+  .ap-tab tr:hover td { background: var(--surface-2); }
+  .ap-sub { font-size: 11.5px; color: var(--label); }
+  .ap-chk { width: 28px; }
+  .ap-chk input { width: 16px; height: 16px; cursor: pointer; }
+  .ap-vazio { padding: 30px; text-align: center; color: var(--label); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  @media (max-width: 800px) { .ap-tab .ap-opc { display: none; } .ap-barra { position: static; } }
+</style>
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row"><h1 class="page-title">Paradas na agenda</h1></div>
+      <div class="page-counters">
+        <span><strong>{{ total }}</strong> atendimento(s) com data passada, ainda agendados ou com falta</span>
+        {% for g in grupos %}<span class="sep"></span><span>{{ g.nome }}: {{ g.itens|length }}</span>{% endfor %}
+      </div>
+    </div>
+    <div class="page-actions">
+      <a class="btn" href="{{ url_for('painel.index') }}">Voltar ao painel</a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not grupos %}
+<div class="ap-vazio">Nenhum atendimento parado na agenda.</div>
+{% else %}
+<form method="post" action="{{ url_for('painel.agenda_paradas_mover') }}" id="ap-form">
+  <input type="hidden" name="volta" value="{{ request.full_path }}">
+  <div class="ap-barra">
+    <span class="ap-barra__txt"><strong id="ap-qtd">0</strong> selecionado(s) — o atendimento fica como concluído na Agenda e a solicitação vai para a etapa escolhida.</span>
+    <label class="ap-sub" for="ap-destino">Mover para</label>
+    <select class="field" name="destino" id="ap-destino">
+      {% for e in etapas %}<option value="{{ e.StatusID }}" {% if e.StatusID == destino_padrao %}selected{% endif %}>{{ e.StatusNome }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn btn--primary" id="ap-mover" disabled>Mover selecionados</button>
+  </div>
+
+  {% for g in grupos %}
+  <section class="ap-grupo {% if foco and g.id == foco %}is-foco{% endif %}" id="o{{ g.id or 0 }}">
+    <div class="ap-grupo__head">
+      <span class="ap-chk"><input type="checkbox" class="js-todos" aria-label="Selecionar todos de {{ g.nome }}"></span>
+      <span class="ap-grupo__nome">{{ g.nome }}</span>
+      <span class="chip chip--{{ 'alert' if g.id else 'warn' }}">{{ g.itens|length }}</span>
+    </div>
+    <table class="ap-tab">
+      <thead><tr><th class="ap-chk"></th><th>Paciente</th><th>Agendado para</th><th>Parada há</th>
+        <th class="ap-opc">Status na agenda</th><th>Etapa atual</th><th class="ap-opc">Convênio</th></tr></thead>
+      <tbody>
+      {% for r in g.itens %}
+      <tr>
+        <td class="ap-chk"><input type="checkbox" name="ag" value="{{ r.AgendamentoID }}" class="js-item"></td>
+        <td><strong>{{ r.PacienteNome or '—' }}</strong>
+          <div class="ap-sub mono">{{ r.SolicitacaoID }}{% if r.ProcedimentoNome %} · {{ r.ProcedimentoNome }}{% endif %}</div></td>
+        <td class="nowrap"><a href="{{ url_for('agenda.agenda', data=r.DataAgendamento.date().isoformat(), selecionado=r.AgendamentoID) }}">{{ r.DataTxt }}</a></td>
+        <td>{{ r.ParadaTxt }}</td>
+        <td class="ap-opc">{{ r.StatusAgendamento or '—' }}</td>
+        <td>{{ r.StatusNome or '—' }}</td>
+        <td class="ap-opc">{{ r.ConvenioNome or '—' }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endfor %}
+</form>
+
+<script>
+(function () {
+  var form = document.getElementById('ap-form');
+  var qtd = document.getElementById('ap-qtd');
+  var btn = document.getElementById('ap-mover');
+  function atualizar() {
+    var n = form.querySelectorAll('.js-item:checked').length;
+    qtd.textContent = n;
+    btn.disabled = n === 0;
+    form.querySelectorAll('.ap-grupo').forEach(function (g) {
+      var itens = g.querySelectorAll('.js-item');
+      var marc = g.querySelectorAll('.js-item:checked').length;
+      var todos = g.querySelector('.js-todos');
+      todos.checked = marc === itens.length;
+      todos.indeterminate = marc > 0 && marc < itens.length;
+    });
+  }
+  form.addEventListener('change', function (ev) {
+    if (ev.target.classList.contains('js-todos')) {
+      ev.target.closest('.ap-grupo').querySelectorAll('.js-item').forEach(function (c) { c.checked = ev.target.checked; });
+    }
+    atualizar();
+  });
+  form.addEventListener('submit', function (ev) {
+    var n = form.querySelectorAll('.js-item:checked').length;
+    var etapa = document.getElementById('ap-destino');
+    var nome = etapa.options[etapa.selectedIndex].text;
+    if (!confirm('Concluir ' + n + ' atendimento(s) e mover para "' + nome + '"?')) ev.preventDefault();
+  });
+  atualizar();
+})();
+</script>
+{% endif %}
+{% endblock %}

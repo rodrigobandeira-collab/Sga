@@ -1,0 +1,133 @@
+{% extends "base_sga.html" %}
+{% set active = 'relatorios' %}
+{% block title %}{{ nome }} · Relatórios · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-relatorios.css') }}">
+{% endblock %}
+
+{% macro sel(nome_campo, rotulo, opcoes) -%}
+<select class="field" name="{{ nome_campo }}" aria-label="{{ rotulo }}" onchange="this.form.submit()">
+  <option value="">{{ rotulo }}</option>
+  {% for o in opcoes %}<option value="{{ o }}" {% if filtros[nome_campo] == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+</select>
+{%- endmacro %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <a class="rl-voltar" href="{{ url_for('relatorios.index') }}"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> Todos os relatórios</a>
+      <h1 class="page-title">{{ nome }}</h1>
+      <p class="page-lead">{{ grupo }} · {{ desc }}</p>
+    </div>
+    <div class="page-actions">
+      <a class="btn rl-btn-excel" href="{{ url_for('relatorios.exportar_excel') }}?{{ export_qs }}">
+        <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Excel</a>
+      <a class="btn rl-btn-pdf" href="{{ url_for('relatorios.exportar_pdf') }}?{{ export_qs }}" target="_blank" rel="noopener">
+        <i class="fa-solid fa-file-pdf" aria-hidden="true"></i> PDF</a>
+      <button type="button" class="btn" id="rlCopiar"><i class="fa-solid fa-link" aria-hidden="true"></i> Copiar link com filtros</button>
+    </div>
+  </div>
+
+  {% set _nomes = rep.filters|map(attribute='name')|list %}
+  <form class="rl-filtros" method="get" action="{{ url_for('relatorios.abrir', slug=slug) }}" id="rlFiltros">
+    {% if tem_datas %}
+    <input type="hidden" name="periodo" value="{{ periodo }}" id="rlPeriodo">
+    <nav class="rl-seg" aria-label="Período">
+      {% for k, n in periodos.items() %}
+      <button type="button" data-periodo="{{ k }}" class="{% if periodo == k %}is-on{% endif %}"
+              aria-pressed="{{ 'true' if periodo == k else 'false' }}">{{ n }}</button>
+      {% endfor %}
+    </nav>
+    <span class="rl-datas" id="rlDatas" {% if periodo != 'custom' %}hidden{% endif %}>
+      <input class="field" type="date" name="data_inicio" value="{{ filtros.data_inicio }}" aria-label="Data início">
+      <span>até</span>
+      <input class="field" type="date" name="data_fim" value="{{ filtros.data_fim }}" aria-label="Data fim">
+      <button class="btn" type="submit">Aplicar</button>
+    </span>
+    {% endif %}
+    {% if 'medico' in _nomes %}{{ sel('medico', 'Todos os médicos', opcoes.medicos) }}{% endif %}
+    {% if 'convenio' in _nomes %}{{ sel('convenio', 'Todos os convênios', opcoes.convenios) }}{% endif %}
+    {% if 'marca' in _nomes %}{{ sel('marca', 'Todas as marcas', opcoes.marcas) }}{% endif %}
+    {% if 'orientador' in _nomes %}{{ sel('orientador', 'Todos os orientadores', opcoes.orientadores) }}{% endif %}
+    <span class="rl-atualizado">Gerado às {{ gerado }}{% if tem_datas and filtros.data_inicio %} · {{ filtros.data_inicio|replace('-', '/') }} a {{ filtros.data_fim|replace('-', '/') }}{% endif %}</span>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="rl-aberto">
+  <nav class="rl-trilho" aria-label="Relatórios">
+    {% for g in grupos %}{% if g.prontos %}
+    <span class="rl-trilho__grupo">{{ g.nome }}</span>
+    {% for r in g['itens'] if r.pronto %}
+    <a href="{{ r.url or url_for('relatorios.abrir', slug=r.slug) }}" class="{% if r.slug == slug %}is-on{% endif %}"
+       {% if r.slug == slug %}aria-current="page"{% endif %}>{{ r.nome }}</a>
+    {% endfor %}
+    {% endif %}{% endfor %}
+  </nav>
+
+  <div class="rl-conteudo">
+    {% if erro %}
+    <div class="empty"><div class="empty__title">{{ erro }}</div></div>
+    {% else %}
+    {% if kpis and linhas %}
+    <div class="rl-kpis">
+      {% for rotulo, valor, sub in kpis %}
+      <div class="rl-kpi"><span>{{ rotulo }}</span><strong title="{{ valor }}">{{ valor }}</strong><small>{{ sub }}</small></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if not linhas %}
+    <div class="empty">
+      <div class="empty__mark"></div>
+      <div class="empty__title">Nada neste recorte</div>
+      <p class="empty__text">{% if tem_datas %}Troque o período ou {% endif %}tire algum filtro acima.</p>
+    </div>
+    {% else %}
+    <div class="rl-duas {% if not grafico %}rl-duas--so-tabela{% endif %}">
+      {% if grafico %}
+      <section class="rl-painel">
+        <div class="rl-painel__topo"><strong>{{ grafico.titulo }}</strong><small>{{ grafico.sub }}</small></div>
+        <div class="rl-barras" role="img" aria-label="{{ grafico.titulo }}">
+          {% for b in grafico.barras %}
+          <div class="rl-barra">
+            <span class="rl-barra__rot" title="{{ b.rotulo }}">{{ b.rotulo }}</span>
+            <span class="rl-barra__trilho"><i class="{% if b.acima %}is-acima{% endif %}" style="width: {{ b.pct }}%"></i></span>
+            <span class="rl-barra__val">{{ b.valor }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
+
+      <section class="rl-painel rl-painel--tabela">
+        <div class="rl-painel__topo">
+          <strong>Lista</strong>
+          <input type="search" class="field rl-filtrar" id="rlFiltrar" placeholder="Filtrar linhas" aria-label="Filtrar linhas">
+        </div>
+        <div class="rl-tabela-wrap">
+          <table class="rl-tabela" id="rlTabela">
+            <thead><tr>{% for h in headers %}<th scope="col"><button type="button" data-col="{{ loop.index0 }}">{{ h }}</button></th>{% endfor %}</tr></thead>
+            <tbody>
+              {% for l in linhas %}<tr>{% for v in l %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="rl-rodape" id="rlRodape" data-total="{{ total_linhas }}">
+          {% if total_linhas > limite %}Mostrando {{ limite }} de {{ total_linhas }} · o Excel e o PDF levam todas as linhas
+          {% else %}{{ total_linhas }} linha{{ 's' if total_linhas != 1 else '' }}{% endif %}
+        </div>
+      </section>
+    </div>
+    {% endif %}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/relatorio-aberto.js') }}" defer></script>
+{% endblock %}

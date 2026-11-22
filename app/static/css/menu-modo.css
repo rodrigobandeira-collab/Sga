@@ -42,7 +42,9 @@
    outra — sem ele o menu vira uma coluna de 11 itens sem hierarquia.
 ----------------------------------------------------------------------------- */
 .nav-grupo {
-    margin: 12px 11px 4px;
+    /* Com dois grupos + sistema, cada folga extra vira rolagem no menu:
+       10px acima e 3px abaixo já separam sem empurrar itens para fora. */
+    margin: 10px 11px 3px;
     font-size: 10px;
     font-weight: 700;
     letter-spacing: .08em;
@@ -92,41 +94,217 @@
 .topbar .barra-modo { padding: 0; margin-left: auto; }
 
 /* -----------------------------------------------------------------------------
-   Categoria do menu (Cirurgias / Exames), no topo do menu lateral
-   Um trilho segmentado: a categoria acesa é a lista que aparece embaixo.
-   Cores literais, e não tokens, porque o menu é o mesmo nas três cascas.
+   Seletor de módulo (Cirurgias / Exames), no topo do menu lateral
+   Um cartão com o módulo atual; o clique abre a lista dos módulos do usuário,
+   cada um com ícone e uma linha do que tem dentro. Substituiu o trilho de dois
+   botões. Cores literais, e não tokens, porque o menu é o mesmo nas três cascas.
 ----------------------------------------------------------------------------- */
-.nav-categoria {
-    display: flex;
-    gap: 2px;
-    margin: 12px 12px 4px;
-    padding: 3px;
-    background: rgba(255, 255, 255, .06);
-    border: 1px solid rgba(255, 255, 255, .06);
-    border-radius: 9px;
+.nav-modulo { position: relative; margin: 12px 12px 6px; }
+.nav-modulo__atual {
+    display: flex; align-items: center; gap: 10px;
+    padding: 7px 10px 7px 7px;
+    border: 1px solid rgba(255, 255, 255, .08); border-radius: 10px;
+    background: rgba(255, 255, 255, .05);
+    color: #fff; cursor: pointer; list-style: none; user-select: none;
+    transition: background .12s, border-color .12s;
 }
-.nav-categoria__btn {
-    flex: 1 1 0;
-    min-width: 0;
-    height: 32px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    border-radius: 6px;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: #aeb6c0;
-    text-decoration: none;
-    white-space: nowrap;
-    transition: background .12s, color .12s;
+.nav-modulo__atual::-webkit-details-marker { display: none; }
+.nav-modulo__atual:hover { background: rgba(255, 255, 255, .09); border-color: rgba(255, 255, 255, .14); }
+.nav-modulo__atual:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.nav-modulo[open] .nav-modulo__atual { background: rgba(255, 255, 255, .09); border-color: rgba(255, 255, 255, .16); }
+.nav-modulo__icone {
+    flex: 0 0 32px; width: 32px; height: 32px; border-radius: 8px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #2a75ba; color: #fff; font-size: 14px;
 }
-.nav-categoria__btn i { font-size: 12px; }
-.nav-categoria__btn:hover { color: #fff; background: rgba(255, 255, 255, .06); text-decoration: none; }
-.nav-categoria__btn.is-active {
-    background: #fff;
-    color: #1c2126;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+.nav-modulo__texto { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.nav-modulo__rotulo { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #7d8794; }
+.nav-modulo__nome { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-modulo__seta { font-size: 11px; color: #aeb6c0; transition: transform .15s; }
+.nav-modulo[open] .nav-modulo__seta { transform: rotate(180deg); }
+
+.nav-modulo__lista {
+    position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 60;
+    padding: 5px; border-radius: 10px;
+    background: #fff; box-shadow: 0 10px 30px rgba(0, 0, 0, .35), 0 0 0 1px rgba(0, 0, 0, .06);
 }
-.nav-categoria__btn.is-active i { color: #2a75ba; }
-.nav-categoria__btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.nav-modulo__opcao {
+    display: flex; align-items: center; gap: 10px;
+    padding: 7px 8px; border-radius: 7px;
+    color: #1c2126; text-decoration: none;
+}
+.nav-modulo__opcao:hover, .nav-modulo__opcao:focus-visible { background: #f0f3f6; text-decoration: none; outline: none; }
+.nav-modulo__opcao .nav-modulo__icone { background: #e8eef5; color: #4a535e; }
+.nav-modulo__opcao.is-active .nav-modulo__icone { background: #2a75ba; color: #fff; }
+.nav-modulo__desc { font-size: 11.5px; color: #6b747e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-modulo__ok { color: #2a75ba; font-size: 12px; }
+
+/* =============================================================================
+   Barra de rolagem do menu
+   -----------------------------------------------------------------------------
+   Mesmo motivo do alternador acima: a regra morava só no sga.css, então o menu
+   rolava com a barra padrao do navegador (larga, clara) nas telas que ainda
+   usam base.html e base_sgc.html — feia sobre o fundo escuro e roubando
+   largura dos rotulos. Aqui vale nas tres cascas.
+
+   O elemento do menu tem as tres classes (nav-list sidebar__nav sidebar-menu);
+   a lista de seletores cobre o que cada casca ja usava.
+
+   A barra fica fina e escura, visivel de leve em repouso — ela precisa ser
+   percebida, senao ninguem descobre que ha mais itens abaixo — e ganha
+   contraste com o ponteiro sobre o menu.
+============================================================================= */
+.sidebar .sidebar__nav,
+.sidebar .nav-list,
+.sidebar .sidebar-menu {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #39424d transparent;
+    scrollbar-gutter: stable;
+    transition: scrollbar-color .15s;
+}
+.sidebar .sidebar__nav:hover,
+.sidebar .sidebar__nav:focus-within,
+.sidebar .nav-list:hover,
+.sidebar .nav-list:focus-within,
+.sidebar .sidebar-menu:hover,
+.sidebar .sidebar-menu:focus-within {
+    scrollbar-color: #5b6672 transparent;
+}
+
+/* WebKit/Blink ignora scrollbar-color; precisa dos pseudo-elementos. */
+.sidebar .sidebar__nav::-webkit-scrollbar,
+.sidebar .nav-list::-webkit-scrollbar,
+.sidebar .sidebar-menu::-webkit-scrollbar { width: 8px; }
+
+.sidebar .sidebar__nav::-webkit-scrollbar-track,
+.sidebar .nav-list::-webkit-scrollbar-track,
+.sidebar .sidebar-menu::-webkit-scrollbar-track { background: transparent; }
+
+.sidebar .sidebar__nav::-webkit-scrollbar-thumb,
+.sidebar .nav-list::-webkit-scrollbar-thumb,
+.sidebar .sidebar-menu::-webkit-scrollbar-thumb {
+    background: #39424d;
+    border-radius: 999px;
+    /* borda transparente + background-clip afina o polegar sem afinar a area
+       de clique: o alvo continua com 8px, mas o desenho sai com 4px. */
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+.sidebar .sidebar__nav:hover::-webkit-scrollbar-thumb,
+.sidebar .sidebar__nav:focus-within::-webkit-scrollbar-thumb,
+.sidebar .nav-list:hover::-webkit-scrollbar-thumb,
+.sidebar .nav-list:focus-within::-webkit-scrollbar-thumb,
+.sidebar .sidebar-menu:hover::-webkit-scrollbar-thumb,
+.sidebar .sidebar-menu:focus-within::-webkit-scrollbar-thumb {
+    background: #5b6672;
+    background-clip: padding-box;
+}
+.sidebar .sidebar__nav::-webkit-scrollbar-thumb:hover,
+.sidebar .nav-list::-webkit-scrollbar-thumb:hover,
+.sidebar .sidebar-menu::-webkit-scrollbar-thumb:hover {
+    background: #78838f;
+    background-clip: padding-box;
+}
+
+/* -----------------------------------------------------------------------------
+   Menu recolhido (.sidebar.is-mini): só os ícones, com o nome no title.
+   O mapa cirúrgico abre assim para as salas caberem na largura; o botão
+   "Recolher menu" alterna em qualquer tela.
+----------------------------------------------------------------------------- */
+.sidebar { transition: width .18s ease, flex-basis .18s ease; }
+.nav-recolher {
+    margin: 10px 12px 0; height: 32px; display: flex; align-items: center; gap: 8px;
+    padding: 0 10px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 7px;
+    background: rgba(255, 255, 255, .04); color: #aeb6c0; font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.nav-recolher:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+.nav-recolher:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.nav-recolher i { font-size: 12px; transition: transform .18s; }
+.sidebar.is-mini { width: 60px; flex-basis: 60px; }
+.sidebar.is-mini .nav-brand { justify-content: center; padding-left: 0; padding-right: 0; }
+.sidebar.is-mini .nav-brand-name,
+.sidebar.is-mini .nav-recolher span,
+.sidebar.is-mini .nav-item span,
+.sidebar.is-mini .sidebar__user .grow { display: none; }
+.sidebar.is-mini .nav-recolher { margin: 10px 8px 0; justify-content: center; padding: 0; }
+.sidebar.is-mini .nav-recolher i { transform: rotate(180deg); }
+.sidebar.is-mini .nav-item { justify-content: center; padding: 9px 0; }
+.sidebar.is-mini .nav-item i { margin: 0; }
+.sidebar.is-mini .nav-grupo { font-size: 0; height: 1px; margin: 8px 10px; background: rgba(255, 255, 255, .1); }
+/* Recolhido: só o ícone do módulo; a lista abre para fora do menu. */
+.sidebar.is-mini .nav-modulo { margin: 10px 8px 4px; }
+.sidebar.is-mini .nav-modulo__atual { justify-content: center; padding: 5px; }
+.sidebar.is-mini .nav-modulo__atual .nav-modulo__texto,
+.sidebar.is-mini .nav-modulo__seta { display: none; }
+.sidebar.is-mini .nav-modulo__lista { right: auto; left: calc(100% + 10px); top: 0; width: 250px; }
+.sidebar.is-mini .sidebar__user { flex-direction: column; padding: 10px 6px; gap: 6px; }
+.sidebar.is-mini .sidebar__user .btn { padding: 0 6px; font-size: 11px; }
+
+/* Logo do Max Day no topo do menu (no lugar do símbolo do SGA). As classes
+   valem nas três cascas (base, sgc e sga), por isso o !important no tamanho:
+   as regras antigas fixavam a imagem da marca em 28x28. */
+.sidebar .nav-brand .nav-brand-logo { width: 150px !important; height: auto !important; max-width: 100%; display: block; }
+.sidebar .nav-brand .nav-brand-simbolo { display: none !important; width: 34px !important; height: auto !important; }
+.sidebar.is-mini .nav-brand .nav-brand-logo { display: none !important; }
+.sidebar.is-mini .nav-brand .nav-brand-simbolo { display: block !important; }
+
+/* -----------------------------------------------------------------------------
+   Celular (≤900px): o menu lateral vira gaveta. Uma barra no topo (.nav-movel,
+   em partials/sidebar.html) traz o ☰; o menu entra pela esquerda por cima da
+   página. Só nas cascas com .app (SGA e SGC): o base.html antigo tem o próprio
+   botão e o próprio CSS. Fora do celular a barra e o fundo não existem.
+----------------------------------------------------------------------------- */
+.nav-movel, .nav-fundo { display: none; }
+@media (max-width: 900px) {
+    .app { flex-direction: column; }
+    .app > .nav-movel {
+        display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 35;
+        height: 52px; padding: 0 12px 0 6px; background: #1b2026; color: #fff;
+    }
+    .nav-movel__btn {
+        width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center;
+        border: 0; border-radius: 8px; background: transparent; color: #fff; font-size: 19px; cursor: pointer;
+    }
+    .nav-movel__btn:hover { background: rgba(255, 255, 255, .08); }
+    .nav-movel__btn:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+    .nav-movel__logo { width: 120px; height: auto; display: block; }
+
+    .app > .sidebar, .app > .sidebar.is-mini {
+        position: fixed; top: 0; left: 0; bottom: 0; z-index: 80; height: 100%;
+        width: min(280px, 86vw); flex-basis: auto;
+        transform: translateX(-100%); transition: transform .2s ease; visibility: hidden;
+    }
+    .app > .sidebar.is-gaveta { transform: none; visibility: visible; box-shadow: 8px 0 28px rgba(0, 0, 0, .3); }
+    /* Na gaveta o menu é sempre o completo, mesmo na tela que pede o recolhido. */
+    .app > .sidebar.is-mini .nav-brand { justify-content: flex-start; padding-left: 18px; padding-right: 18px; }
+    .app > .sidebar.is-mini .nav-item span,
+    .app > .sidebar.is-mini .sidebar__user .grow { display: inline; }
+    .app > .sidebar.is-mini .nav-item { justify-content: flex-start; padding: 9px 11px; }
+    .app > .sidebar.is-mini .nav-grupo { font-size: inherit; height: auto; margin: revert; background: none; }
+    .app > .sidebar.is-mini .nav-modulo { margin: 12px 12px 6px; }
+    .app > .sidebar.is-mini .nav-modulo__atual { justify-content: flex-start; padding: 7px 10px 7px 7px; }
+    .app > .sidebar.is-mini .nav-modulo__atual .nav-modulo__texto { display: flex; }
+    .app > .sidebar.is-mini .nav-modulo__seta { display: inline-block; }
+    .app > .sidebar.is-mini .nav-modulo__lista { left: 0; right: 0; top: calc(100% + 6px); width: auto; }
+    .app > .sidebar .nav-modulo__atual { min-height: 48px; }
+    .app > .sidebar.is-mini .sidebar__user { flex-direction: row; padding: 12px 14px; }
+    .app > .sidebar.is-mini .nav-brand .nav-brand-logo { display: block !important; }
+    .app > .sidebar.is-mini .nav-brand .nav-brand-simbolo { display: none !important; }
+    /* O sgc.css esconde os rótulos abaixo de 1024px (menu de 64px); na gaveta
+       eles voltam. */
+    .app > .sidebar .nav-item span { display: inline; }
+    .app > .sidebar .nav-item { justify-content: flex-start; }
+    .app > .sidebar .nav-recolher { display: none; }
+    .app > .sidebar .nav-item { min-height: 44px; }
+    .app > .sidebar .sidebar__user .btn { min-height: 40px; }
+
+    .app > .nav-fundo { display: block; position: fixed; inset: 0; z-index: 70; background: rgba(20, 28, 38, .45); }
+    .app > .nav-fundo[hidden] { display: none; }
+    html.nav-gaveta-aberta, html.nav-gaveta-aberta body { overflow: hidden; }
+}
+
+/* Com o seletor de módulo aberto, o menu fica acima da página: recolhido, a
+   lista sai para a direita, por cima do conteúdo. */
+.sidebar:has(.nav-modulo[open]) { z-index: 90; }

@@ -1,0 +1,157 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'guias_exclusao' %}
+{% block title %}Exclusão de guias · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-convenios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+<style>
+  .eg-bloco { margin: 18px 0 26px; }
+  .eg-bloco h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+  .eg-busca { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .eg-busca .field { max-width: 220px; text-transform: uppercase; }
+  .eg-cab { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; margin-bottom: 10px; }
+  .eg-cab strong { font-size: 15px; }
+  .eg-aviso { padding: 10px 12px; border-radius: 8px; background: #fdf3e7; color: #8a4b0f; margin: 8px 0; }
+  .dense--eg-itens .dense__head, .dense--eg-itens .dense__row {
+    grid-template-columns: 90px minmax(200px, 2fr) 60px minmax(140px, 1fr) minmax(260px, 1.4fr); align-items: center; }
+  .dense--eg-exc .dense__head, .dense--eg-exc .dense__row {
+    grid-template-columns: 60px 80px minmax(180px, 1.4fr) minmax(180px, 1.4fr) minmax(160px, 1.2fr) 150px 110px; align-items: center; }
+  .eg-form { display: flex; gap: 6px; align-items: center; }
+  .eg-form .field { min-width: 0; flex: 1; }
+  .eg-guia { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  .eg-guia .field { flex: 1; min-width: 220px; max-width: 420px; }
+  .eg-mini { font-size: 12px; color: var(--label, #8e969f); }
+  @media (max-width: 900px) {
+    .dense--eg-itens .dense__head, .dense--eg-exc .dense__head { display: none; }
+    .dense--eg-itens .dense__row, .dense--eg-exc .dense__row { grid-template-columns: 1fr; gap: 4px; }
+  }
+</style>
+{% endblock %}
+
+{% block header %}{% endblock %}
+
+{% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Sistema</span>
+    <h1 class="cf-topo__titulo">Exclusão de guias</h1>
+    <p class="cf-topo__desc">Exclua um item de uma guia ou a guia inteira (com etapas, agendamentos, autorização e anexos). Tudo o que sai fica guardado e pode ser <b>incluído de volta</b> pela lista abaixo. Item que veio do MV não volta sozinho pelo sincronizador enquanto estiver excluído.</p>
+  </div>
+</header>
+<div class="cf-corpo">
+
+<section class="eg-bloco">
+  <h2>Buscar guia</h2>
+  <form class="eg-busca" method="get" action="/configuracoes/guias">
+    <input class="field" type="search" name="guia" value="{{ busca }}" placeholder="Ex.: M96324, E00012"
+           aria-label="Número da guia" autofocus>
+    <button class="btn" type="submit">Buscar</button>
+  </form>
+
+  {% if busca and not guia %}
+  <p class="eg-aviso">Guia {{ busca }} não encontrada.</p>
+  {% elif guia %}
+  <div class="eg-bloco">
+    <div class="eg-cab">
+      <strong>{{ guia.id }}</strong>
+      <span>{{ guia.itens[0].PacienteNome }} · pront. {{ guia.itens[0].PacienteID }}</span>
+      <span>{{ guia.itens[0].MedicoNome or '' }} · {{ guia.itens[0].ConvenioNome or '' }}</span>
+      <span class="eg-mini">Etapa: {{ guia.etapa or '—' }} ·
+        {% for rotulo, n in guia.contagem.items() %}{{ n }} {{ rotulo }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+    </div>
+
+    <div class="dense dense--eg-itens">
+      <div class="dense__head"><span>Item</span><span>Procedimento</span><span>Olho</span>
+        <span>Observação</span><span>Excluir item</span></div>
+      {% for i in guia.itens %}
+      <div class="dense__row">
+        <span class="mono">{{ i.SolicitacaoProcedID }}</span>
+        <span>{{ i.ProcedimentoNome }}</span>
+        <span>{{ i.Lateralidade or '—' }}</span>
+        <span class="truncate" title="{{ i.ObservacaoSolicitacao or '' }}">{{ i.ObservacaoSolicitacao or '—' }}</span>
+        <span>
+          {% if guia.itens|length > 1 %}
+          <form class="eg-form" method="post" action="/configuracoes/guias/excluir-item"
+                data-confirmar="Excluir o item {{ i.SolicitacaoProcedID }} da guia {{ guia.id }}?">
+            <input type="hidden" name="solicitacao_id" value="{{ guia.id }}">
+            <input type="hidden" name="proced_id" value="{{ i.SolicitacaoProcedID }}">
+            <input type="hidden" name="voltar_guia" value="{{ guia.id }}">
+            <input class="field" name="motivo" required maxlength="255" placeholder="Motivo"
+                   aria-label="Motivo da exclusão do item {{ i.SolicitacaoProcedID }}">
+            <button class="btn btn--sm btn--danger" type="submit">Excluir</button>
+          </form>
+          {% else %}
+          <span class="eg-mini">Único item — exclua a guia inteira</span>
+          {% endif %}
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+
+    {% if guia.bloqueio %}
+    <p class="eg-aviso">{{ guia.bloqueio }} A guia inteira não pode ser excluída por aqui.</p>
+    {% else %}
+    <form class="eg-guia" method="post" action="/configuracoes/guias/excluir-guia"
+          data-confirmar="Excluir a guia {{ guia.id }} inteira, com etapas, agendamentos, autorização e anexos?">
+      <input type="hidden" name="solicitacao_id" value="{{ guia.id }}">
+      <input class="field" name="motivo" required maxlength="255" placeholder="Motivo da exclusão da guia"
+             aria-label="Motivo da exclusão da guia">
+      <button class="btn btn--danger" type="submit">Excluir guia inteira</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+
+<section class="eg-bloco">
+  <h2>Excluídos — incluir de volta ({{ pendentes|length }})</h2>
+  {% if not pendentes %}
+  <p class="muted">Nenhum item ou guia excluído.</p>
+  {% else %}
+  <div class="dense dense--eg-exc">
+    <div class="dense__head"><span>Tipo</span><span>Guia</span><span>Paciente</span><span>Procedimento</span>
+      <span>Motivo</span><span>Excluído</span><span></span></div>
+    {% for e in pendentes %}
+    <div class="dense__row">
+      <span>{{ 'Guia' if e.Tipo == 'guia' else 'Item' }}</span>
+      <span class="mono">{{ e.SolicitacaoID }}{% if e.SolicitacaoProcedID %}<br><span class="eg-mini">{{ e.SolicitacaoProcedID }}</span>{% endif %}</span>
+      <span class="truncate" title="{{ e.PacienteNome or '' }}">{{ e.PacienteNome or '—' }}</span>
+      <span class="truncate" title="{{ e.ProcedimentoNome or '' }}">{{ e.ProcedimentoNome or '—' }}</span>
+      <span class="truncate" title="{{ e.Motivo or '' }}">{{ e.Motivo or '—' }}</span>
+      <span class="eg-mini">{{ e.ExcluidoEm.strftime('%d/%m/%Y %H:%M') if e.ExcluidoEm else '' }}<br>{{ e.ExcluidoPor or '' }}</span>
+      <span>
+        <form method="post" action="/configuracoes/guias/incluir/{{ e.ExclusaoID }}"
+              data-confirmar="Incluir de volta {{ 'a guia' if e.Tipo == 'guia' else 'o item ' ~ e.SolicitacaoProcedID ~ ' na guia' }} {{ e.SolicitacaoID }}?">
+          <input type="hidden" name="solicitacao_id" value="{{ e.SolicitacaoID }}">
+          <input type="hidden" name="voltar_guia" value="{{ e.SolicitacaoID }}">
+          <button class="btn btn--sm btn--ok" type="submit">Incluir de volta</button>
+        </form>
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if incluidos %}
+  <details class="eg-bloco">
+    <summary>Incluídos de volta recentemente ({{ incluidos|length }})</summary>
+    <ul>
+      {% for e in incluidos %}
+      <li class="eg-mini">{{ 'Guia' if e.Tipo == 'guia' else 'Item ' ~ e.SolicitacaoProcedID ~ ' da guia' }} {{ e.SolicitacaoID }}
+        — {{ e.PacienteNome or '' }} · incluído em {{ e.IncluidoEm.strftime('%d/%m/%Y %H:%M') }} por {{ e.IncluidoPor or '—' }}</li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
+
+</div>
+</div>
+</div>
+{% endblock %}

@@ -1,0 +1,97 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'numeros_operadora' %}
+{% block title %}Nº da operadora · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-convenios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+<style>
+  .dense--nop .dense__head, .dense--nop .dense__row {
+    grid-template-columns: 60px minmax(200px, 2fr) 160px 160px; align-items: center; }
+  .dense--nop .centro { text-align: center; }
+  .nop-sug { font-size: 11px; color: var(--label, #8e969f); margin-left: 6px; }
+  .nop-barra { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
+  .nop-nivel { width: 100%; }
+  .nop-nivel.is-1 { border-color: var(--primary-light, #418ad1); }
+  .nop-nivel.is-2 { border-color: var(--alert-ink, #af2c1f); font-weight: 600; }
+</style>
+{% endblock %}
+
+{% block header %}{% endblock %}
+
+{% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Fluxo das solicitações</span>
+    <h1 class="cf-topo__titulo">Nº da operadora</h1>
+    <p class="cf-topo__desc">Em quais etapas o “Enviar para” pede o nº do pedido na operadora e o nº da autorização, e se é obrigatório. <b>Não pede</b>: o campo nem aparece. <b>Pede</b>: aparece e pode ficar vazio. <b>Obrigatório</b>: a guia só entra na etapa com o número — deixe como “Pede” enquanto as solicitações antigas, sem número, terminam de passar pelo fluxo.</p>
+  </div>
+</header>
+<div class="cf-corpo">
+<div class="nop-barra">
+  <button type="button" class="btn btn--primary" id="nopSalvar">Salvar</button>
+  <span class="muted" id="nopStatus" aria-live="polite"></span>
+</div>
+<div class="dense dense--nop" id="nopLista">
+  <div class="dense__head"><span>ID</span><span>Etapa de destino</span>
+    <span>Nº do pedido</span><span>Nº da autorização</span></div>
+  {% for e in etapas %}
+  <div class="dense__row" data-id="{{ e.StatusID }}">
+    <span class="mono">{{ e.StatusID }}</span>
+    <span>{{ e.StatusNome }}
+      {% if e.StatusID in sugestao_pedido %}<span class="nop-sug">sugerido: pedido</span>{% endif %}
+      {% if e.StatusID in sugestao_autorizacao %}<span class="nop-sug">sugerido: autorização</span>{% endif %}</span>
+    {% for campo, cfg in (('pedido', cfg_pedido), ('autorizacao', cfg_autorizacao)) %}
+    {% set nv = cfg.get(e.StatusID, 0) %}
+    <span><select class="field nop-nivel" data-campo="{{ campo }}"
+            aria-label="{{ 'Nº do pedido' if campo == 'pedido' else 'Nº da autorização' }} em {{ e.StatusNome }}">
+      <option value="0" {% if nv == 0 %}selected{% endif %}>Não pede</option>
+      <option value="1" {% if nv == 1 %}selected{% endif %}>Pede</option>
+      <option value="2" {% if nv == 2 %}selected{% endif %}>Obrigatório</option>
+    </select></span>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+</div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var bt = document.getElementById('nopSalvar'), st = document.getElementById('nopStatus');
+  function niveis(campo) {
+    var o = {};
+    document.querySelectorAll('#nopLista .nop-nivel[data-campo="' + campo + '"]').forEach(function (sel) {
+      if (sel.value !== '0') { o[sel.closest('.dense__row').dataset.id] = +sel.value; }
+    });
+    return o;
+  }
+  function pintar(sel) { sel.classList.remove('is-1', 'is-2'); if (sel.value !== '0') { sel.classList.add('is-' + sel.value); } }
+  document.querySelectorAll('#nopLista .nop-nivel').forEach(function (sel) {
+    pintar(sel); sel.addEventListener('change', function () { pintar(sel); st.textContent = 'Alterações não salvas'; });
+  });
+  bt.addEventListener('click', async function () {
+    bt.disabled = true; st.textContent = 'Salvando…';
+    try {
+      var r = await fetch('/configuracoes/numeros_operadora', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pedido: niveis('pedido'), autorizacao: niveis('autorizacao') })
+      });
+      var d = await r.json();
+      if (!r.ok || !d.success) { throw new Error(d.error || ('HTTP ' + r.status)); }
+      var h = new Date();
+      st.textContent = 'Salvo às ' + String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0');
+    } catch (e) { st.textContent = 'Não foi possível salvar: ' + e.message; }
+    finally { bt.disabled = false; }
+  });
+})();
+</script>
+{% endblock %}

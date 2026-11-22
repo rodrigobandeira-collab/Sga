@@ -35,3 +35,11 @@ design_handoff_*/
 
 # Sessões e worktrees do Claude Code
 .claude/
+
+# Planilhas de trabalho (dados de origem das importações), fora do versionamento
+dados/
+
+# Dumps e cópias de banco (dados de paciente) e planilhas/CSVs de conferência
+backups/
+Script/*.xlsx
+Script/*.csv

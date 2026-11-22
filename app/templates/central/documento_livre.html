@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="pt-BR" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<title>{{ d.titulo|title }} — atendimento {{ d.atendimento }}</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/maxday-simbolo.png') }}">
+{#- Documento de layout livre do MV (termos de consentimento): cada componente
+    do relatório Stimulsoft na posição em que foi desenhado, em cm
+    (app/utils/mv_documentos.py, montar_livre). -#}
+{% set pg0 = d.paginas[0] %}
+<style>
+  @page { size: {{ pg0.largura }}cm {{ [pg0.altura, 29.7]|max }}cm; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9ecef; font-family: Arial, Helvetica, sans-serif; color: #000; }
+  .barra { display: flex; gap: 8px; justify-content: center; padding: 10px; }
+  .barra button { font: 600 13px Arial, sans-serif; padding: 8px 16px; border-radius: 6px; border: 1px solid #adb5bd;
+                  background: #fff; color: #212529; cursor: pointer; }
+  .barra .primario { background: #0d6efd; border-color: #0d6efd; color: #fff; }
+  .barra .ativo { background: #fff3cd; border-color: #e0a800; }
+  .aviso-edicao { text-align: center; font: 12px Arial, sans-serif; color: #664d03; margin: -4px 0 10px; }
+  .folha { margin: 0 auto 16px; background: #fff; position: relative; overflow: hidden; break-after: page; }
+  .folha:last-child { break-after: auto; }
+  .area { position: absolute; }
+  .it { position: absolute; display: flex; flex-direction: column; line-height: 1.1; overflow: visible; }
+  .it span { display: block; white-space: pre; }
+  .it.quebra span { white-space: pre-wrap; }
+  .it img { width: 100%; height: 100%; object-fit: contain; object-position: left top; }
+  .linha { position: absolute; border-top: 1px solid #000; }
+  .linha.v { border-top: 0; border-left: 1px solid #000; }
+  .editando [data-editavel] { outline: 1px dashed #0d6efd; outline-offset: 1px; background: #f3f8ff; cursor: text; min-height: 1em; }
+  .editando [data-editavel]:focus { outline-style: solid; background: #fff; }
+  @media print {
+    body { background: #fff; }
+    .barra, .aviso-edicao { display: none; }
+    .editando [data-editavel] { outline: 0; background: transparent; }
+    .folha { margin: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="barra">
+  <button type="button" class="primario" onclick="window.print()">Imprimir</button>
+  {% if pode_editar %}
+  <button type="button" id="btnEditar">Editar texto</button>
+  <button type="button" id="btnDesfazer" hidden>Desfazer edições</button>
+  {% endif %}
+  <button type="button" onclick="window.close()">Fechar</button>
+</div>
+{% if pode_editar %}<div class="aviso-edicao" id="avisoEdicao" hidden>Clique no texto destacado para alterar. A alteração vale só para esta impressão: nada é gravado no MV.</div>{% endif %}
+<div id="folhas">
+{% for pg in d.paginas %}
+{% set m = pg.margens %}
+<section class="folha" style="width:{{ pg.largura }}cm;height:{{ pg.altura }}cm">
+  <div class="area" style="left:{{ m[0] }}cm;right:{{ m[1] }}cm;top:{{ m[2] }}cm;bottom:{{ m[3] }}cm">
+  {% for it in pg.itens %}
+    {% if it.tipo == 'texto' %}
+    <div class="it{{ ' quebra' if it.quebra }}" style="left:{{ it.x }}cm;top:{{ it.y }}cm;width:{{ it.w }}cm;min-height:{{ it.h }}cm;
+         justify-content:{{ it.vertical }};text-align:{{ it.alinhar }};font-size:{{ it.tamanho }}pt;
+         {{- 'font-weight:bold;' if it.negrito }}{{ 'font-style:italic;' if it.italico }}{{ 'text-decoration:underline;' if it.sublinhado }}">
+      <span data-editavel>{{ it.texto }}</span></div>
+    {% elif it.tipo == 'imagem' %}
+    <div class="it" style="left:{{ it.x }}cm;top:{{ it.y }}cm;width:{{ it.w }}cm;height:{{ it.h }}cm">
+      <img src="data:image/png;base64,{{ it.imagem }}" alt=""></div>
+    {% elif it.tipo == 'linha' %}
+    <div class="linha{{ ' v' if it.vertical_linha }}" style="left:{{ it.x }}cm;top:{{ it.y }}cm;
+         {%- if it.vertical_linha %}height:{{ it.h }}cm{% else %}width:{{ it.w }}cm{% endif %}"></div>
+    {% endif %}
+  {% endfor %}
+  </div>
+</section>
+{% endfor %}
+</div>
+
+<script>
+  {% if pode_editar %}
+  // Edição só na tela: o texto alterado sai na impressão, mas nada volta para o MV.
+  (function () {
+    var folhas = document.getElementById('folhas'), btn = document.getElementById('btnEditar'),
+        desfazer = document.getElementById('btnDesfazer'), aviso = document.getElementById('avisoEdicao'),
+        campos = Array.prototype.slice.call(document.querySelectorAll('[data-editavel]')),
+        originais = campos.map(function (c) { return c.innerHTML; });
+    function modo(ligado) {
+      folhas.classList.toggle('editando', ligado);
+      campos.forEach(function (c) { c.contentEditable = ligado ? 'true' : 'false'; });
+      btn.classList.toggle('ativo', ligado);
+      btn.textContent = ligado ? 'Concluir edição' : 'Editar texto';
+      aviso.hidden = !ligado;
+    }
+    btn.addEventListener('click', function () { modo(!folhas.classList.contains('editando')); });
+    folhas.addEventListener('input', function () { desfazer.hidden = false; });
+    desfazer.addEventListener('click', function () {
+      campos.forEach(function (c, i) { c.innerHTML = originais[i]; });
+      desfazer.hidden = true;
+    });
+    window.addEventListener('beforeprint', function () { modo(false); });
+    {% if editar %}modo(true);{% endif %}
+  })();
+  {% endif %}
+  {% if imprimir and not editar %}window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });{% endif %}
+</script>
+</body>
+</html>

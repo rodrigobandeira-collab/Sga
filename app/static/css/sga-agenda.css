@@ -141,3 +141,127 @@
   .agenda__side{max-width:none;flex:1 1 100%}
   .agenda__detalhe{flex:1 1 100%}
 }
+
+/* Busca dinâmica: enquanto a resposta não chega, a lista esmaece. É o único
+   sinal de que algo está acontecendo — sem ele, digitar parece não fazer nada
+   até os cards trocarem de uma vez. Mesmo tratamento do Histórico. */
+.agenda__timeline.is-buscando { opacity: .55; transition: opacity .12s; }
+
+/* ===================================================================
+   Modal "Ver orçamentos"
+   =================================================================== */
+.mo {
+  position: fixed; inset: 0; z-index: 2600;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(16, 24, 40, .45);
+}
+.mo[hidden] { display: none; }
+body.mo-aberto { overflow: hidden; }
+
+.mo__caixa {
+  width: 560px; max-width: 100%; max-height: 82vh;
+  display: flex; flex-direction: column;
+  background: var(--surface); border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(16, 24, 40, .28);
+  animation: mo-entra .16s ease-out;
+}
+@keyframes mo-entra { from { opacity: 0; transform: translateY(10px); } }
+
+.mo__topo {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 14px 16px; border-bottom: 1px solid var(--divider);
+}
+.mo__titulo { margin: 0; font-size: 14.5px; font-weight: 600; }
+.mo__sub { margin: 3px 0 0; font-size: 11.5px; color: var(--ink-3); }
+.mo__x { border: 0; background: none; font-size: 22px; line-height: 1;
+         color: var(--ink-3); cursor: pointer; padding: 0 2px; }
+.mo__x:hover { color: var(--ink); }
+
+.mo__corpo { padding: 6px 0; overflow-y: auto; }
+.mo__estado { margin: 0; padding: 18px 16px; font-size: 12.5px; color: var(--ink-3); }
+.mo__estado.is-erro { color: #a52f21; font-weight: 600; }
+.mo__estado[hidden] { display: none; }
+
+.mo__lista { list-style: none; margin: 0; padding: 0; }
+/* A linha inteira é o botão do PDF; "ver" fica fora dele porque um <a> dentro
+   de um <button> não é marcação válida e o clique ficaria ambíguo. */
+.mo__item { display: flex; align-items: stretch; border-bottom: 1px solid var(--divider); }
+.mo__item:last-child { border-bottom: 0; }
+.mo__item.is-cancelado .mo__num,
+.mo__item.is-cancelado .mo__valor { text-decoration: line-through; color: var(--ink-3); }
+
+.mo__linha {
+  flex: 1 1 auto; display: flex; align-items: center; gap: 12px;
+  padding: 11px 16px; border: 0; background: none;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.mo__linha:hover { background: var(--surface-2); }
+.mo__linha:focus-visible { outline: none; box-shadow: var(--focus); }
+
+.mo__num {
+  flex: none; min-width: 52px;
+  font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 600;
+}
+.mo__meio { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
+.mo__valor { font-size: 13px; font-weight: 600; }
+.mo__chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mo__quando { font-size: 11px; color: var(--ink-3); }
+
+.mo__pdf {
+  flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .06em;
+  color: var(--primary); border: 1px solid var(--primary);
+  border-radius: 5px; padding: 3px 7px;
+}
+.mo__linha:hover .mo__pdf { background: var(--primary); color: #fff; }
+
+.mo__ver {
+  flex: none; display: flex; align-items: center; padding: 0 14px;
+  font-size: 11.5px; color: var(--ink-3); text-decoration: none;
+  border-left: 1px solid var(--divider);
+}
+.mo__ver:hover { background: var(--surface-2); color: var(--ink); }
+
+.mo__rodape {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 11px 16px; border-top: 1px solid var(--divider);
+}
+.mo__dica { font-size: 11.5px; color: var(--ink-3); }
+
+/* Resumo ao lado do botão, no card e no painel. */
+.orc-resumo { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.neg__resumo { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
+
+/* Seção "Orçamento e crédito" do painel de detalhe. O .neg__orcamento era uma
+   linha de botões lado a lado dentro da Negociação; aqui ele empilha, porque
+   passou a ter texto, chips e três ações. */
+.detalhe__orc { padding: 14px 15px; border-bottom: 1px solid var(--divider); }
+.detalhe__orc .panel__label { margin: 0 0 9px; }
+.detalhe__orc .neg__orcamento { display: flex; flex-direction: column; gap: 7px; margin-top: 0; }
+.detalhe__orc .neg__orcamento form { display: block; }
+.detalhe__orc .neg__vinculo { margin: 2px 0 0; font-size: 12.5px; }
+
+/* Etapa da solicitação no painel de detalhe. */
+.detalhe__etapa { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 2px; }
+.detalhe__etapa-tempo { font-size: 11.5px; color: var(--ink-3); }
+
+/* Ação desligada no card concluído: continua visível, para a pessoa ver que a
+   ação existe e por que não está disponível (o title explica). Esconder
+   deixaria a impressão de que o botão sumiu por engano. */
+.slot__acoes .btn[disabled] { opacity: .5; cursor: not-allowed; }
+
+/* Auditoria e edição no canto superior direito do card, como em Solicitações.
+   flex:none para não disputarem largura com o nome do paciente, que é o que
+   deve encolher quando a tela aperta. */
+.slot__icones { flex: none; display: flex; gap: 4px; margin-left: auto; }
+/* O sga.css não tem o estado desativado do .icon-btn (o sgc.css tem); sem
+   isto, o ícone bloqueado do card concluído fica igual ao ativo. */
+.slot__icones .icon-btn:disabled { opacity: .45; cursor: not-allowed; }
+.slot__icones .icon-btn:disabled:hover { background: #fff; }
+
+/* Celular: a lista não pede 400px; modal com respiro de 12px. */
+@media (max-width:640px){
+  .agenda__timeline,.agenda__detalhe{flex-basis:100%}
+  .mo{padding:12px}
+  .tratativa__fim{flex-wrap:wrap}
+  .dia{height:40px}
+}

@@ -32,8 +32,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const selectStatus = document.getElementById('selectStatus');
     let currentAutorizacaoID = null;
 
-    // Lista completa de status
-    const statusList = [
+    // Fallback: a lista que vale vem da API de regras, logo abaixo.
+    let statusList = [
         { id: 4, nome: 'Documentação' },
         { id: 5, nome: 'Pré Autorização' },
         { id: 6, nome: 'Em Analise' },
@@ -65,6 +65,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     fetch("/configuracoes/fluxo_status/regras").then(r => r.json()).then(data => {
         if (data.success && data.regras && Object.keys(data.regras).length > 0) regrasTransicao = data.regras;
+        if (data.success && Array.isArray(data.status) && data.status.length) statusList = data.status;
     }).catch(() => {});
 
     // Abre modal de status
@@ -125,7 +126,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             // ✅ Redireciona corretamente com ambos os parâmetros
-            window.location.href = `/cirurgia/agendar/${solicitacaoID}?autorizacao=${currentAutorizacaoID}`;
+            window.location.href = SGA_URL(`/cirurgia/agendar/${solicitacaoID}?autorizacao=${currentAutorizacaoID}`);
             return;
         }
 

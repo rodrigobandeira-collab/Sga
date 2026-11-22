@@ -1,45 +1,164 @@
-<!-- Modal Edição de Paciente -->
-<div id="modal-edicao" class="modal-edicao">
-    <div class="modal-content-edicao">
-        <h3>Editar Dados do Paciente</h3>
+{# Ajustar dados do paciente — abre pelo lápis do card (abrirModalEdicao(id)).
+   Os ids são os que modal-edicao.js lê e grava; o POST continua o mesmo
+   (/editar_solicitacao com convênio, lateralidade e telefone). #}
+<div id="modal-edicao" class="modal-edicao" role="dialog" aria-modal="true" aria-labelledby="me-titulo" hidden>
+  <form id="form-edicao" class="me-caixa" novalidate>
+    <header class="me-topo">
+      <div>
+        <h3 id="me-titulo">Ajustar dados do paciente</h3>
+        <p class="me-sub"><span id="nome_paciente_txt">Carregando…</span> · solicitação <span id="me-sol" class="me-mono"></span></p>
+      </div>
+      <button type="button" class="me-fechar" aria-label="Fechar" onclick="fecharModalEdicao()">&times;</button>
+    </header>
 
-        <form id="form-edicao">
-            <input type="hidden" id="solicitacao_id">
+    <div class="me-corpo">
+      <input type="hidden" id="solicitacao_id">
+      {# Mantido para scripts antigos que leem o nome daqui. #}
+      <input type="hidden" id="nome_paciente">
 
-            <label for="nome_paciente">Paciente</label>
-            <input type="text" id="nome_paciente" readonly>
+      <div class="me-campo">
+        <label for="convenio_busca">Convênio</label>
+        <div class="campo-busca-convenio me-combo">
+          <i class="fa-solid fa-magnifying-glass me-combo__lupa" aria-hidden="true"></i>
+          <input type="text" id="convenio_busca" autocomplete="off" role="combobox"
+                 aria-autocomplete="list" aria-expanded="false" aria-controls="lista_convenios"
+                 placeholder="Código ou nome do convênio">
+          <button type="button" id="btn-limpar-convenio" class="me-combo__limpar" aria-label="Limpar convênio">&times;</button>
+          <ul id="lista_convenios" class="lista-opcoes me-combo__lista" role="listbox"></ul>
+        </div>
+        <small class="me-dica" id="me-dica-convenio">Digite 2 letras ou o código e escolha na lista.</small>
+      </div>
+      <input type="hidden" id="convenio_cod">
+      <input type="hidden" id="convenio_nome">
 
-            <label for="convenio_busca">Convênio</label>
-            <div class="campo-busca-convenio">
-                <input type="text" id="convenio_busca" placeholder="Buscar convênio por código ou nome"
-                    autocomplete="off" />
-                <button type="button" id="btn-limpar-convenio" title="Limpar campo">×</button>
-                <ul id="lista_convenios" class="lista-opcoes"></ul>
+      <div class="me-campo">
+        <span class="me-rotulo" id="me-rot-lado">Lateralidade <small class="me-dica">obrigatória para a guia mudar de etapa</small></span>
+        {# O select continua existindo (o JS e outras telas leem #lateralidade);
+           os botões só escrevem nele. "AO" (ambos os olhos) só para Unimed e Saúde Recife, que
+           autoriza os dois olhos na mesma guia; nos outros convênios cada olho é
+           uma guia. O botão aparece e some com o convênio escolhido. #}
+        <select id="lateralidade" class="me-oculto" tabindex="-1" aria-hidden="true">
+          <option value=""></option><option value="OD">OD</option><option value="OE">OE</option><option value="AO">AO</option>
+        </select>
+        <div class="me-seg" role="radiogroup" aria-labelledby="me-rot-lado">
+          <button type="button" role="radio" data-lado="OD" aria-checked="false"><strong>OD</strong> Olho direito</button>
+          <button type="button" role="radio" data-lado="OE" aria-checked="false"><strong>OE</strong> Olho esquerdo</button>
+          <button type="button" role="radio" data-lado="AO" aria-checked="false" id="me-lado-ao"><strong>AO</strong> Ambos os olhos</button>
+          <button type="button" role="radio" data-lado="" aria-checked="false">Não informar</button>
+        </div>
+      </div>
+
+      {# CID: obrigatório para a guia entrar no fluxo de autorização
+         (app/utils/cid_tuss.py). Busca no CID do MV (/buscar_cid). #}
+      <div class="me-campo">
+        <label for="me-cid">CID <small class="me-dica">obrigatório para enviar à autorização</small></label>
+        <div class="me-combo">
+          <i class="fa-solid fa-magnifying-glass me-combo__lupa" aria-hidden="true"></i>
+          <input type="text" id="me-cid" autocomplete="off" role="combobox" aria-autocomplete="list"
+                 aria-expanded="false" aria-controls="me-cid-lista" placeholder="Código ou nome — ex.: H251 ou catarata">
+          <ul id="me-cid-lista" class="lista-opcoes me-combo__lista" role="listbox"></ul>
+        </div>
+        <small class="me-dica" id="me-dica-cid">Digite o código ou parte do nome e escolha na lista.</small>
+        <small class="me-dica" id="me-info-guia"></small>
+      </div>
+
+      <div class="me-campo">
+        <label for="telefone">Telefone</label>
+        <input type="tel" id="telefone" inputmode="numeric" autocomplete="tel" placeholder="(81) 9 9999-9999">
+        <small class="me-dica" id="me-dica-fone">Com DDD. Usado para avisar o paciente.</small>
+      </div>
+
+      {# Orientador responsável pela solicitação (solicitacao_vinculos). Ao
+         agendar na Agenda, o orientador do horário entra aqui sozinho, se a
+         solicitação ainda não tiver um. #}
+      <div class="me-campo">
+        <label for="me-orientador">Orientador responsável</label>
+        <select id="me-orientador" class="me-select">
+          <option value="">Sem orientador</option>
+        </select>
+      </div>
+
+      {# Procedimentos da guia. Até a Documentação dá para adicionar um que o MV
+         não trouxe: busca no MV (/buscar_procedimento) e grava em
+         POST /solicitacao/<id>/procedimento. Depois disso a guia já foi ao
+         convênio e a lista só é mostrada. #}
+      <section class="me-procs" id="me-procs" hidden>
+        <div class="me-procs__topo">
+          <span class="me-rotulo">Procedimentos</span>
+          <span class="me-dica" id="me-procs-dica"></span>
+        </div>
+        <ul class="me-procs__lista" id="me-procs-lista"></ul>
+        <div class="me-procs__add" id="me-procs-add" hidden>
+          <div class="me-combo">
+            <i class="fa-solid fa-magnifying-glass me-combo__lupa" aria-hidden="true"></i>
+            <input type="text" id="me-proc-busca" autocomplete="off" role="combobox" aria-autocomplete="list"
+                   aria-expanded="false" aria-controls="me-proc-opcoes" aria-label="Buscar procedimento no MV"
+                   placeholder="Código ou nome do procedimento">
+            <ul id="me-proc-opcoes" class="lista-opcoes me-combo__lista" role="listbox"></ul>
+          </div>
+          <button type="button" class="me-btn me-btn--primario" id="me-proc-add-btn" disabled>Adicionar</button>
+        </div>
+        <span class="me-dica" id="me-procs-status" aria-live="polite"></span>
+      </section>
+
+      {# Duplicar card: só no SGA (não vai ao MV). Para quando o médico pediu um
+         olho e o paciente vai operar os dois. No máximo 2 cards vivos por
+         paciente e procedimento. POST /solicitacao/<id>/duplicar. #}
+      <section class="me-dup" id="me-dup" hidden>
+        <div class="me-dup__txt">
+          <span class="me-rotulo">Duplicar card</span>
+          <span class="me-dica" id="me-dup-dica"></span>
+        </div>
+        <button type="button" class="me-btn" id="me-dup-btn"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span id="me-dup-rot">Duplicar</span></button>
+      </section>
+
+      {# Guia com mais de um procedimento (ex.: quimio com uma aplicação em cada
+         olho): escolher o olho de cada linha e separar o tratamento por olho —
+         cada olho vira o próprio bloco de 3 sessões. A guia continua uma só (é a
+         que o convênio autorizou). POST /quimio/solicitacao/<id>/lateralidade.
+         O sincronizador do MV não sobrescreve a Lateralidade da linha. #}
+      <section class="me-dividir" id="me-dividir" hidden>
+        <div class="me-dividir__topo">
+          <span class="me-rotulo">Um olho por procedimento</span>
+          <span class="me-dica" id="me-dividir-dica">Marque o olho de cada linha para separar o tratamento por olho.</span>
+        </div>
+        {# Quimio: antes de tudo, dizer o que são os procedimentos — um em cada
+           olho, ou a quantidade de sessões do mesmo olho. #}
+        <div class="me-modo" id="me-modo" hidden>
+          <div class="me-seg me-seg--2" role="radiogroup" aria-label="O que são estes procedimentos">
+            <button type="button" role="radio" data-modo="olhos" aria-checked="false"><strong>Um em cada olho</strong> OD e OE</button>
+            <button type="button" role="radio" data-modo="sessoes" aria-checked="false"><strong>Sessões do mesmo olho</strong> quantidade</button>
+          </div>
+          <div class="me-sessoes-olho" id="me-sessoes-olho" hidden>
+            <span class="me-rotulo">De qual olho?</span>
+            <div class="me-seg me-seg--2" role="radiogroup" aria-label="Olho das sessões">
+              <button type="button" role="radio" data-olho="OD" aria-checked="false"><strong>OD</strong> Olho direito</button>
+              <button type="button" role="radio" data-olho="OE" aria-checked="false"><strong>OE</strong> Olho esquerdo</button>
             </div>
+          </div>
+        </div>
+        <ol class="me-linhas" id="me-linhas"></ol>
+        <div class="me-dividir__pe">
+          {# Um card por olho: a linha do outro olho ganha número próprio.
+             POST /solicitacao/<id>/desmembrar. Só com OD e OE marcados. #}
+          <button type="button" class="me-btn me-btn--primario" id="me-desmembrar-btn" hidden>Separar em dois cards</button>
+          {# Quimio, todas as linhas do MESMO olho: são sessões, não olhos —
+             cada uma vira um card. POST /quimio/solicitacao/<id>/sessoes. #}
+          <button type="button" class="me-btn me-btn--primario" id="me-sessoes-btn" hidden>Separar em sessões</button>
+          <button type="button" class="me-btn" id="me-dividir-btn" disabled>Separar por olho</button>
+          <span class="me-dica" id="me-dividir-status" aria-live="polite"></span>
+        </div>
+      </section>
 
-
-            <!-- Campos ocultos -->
-            <input type="hidden" id="convenio_cod">
-            <input type="hidden" id="convenio_nome">
-
-            <label for="lateralidade">Lateralidade</label>
-            <select id="lateralidade">
-                <option value="">Selecione...</option>
-                <option value="OD">OD - Olho Direito</option>
-                <option value="OE">OE - Olho Esquerdo</option>
-            </select>
-
-            <label for="telefone">Telefone</label>
-            <input type="text" id="telefone">
-
-            <div class="botoes-edicao">
-                <button type="button" class="btn-cancelar-edicao" onclick="fecharModalEdicao()">Cancelar</button>
-                <button type="submit" class="btn-salvar-edicao">Salvar</button>
-            </div>
-        </form>
+      <p class="me-mudancas" id="me-mudancas" hidden></p>
     </div>
+
+    <footer class="me-pe">
+      <button type="button" class="me-btn" onclick="fecharModalEdicao()">Cancelar</button>
+      <button type="submit" class="me-btn me-btn--primario" id="me-salvar">Salvar alterações</button>
+    </footer>
+  </form>
 </div>
 
-<!-- Importar CSS e JS específicos -->
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-edicao.css') }}">
-<script src="{{ url_for('static', filename='js/modal-edicao.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-edicao.css', v='20261029a') }}">
+<script src="{{ url_for('static', filename='js/modal-edicao.js', v='20261116a') }}"></script>

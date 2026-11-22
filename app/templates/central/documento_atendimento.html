@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="pt-BR" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<title>{{ d.titulo|title }} — atendimento {{ d.f.CD_ATENDIMENTO }}</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/maxday-simbolo.png') }}">
+<style>
+  @page { size: A4; margin: 10mm 12mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9ecef; font-family: Arial, Helvetica, sans-serif; font-size: 9pt; color: #000; }
+  .barra { display: flex; gap: 8px; justify-content: center; padding: 10px; }
+  .barra button, .barra a { font: 600 13px Arial, sans-serif; padding: 8px 16px; border-radius: 6px; border: 1px solid #adb5bd;
+                            background: #fff; color: #212529; cursor: pointer; text-decoration: none; }
+  .barra .primario { background: #0d6efd; border-color: #0d6efd; color: #fff; }
+  .folha { width: 210mm; min-height: 297mm; margin: 0 auto 16px; background: #fff; padding: 10mm 12mm; display: flex; flex-direction: column; }
+  .topo { display: flex; align-items: flex-start; justify-content: space-between; }
+  .timbre { display: flex; align-items: center; gap: 10px; }
+  .timbre img { height: 40px; }
+  .timbre b { font-size: 12.5pt; display: block; }
+  .timbre small { font-size: 7.5pt; }
+  .codbarras { text-align: center; }
+  .codbarras svg { height: 40px; width: 170px; display: block; }
+  .impresso { text-align: right; font-size: 8pt; margin-top: 8px; }
+  h1 { text-align: center; font-size: 10pt; margin: 14px 0 12px; }
+  .secao { background: #d9d9d9; font-weight: bold; font-size: 8.5pt; padding: 2px 4px; margin-top: 8px; }
+  .grade { display: grid; grid-template-columns: 33mm 1.4fr 33mm 1fr 17mm 24mm; column-gap: 4px; row-gap: 1px;
+           padding: 6px 6px 4px; font-size: 8pt; }
+  .grade .r { font-weight: bold; white-space: nowrap; }
+  .grade .dir { text-align: right; }
+  .span3 { grid-column: span 3; } .span5 { grid-column: span 5; }
+  .linha { border: 0; border-top: 1px solid #555; margin: 14px 0 12px; }
+  .bloco > h2 { text-align: center; font-size: 11pt; margin: 6px 0 10px; }
+  .corpo { font-size: 9.5pt; text-align: justify; }
+  .corpo p { margin: 0 0 4px; }
+  .corpo h2 { font-size: inherit; font-weight: normal; margin: 0; }
+  .fim { text-align: center; margin-top: 18px; }
+  .fim .assinatura { width: 95mm; margin: 30px auto 0; border-top: 1px solid #000; padding-top: 3px; font-size: 8pt; }
+  .empurra { flex: 1; }
+  .barra .ativo { background: #fff3cd; border-color: #e0a800; }
+  .aviso-edicao { text-align: center; font: 12px Arial, sans-serif; color: #664d03; margin: -4px 0 10px; }
+  .editando [data-editavel] { outline: 1px dashed #0d6efd; outline-offset: 2px; background: #f3f8ff; cursor: text; min-height: 1em; }
+  .editando [data-editavel]:focus { outline-style: solid; background: #fff; }
+  @media print {
+    body { background: #fff; }
+    .barra, .aviso-edicao { display: none; }
+    .editando [data-editavel] { outline: 0; background: transparent; }
+    .folha { width: auto; min-height: calc(297mm - 20mm); margin: 0; padding: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="barra">
+  <button type="button" class="primario" onclick="window.print()">Imprimir</button>
+  {% if pode_editar %}
+  <button type="button" id="btnEditar">Editar texto</button>
+  <button type="button" id="btnDesfazer" hidden>Desfazer edições</button>
+  {% endif %}
+  <button type="button" onclick="window.close()">Fechar</button>
+</div>
+{% if pode_editar %}<div class="aviso-edicao" id="avisoEdicao" hidden>Clique no texto destacado para alterar. A alteração vale só para esta impressão: nada é gravado no MV.</div>{% endif %}
+{% set f = d.f %}
+<section class="folha">
+  <div class="topo">
+    <div class="timbre">
+      {% if d.logo %}<img src="data:image/png;base64,{{ d.logo }}" alt="">{% endif %}
+      <div><b>{{ f.DS_MULTI_EMPRESA }}</b><small>{{ f.ENDERECO_HOSPITAL }} - {{ f.NOME_CIDADE_HOSP }} - {{ f.ESTADO_HOSP }}</small></div>
+    </div>
+    <div class="codbarras"><svg id="codbarras"></svg></div>
+  </div>
+  <div class="impresso">Impresso em: &nbsp;{{ d.agora.strftime('%d/%m/%Y') }} &nbsp; {{ d.agora.strftime('%H:%M:%S') }}</div>
+
+  <h1>{{ d.titulo }}</h1>
+
+  <div class="secao">DADOS DO PACIENTE</div>
+  <div class="grade">
+    <span class="r">PRONTUÁRIO:</span><span>{{ f.CD_PACIENTE }}</span><span class="r">CNS:</span><span class="span3">{{ f.NR_CNS }}</span>
+    <span class="r">PACIENTE:</span><span class="span5">{{ f.NM_PACIENTE }}</span>
+    <span class="r">SEXO:</span><span>{{ f.SEXO }}</span><span class="r">DATA DE NASCIMENTO:</span><span>{{ f.DT_NASCIMENTO }}</span><span class="r">IDADE:</span><span>{{ f.IDADE_PACIENTE }}</span>
+    <span class="r">PROFISSÃO:</span><span>{{ f.PROFISSAO_PACIENTE }}</span><span class="r dir">RG:</span><span>{{ f.IDENTIDADE_PACIENTE }}/ {{ f.ORGAO_EMISSOR_ID }}</span><span class="r">CPF:</span><span>{{ f.CPF_PACIENTE }}</span>
+    <span class="r">ENDEREÇO:</span><span class="span5">{{ f.END_PACIENTE }}, Nº {{ f.NR_ENDERECO_PACIENTE }} - {{ f.BAIRRO_PACIENTE }}</span>
+    <span class="r">CIDADE:</span><span class="span3">{{ f.CIDADE_PACIENTE }}- {{ f.ESTADO_PACIENTE }}</span><span class="r">CEP:</span><span>{{ f.CEP_PACIENTE }}</span>
+    <span class="r">TELEFONE:</span><span class="span5">Cel: ({{ f.DDD_PACIENTE }}) {{ f.CELULAR_PACIENTE }} - Fixo: ({{ f.DDD_TEL_PACIENTE }}) {{ f.TEL_PACIENTE }}</span>
+    <span class="r">FILIAÇÃO:</span><span class="span5">MÃE: {{ f.NOME_MAE_PACIENTE }} / PAI: {{ f.NOME_PAI_PACIENTE }}</span>
+    <span class="r">RESPONSAVEL:</span><span class="span3">{{ f.NM_RESPONSAVEL }}</span><span class="r">TEL.:</span><span>{{ f.TEL_RESPONSAVEL }}</span>
+    <span class="r">END. RESPONSÁVEL:</span><span class="span5">{{ f.END_RESPONSAVEL }}</span>
+  </div>
+
+  <div class="secao">DADOS DO CONVÊNIO</div>
+  <div class="grade">
+    <span class="r">CONVÊNIO:</span><span>{{ f.NOME_CONVENIO }}</span><span class="r">CARTEIRA:</span><span>{{ f.NR_CARTEIRA }}</span><span class="r">VALIDADE:</span><span>{{ f.VALIDADE_CARTEIRA }}</span>
+    <span class="r">GUIA DE INTERNAÇÃO:</span><span>{{ f.NR_GUIA }}</span><span class="r">SENHA:</span><span class="span3">{{ f.NR_SENHAGUIA }}</span>
+    <span class="r">TITULAR:</span><span class="span5">{{ f.NM_TITULAR }}</span>
+  </div>
+
+  <div class="secao">DADOS DO ATENDIMENTO</div>
+  <div class="grade">
+    <span class="r">ATENDIMENTO:</span><span>{{ f.CD_ATENDIMENTO }}</span><span class="r">DATA DA ENTRADA:</span><span>{{ f.DT_ATENDIMENTO }}</span><span class="r">HORA:</span><span>{{ f.HR_ATENDIMENTO }}</span>
+    <span class="r">ACOMODAÇÃO:</span><span>{{ f.ACOMODACAO_PACIENTE }}</span><span class="r">UNIDADE/LOCAL:</span><span class="span3">{{ f.UNID_INTERNACA }}</span>
+    <span class="r">MÉDICO:</span><span>{{ f.NM_PRESTADOR }}</span><span class="r">CONSELHO:</span><span class="span3">{{ f.DS_CONSELHO }} - {{ f.DS_CODIGO_CONSELHO }}</span>
+    {% if d.tem_auxiliar %}<span class="r">1º AUXILIAR:</span><span class="span5" data-editavel>{{ d.auxiliar or "" }}</span>{% endif %}
+    <span class="r" style="margin-top:8px">PROCED. PRINCIPAL:</span><span class="span5" style="margin-top:8px">{{ f.PROC_INTERNAMENTO }} - {{ f.DS_PRO_FAT }}</span>
+    {% if d.tem_secundarios %}
+    <span class="r" style="margin-top:8px">PROCED. SECUNDÁRIOS:</span>
+    <span class="span5" style="margin-top:8px">{% for s in d.secundarios %}{{ s }}<br>{% endfor %}</span>
+    {% endif %}
+  </div>
+
+  {% if d.tem_secundarios %}<div style="min-height:28mm"></div>{% endif %}
+  <hr class="linha">
+
+  <div class="bloco">
+    <h2 data-editavel>{{ d.cabecalho|safe }}</h2>
+    <div class="corpo" data-editavel>{{ d.corpo|safe }}</div>
+  </div>
+
+  {% if d.tem_secundarios %}<div class="empurra"></div>{% endif %}
+  <div class="fim">
+    {{ d.local }} &nbsp; {{ d.agora.strftime('%d/%m/%Y') }}
+    <div class="assinatura" data-editavel>{{ d.assinatura|safe }}</div>
+  </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
+<script>
+  try { JsBarcode('#codbarras', {{ f.CD_ATENDIMENTO|tojson }}, { format: 'CODE128', height: 40, width: 1.6, fontSize: 9, margin: 0 }); } catch (e) {}
+  {% if pode_editar %}
+  // Edição só na tela: o texto alterado sai na impressão, mas nada volta para o MV.
+  (function () {
+    var folha = document.querySelector('.folha'), btn = document.getElementById('btnEditar'),
+        desfazer = document.getElementById('btnDesfazer'), aviso = document.getElementById('avisoEdicao'),
+        campos = Array.prototype.slice.call(document.querySelectorAll('[data-editavel]')),
+        originais = campos.map(function (c) { return c.innerHTML; });
+    function modo(ligado) {
+      folha.classList.toggle('editando', ligado);
+      campos.forEach(function (c) { c.contentEditable = ligado ? 'true' : 'false'; });
+      btn.classList.toggle('ativo', ligado);
+      btn.textContent = ligado ? 'Concluir edição' : 'Editar texto';
+      aviso.hidden = !ligado;
+    }
+    btn.addEventListener('click', function () { modo(!folha.classList.contains('editando')); });
+    folha.addEventListener('input', function () { desfazer.hidden = false; });
+    desfazer.addEventListener('click', function () {
+      campos.forEach(function (c, i) { c.innerHTML = originais[i]; });
+      desfazer.hidden = true;
+    });
+    window.addEventListener('beforeprint', function () { modo(false); });
+    {% if editar %}modo(true);{% endif %}
+  })();
+  {% endif %}
+  {% if imprimir and not editar %}window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });{% endif %}
+</script>
+</body>
+</html>

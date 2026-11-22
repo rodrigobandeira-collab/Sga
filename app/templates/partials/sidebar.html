@@ -30,103 +30,229 @@
    cai no login e não consegue mais entrar. Templates recarregam do disco;
    rotas .py só depois do restart. #}
 {% set NAV_CIRURGIA = [
-    {'id': 'solicitacoes',       'label': 'Solicitações',           'icone': 'fa-file-medical',    'url': url_for('solicitacao.solicitacao')},
-    {'id': 'autorizacao',        'label': 'Autorização',            'icone': 'fa-clipboard-check', 'url': url_for('autorizacao.autorizacao')},
-    {'id': 'autorizacao_orient', 'label': 'Autorização Orientador', 'icone': 'fa-user-doctor',     'url': url_for('autorizacao.autorizacao_orientador')},
-    {'id': 'agenda',             'label': 'Agenda',                 'icone': 'fa-calendar-days',   'url': url_for('agenda.agenda')},
-    {'id': 'mapa_cirurgico',     'label': 'Mapa cirúrgico',         'icone': 'fa-hospital',        'url': '/central/cirurgia'},
-    {'id': 'orcamentos',         'label': 'Orçamentos',             'icone': 'fa-file-invoice-dollar', 'url': '/orcamento/consulta'},
-    {'id': 'creditos',           'label': 'Créditos (tesouraria)',  'icone': 'fa-money-bill-wave',  'url': '/orcamento/creditos'}
+    {'id': 'solicitacoes', 'modulo': 'Solicitacao',       'label': 'Solicitações',           'icone': 'fa-file-medical',    'url': url_for('solicitacao.solicitacao')},
+    {'id': 'solicitacoes_medico', 'modulo': 'SolicitacoesMedico', 'label': 'Solicitações',      'icone': 'fa-layer-group',     'url': '/secretaria/solicitacoes'},
+    {'id': 'fluxo_autorizacao', 'modulos': ['Autorizacao', 'AutorizacaoOrientador'], 'label': 'Fluxo de Autorização', 'icone': 'fa-clipboard-check', 'url': '/fluxo_autorizacao'},
+    {'id': 'agenda', 'modulo': 'Agenda',             'label': 'Agenda',                 'icone': 'fa-calendar-days',   'url': url_for('agenda.agenda')},
+    {'id': 'equipe_cirurgias', 'modulo': 'EquipeAssistencial', 'label': 'Cirurgias do dia', 'icone': 'fa-user-nurse', 'url': '/equipe/cirurgias'},
+    {'id': 'mapa_cirurgico', 'modulo': 'MapaCirurgico',     'label': 'Mapa cirúrgico',         'icone': 'fa-hospital',        'url': '/central/cirurgia'},
+    {'id': 'centro_cirurgico', 'modulo': 'CentroCirurgico', 'label': 'Centro cirúrgico do dia', 'icone': 'fa-user-check', 'url': '/central/cirurgia/dia'},
+    {'id': 'opme_setor', 'modulo': 'OpmeSetor', 'label': 'Setor de OPME', 'icone': 'fa-boxes-stacked', 'url': '/opme/quadro'},
+    {'id': 'opme', 'modulo': 'Opme', 'label': 'Pedidos de OPME', 'icone': 'fa-screwdriver-wrench', 'url': '/opme/?etapa=abertos'},
+    {'id': 'quimio', 'modulo': 'QuimioOcular',       'label': 'Tratamento Quimio Ocular', 'icone': 'fa-eye',           'url': '/quimio'},
+    {'id': 'orcamentos', 'modulo': 'Orcamentos',         'label': 'Orçamentos',             'icone': 'fa-file-invoice-dollar', 'url': '/orcamento/consulta'},
+    {'id': 'creditos', 'modulo': 'Creditos',           'label': 'Créditos (tesouraria)',  'icone': 'fa-money-bill-wave',  'url': '/orcamento/creditos'}
 ] %}
 {# 'Novo orçamento' foi tirado do menu de propósito — acessa-se só de dentro
    da Agenda do Orientador (botão "Novo orçamento" no cabeçalho e por atendimento).
    A rota /orcamento/novo continua acessível por link direto.
-   Ocultos por decisão de uso — as rotas seguem acessíveis por link direto:
+   Ocultos por decisão de uso — as rotas seguem acessíveis por link direto.
+   Autorização e Autorização Orientador viraram um item só, o Fluxo de
+   Autorização (as duas listas de etapas somadas, em fases); /autorizacao e
+   /autorizacao_orientador continuam respondendo:
    {'id': 'autorizacao_sus', 'label': 'Autorização SUS', 'url': url_for('autorizacao.autorizacao_sus_orientador')} #}
 
 {% set NAV_EXAMES = [
-    {'id': 'exames',         'label': 'Fila de Exames',        'icone': 'fa-vials',          'url': url_for('exames.fila')},
-    {'id': 'agendar_exames', 'label': 'Agendar exames',        'icone': 'fa-calendar-check', 'url': url_for('exames.fila_agendamento')},
-    {'id': 'catalogo',       'label': 'Catálogo de Exames',    'icone': 'fa-list-check',     'url': url_for('exames.catalogo')},
-    {'id': 'demanda',        'label': 'Todas as solicitações', 'icone': 'fa-file-lines',     'url': '/exames/demanda'},
-    {'id': 'central',        'label': 'Central de Agendamento','icone': 'fa-calendar-days',  'url': '/central/mapa'}
+    {'id': 'exames', 'modulo': 'Exames',         'label': 'Fila de Exames',        'icone': 'fa-vials',          'url': url_for('exames.fila')},
+    {'id': 'agendar_exames', 'modulo': 'Exames', 'label': 'Agendar exames',        'icone': 'fa-calendar-check', 'url': url_for('exames.fila_agendamento')},
+    {'id': 'catalogo', 'modulo': 'Exames',       'label': 'Catálogo de Exames',    'icone': 'fa-list-check',     'url': url_for('exames.catalogo')},
+    {'id': 'demanda', 'modulo': 'Exames',        'label': 'Todas as solicitações', 'icone': 'fa-file-lines',     'url': '/exames/demanda'},
+    {'id': 'central', 'modulo': 'Central',        'label': 'Central de Agendamento','icone': 'fa-calendar-days',  'url': '/central/mapa'},
+    {'id': 'orcamentos', 'modulo': 'Orcamentos',     'label': 'Orçamentos',            'icone': 'fa-file-invoice-dollar', 'url': '/orcamento/consulta'},
+    {'id': 'creditos', 'modulo': 'Creditos',       'label': 'Créditos (tesouraria)', 'icone': 'fa-money-bill-wave', 'url': '/orcamento/creditos'}
 ] %}
 
 {# O Painel é um só e segue o modo ativo, por isso fica fora dos dois grupos. #}
+{# Agendar paciente: consulta ou exame direto na agenda do MV (app/routes/agendar_paciente.py). Fica nos dois
+   modos, para quem tem Agenda ou Central. Caminho literal: ver o comentário de "Todas as solicitações". #}
 {% set NAV_TOPO = [
-    {'id': 'painel', 'label': 'Painel', 'icone': 'fa-gauge-high', 'url': url_for('painel.index')}
+    {'id': 'painel', 'modulo': 'Painel', 'label': 'Painel', 'icone': 'fa-gauge-high', 'url': url_for('painel.index')},
+    {'id': 'agendar_paciente', 'modulos': ['Agenda', 'Central'], 'label': 'Agendar paciente', 'icone': 'fa-calendar-plus',
+     'url': '/agendar-paciente/'}
 ] %}
 
+{# Trocar senha não tem módulo: aparece para todo usuário (auth.trocar_senha).
+   Caminho literal pelo mesmo motivo de "Todas as solicitações". #}
+{# Convênios e Tipos de anexo saíram desta lista: agora são abas dentro de
+   Configurações (partials/tabs_configuracoes.html). O comentário fica aqui
+   fora, e não dentro do [ ], porque o Jinja não aceita comentário no meio de
+   uma expressão. #}
 {% set NAV_SISTEMA = [
-    {'id': 'painel_etapas', 'label': 'Painel por etapa', 'icone': 'fa-layer-group',       'url': url_for('painel.etapas')},
-    {'id': 'historico',     'label': 'Histórico',        'icone': 'fa-clock-rotate-left', 'url': url_for('historico.historico_geral')},
-    {'id': 'relatorios',    'label': 'Relatórios',       'icone': 'fa-chart-line',        'url': url_for('relatorios.index')},
-    {'id': 'configuracoes', 'label': 'Configurações',    'icone': 'fa-gear',              'url': url_for('configuracoes.pagina_configuracoes')},
-    {'id': 'convenios',     'label': 'Convênios',        'icone': 'fa-handshake',         'url': '/configuracoes/convenios'},
-    {'id': 'tipos_anexo',   'label': 'Tipos de anexo',   'icone': 'fa-paperclip',         'url': '/configuracoes/tipos_anexo'}
+    {'id': 'painel_etapas', 'modulo': 'Painel', 'label': 'Painel por etapa', 'icone': 'fa-layer-group',       'url': url_for('painel.etapas')},
+    {'id': 'painel_atrasos', 'modulo': 'PainelAtrasos', 'label': 'Atrasos', 'icone': 'fa-triangle-exclamation', 'url': '/painel/atrasos'},
+    {'id': 'historico', 'modulo': 'Historico',     'label': 'Histórico',        'icone': 'fa-clock-rotate-left', 'url': url_for('historico.historico_geral')},
+    {'id': 'relatorios', 'modulo': 'Relatorios',    'label': 'Relatórios',       'icone': 'fa-chart-line',        'url': url_for('relatorios.index')},
+    {'id': 'configuracoes', 'modulo': 'Configuracoes', 'label': 'Configurações',    'icone': 'fa-gear',              'url': url_for('configuracoes.pagina_configuracoes')},
+    {'id': 'trocar_senha', 'label': 'Trocar senha', 'icone': 'fa-key', 'url': '/trocar_senha'}
 ] %}
 
 {# Categoria à mostra: a da tela aberta, quando ela é de uma das duas (link
    direto para /central/mapa com o modo em Cirurgias não pode sumir com o item
    aceso); nas telas comuns, a do modo ativo. #}
 {% set _ativo = active if active is defined else '' %}
-{% if _ativo in (NAV_CIRURGIA | map(attribute='id') | list) %}{% set _cat = 'cirurgia' %}
-{% elif _ativo in (NAV_EXAMES | map(attribute='id') | list) %}{% set _cat = 'exames' %}
+{# Item que existe nos DOIS grupos (Orçamentos, Créditos) não decide o grupo:
+   vale o modo ativo. Antes o de Cirurgias vinha primeiro e quem abria
+   Orçamentos em Exames era jogado para o menu de Cirurgias. #}
+{% set _em_cir = _ativo in (NAV_CIRURGIA | map(attribute='id') | list) %}
+{% set _em_exa = _ativo in (NAV_EXAMES | map(attribute='id') | list) %}
+{% if _em_cir and not _em_exa %}{% set _cat = 'cirurgia' %}
+{% elif _em_exa and not _em_cir %}{% set _cat = 'exames' %}
 {% else %}{% set _cat = modo_atual if modo_atual in _slugs else _slugs[0] %}{% endif %}
 {# Numa tela comum (Painel, Histórico…) trocar de categoria fica na mesma tela,
    que passa a responder ao novo modo; numa tela da categoria, vai para a
    inicial da outra (o padrão de core.trocar_modo). #}
 {% set _comum = _ativo in ((NAV_TOPO + NAV_SISTEMA) | map(attribute='id') | list) %}
 {% set _icones = {'cirurgia': 'fa-hospital', 'exames': 'fa-vials'} %}
+{% set _descricoes = {'cirurgia': 'Solicitações, agenda e mapa', 'exames': 'Fila, agendamento e catálogo'} %}
 
 {% set _nome = (current_user.Nome if current_user else '') or 'Usuário' %}
 {% set _partes = _nome.split() %}
 {% set _iniciais = (_partes[0][0] ~ _partes[-1][0])|upper if _partes|length > 1 else _nome[:2]|upper %}
 
+{# Item com 'modulo' só aparece para quem tem o módulo no perfil — antes o
+   menu oferecia telas que respondiam "sem permissão" no clique. Sem a lista
+   de módulos na página (casca antiga, erro no banco) mostra tudo, como antes. #}
+{% set _mods = modulos if (modulos is defined and modulos) else none %}
+{# Item com 'tela' some quando o menu dessa tela está desativado para o perfil
+   (Configurações › Menus e telas) — vale na próxima página, sem novo login. #}
+{% set _bloq = telas_bloqueadas if telas_bloqueadas is defined else [] %}
 {% macro itens(lista) -%}
-    {% for item in lista %}
-    <a class="nav-item {% if active is defined and active == item.id %}is-active{% endif %}" href="{{ item.url }}">
+    {% for item in lista if (_mods is none or (not item.modulo and not item.modulos) or item.modulo in _mods
+                             or (item.modulos and (item.modulos | select('in', _mods) | list))) and not (item.tela and item.tela in _bloq) %}
+    <a class="nav-item {% if active is defined and active == item.id %}is-active{% endif %}" href="{{ item.url }}" title="{{ item.label }}"{% if item.nova_aba %} target="_blank" rel="noopener"{% endif %}>
         <i class="fa-solid {{ item.icone }}"></i><span>{{ item.label }}</span>
     </a>
     {% endfor %}
 {%- endmacro %}
 
-<aside class="sidebar">
+{# Menu recolhido (só ícones): a tela pede com {% set menu_recolhido = true %}
+   — o mapa cirúrgico, que precisa da largura toda para as salas. O botão
+   alterna nas duas direções em qualquer tela. #}
+{% set _mini = menu_recolhido is defined and menu_recolhido %}
+{# Os itens são montados antes para saber o que sobra: grupo sem item nenhum não
+   mostra o título (o prestador via "CIRURGIAS" vazio). O botão de recolher só
+   existe na tela que pede o menu recolhido (o mapa cirúrgico). #}
+{% set _html_topo = itens(NAV_TOPO) %}
+{% set _html_cat = itens(NAV_EXAMES) if _cat == 'exames' else itens(NAV_CIRURGIA) %}
+{% set _html_sis = itens(NAV_SISTEMA) %}
+{% set _recolhe = menu_recolhido is defined %}
+{# Celular (≤900px): o menu vira gaveta. Esta barra só aparece lá (menu-modo.css)
+   e só nas cascas com .app (SGA e SGC); o base.html antigo tem o próprio botão. #}
+<div class="nav-movel">
+    <button type="button" class="nav-movel__btn" id="navAbrir" aria-controls="sidebar" aria-expanded="false" aria-label="Abrir menu">
+        <i class="fa-solid fa-bars" aria-hidden="true"></i>
+    </button>
+    <img class="nav-movel__logo" src="{{ url_for('static', filename='img/maxday-logo-horizontal-claro.png') }}"
+         alt="Max Day Hospital" width="120" height="29">
+</div>
+<div class="nav-fundo" id="navFundo" hidden></div>
+<aside class="sidebar{% if _mini %} is-mini{% endif %}" id="sidebar">
     <div class="nav-brand sidebar__brand sidebar-logo">
-        <img src="{{ url_for('static', filename='img/sga-symbol.png') }}" alt="" width="28" height="28">
-        <span class="nav-brand-name">SGA</span>
+        {# Logo do Max Day: a versão com o texto em branco, para o fundo escuro do
+           menu; recolhido (mapa cirúrgico), só o símbolo. #}
+        <img class="nav-brand-logo" src="{{ url_for('static', filename='img/maxday-logo-horizontal-claro.png') }}"
+             alt="Max Day Hospital" width="150" height="36">
+        <img class="nav-brand-simbolo" src="{{ url_for('static', filename='img/maxday-simbolo.png') }}"
+             alt="Max Day Hospital" width="34" height="25">
     </div>
+{% if _recolhe %}
+    <button type="button" class="nav-recolher" id="navRecolher"
+            aria-controls="sidebar" aria-expanded="{{ 'false' if _mini else 'true' }}"
+            aria-label="{{ 'Expandir menu' if _mini else 'Recolher menu' }}" title="{{ 'Expandir menu' if _mini else 'Recolher menu' }}">
+        <i class="fa-solid fa-angles-left" aria-hidden="true"></i><span>Recolher menu</span>
+    </button>
+    {% endif %}
 
+    {# Seletor de módulo: um cartão com o módulo atual que abre a lista dos
+       módulos do usuário (o trilho de dois botões não agradou). <details> abre
+       e fecha sem JS; o script abaixo só fecha no clique fora e no Esc. #}
     {% if modos_disponiveis and modos_disponiveis|length > 1 %}
-    <div class="nav-categoria" role="group" aria-label="Categoria do menu">
-        {% for m in modos_disponiveis %}
-        <a class="nav-categoria__btn {% if _cat == m.slug %}is-active{% endif %}"
-           {% if _cat == m.slug %}aria-current="true"{% endif %}
-           href="{{ url_for('core.trocar_modo', modo=m.slug) }}{% if _comum %}?next={{ request.path | urlencode }}{% endif %}">
-            <i class="fa-solid {{ _icones.get(m.slug, 'fa-circle') }}" aria-hidden="true"></i>{{ m.label }}
-        </a>
-        {% endfor %}
-    </div>
+    {% set _m_atual = (modos_disponiveis | selectattr('slug', 'equalto', _cat) | first) or modos_disponiveis[0] %}
+    <details class="nav-modulo" id="navModulo">
+        <summary class="nav-modulo__atual" title="Trocar de módulo" aria-label="Módulo: {{ _m_atual.label }}. Trocar de módulo">
+            <span class="nav-modulo__icone"><i class="fa-solid {{ _icones.get(_m_atual.slug, 'fa-circle') }}" aria-hidden="true"></i></span>
+            <span class="nav-modulo__texto">
+                <span class="nav-modulo__rotulo">Módulo</span>
+                <span class="nav-modulo__nome">{{ _m_atual.label }}</span>
+            </span>
+            <i class="fa-solid fa-chevron-down nav-modulo__seta" aria-hidden="true"></i>
+        </summary>
+        <div class="nav-modulo__lista" role="menu">
+            {% for m in modos_disponiveis %}
+            <a class="nav-modulo__opcao {% if _cat == m.slug %}is-active{% endif %}" role="menuitem"
+               {% if _cat == m.slug %}aria-current="true"{% endif %}
+               href="{{ url_for('core.trocar_modo', modo=m.slug) }}{% if _comum %}?next={{ request.path | urlencode }}{% endif %}">
+                <span class="nav-modulo__icone"><i class="fa-solid {{ _icones.get(m.slug, 'fa-circle') }}" aria-hidden="true"></i></span>
+                <span class="nav-modulo__texto">
+                    <span class="nav-modulo__nome">{{ m.label }}</span>
+                    <span class="nav-modulo__desc">{{ _descricoes.get(m.slug, '') }}</span>
+                </span>
+                {% if _cat == m.slug %}<i class="fa-solid fa-check nav-modulo__ok" aria-hidden="true"></i>{% endif %}
+            </a>
+            {% endfor %}
+        </div>
+    </details>
     {% endif %}
 
     <nav class="nav-list sidebar__nav sidebar-menu">
-        {{ itens(NAV_TOPO) }}
+        {{ _html_topo }}
 
-        {% if _cat == 'exames' %}
-        <div class="nav-grupo">Exames</div>
-        {{ itens(NAV_EXAMES) }}
-        {% else %}
-        <div class="nav-grupo">Cirurgias</div>
-        {{ itens(NAV_CIRURGIA) }}
+        {% if _html_cat|trim %}
+        <div class="nav-grupo">{{ 'Exames' if _cat == 'exames' else 'Cirurgias' }}</div>
+        {{ _html_cat }}
         {% endif %}
 
+        {% if _html_sis|trim %}
         <div class="nav-grupo">Sistema</div>
-        {{ itens(NAV_SISTEMA) }}
+        {{ _html_sis }}
+        {% endif %}
     </nav>
 
     <div class="sidebar__user">
         <span class="avatar">{{ _iniciais }}</span>
         <span class="grow truncate">{{ _nome }}</span>
-        <a class="btn btn--sm" href="{{ url_for('auth.logout') }}">Sair</a>
+        <a class="btn btn--sm" href="{{ url_for('auth.logout') }}" title="Sair">Sair</a>
     </div>
 </aside>
+<script>
+(function () {
+  // Seletor de módulo: fecha no clique fora e no Esc.
+  var mod = document.getElementById('navModulo');
+  if (!mod) return;
+  document.addEventListener('click', function (e) { if (mod.open && !mod.contains(e.target)) mod.open = false; });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && mod.open) { mod.open = false; mod.querySelector('summary').focus(); }
+  });
+})();
+(function () {
+  // Gaveta do celular: abre pelo ☰, fecha no fundo, no Esc ou ao escolher uma tela.
+  var aside = document.getElementById('sidebar') || document.querySelector('aside.sidebar'),
+      abrir = document.getElementById('navAbrir'), fundo = document.getElementById('navFundo');
+  if (!aside || !abrir || !fundo) return;
+  function gaveta(aberta) {
+    aside.classList.toggle('is-gaveta', aberta);
+    document.documentElement.classList.toggle('nav-gaveta-aberta', aberta);
+    fundo.hidden = !aberta;
+    abrir.setAttribute('aria-expanded', aberta ? 'true' : 'false');
+    abrir.setAttribute('aria-label', aberta ? 'Fechar menu' : 'Abrir menu');
+  }
+  abrir.addEventListener('click', function () { gaveta(!aside.classList.contains('is-gaveta')); });
+  fundo.addEventListener('click', function () { gaveta(false); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && aside.classList.contains('is-gaveta')) { gaveta(false); abrir.focus(); }
+  });
+  aside.addEventListener('click', function (e) { if (e.target.closest('a')) gaveta(false); });
+})();
+(function () {
+  var aside = document.getElementById('sidebar'), btn = document.getElementById('navRecolher');
+  if (!aside || !btn) return;
+  btn.addEventListener('click', function () {
+    var mini = aside.classList.toggle('is-mini');
+    var rot = mini ? 'Expandir menu' : 'Recolher menu';
+    btn.setAttribute('aria-expanded', mini ? 'false' : 'true');
+    btn.setAttribute('aria-label', rot); btn.title = rot;
+    // A tela pode reagir (o mapa recalcula a linha do "agora").
+    window.dispatchEvent(new Event('resize'));
+  });
+})();
+</script>

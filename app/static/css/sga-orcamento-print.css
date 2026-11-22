@@ -20,7 +20,14 @@ body{margin:0;background:#e9ebee;color:#1c2126;
 
 .folha__topo{display:flex;align-items:flex-start;justify-content:space-between;gap:22px;
   padding-bottom:13px;border-bottom:2px solid #1b2026}
-.timbre{display:flex;align-items:center;gap:11px}
+.timbre{display:flex;align-items:center;gap:14px}
+.timbre__logo{height:46px;width:auto;display:block}
+/* Marca d'água: atrás do conteúdo, sem pegar clique. */
+.folha{position:relative}
+.folha > :not(.folha__marca-dagua){position:relative;z-index:1}
+.folha__marca-dagua{position:absolute;left:50%;top:50%;width:4.2in;height:auto;
+  transform:translate(-50%,-50%);opacity:.07;pointer-events:none;z-index:0;
+  -webkit-print-color-adjust:exact;print-color-adjust:exact}
 .timbre__nome{font-size:14pt;font-weight:600;letter-spacing:-.01em}
 .timbre__linha{font-size:8pt;color:#6b7480}
 .folha__id{text-align:right;flex:0 0 auto}
@@ -76,4 +83,5 @@ body{margin:0;background:#e9ebee;color:#1c2126;
   body{background:#fff}
   .no-print{display:none !important}
   .folha{width:auto;min-height:auto;margin:0;box-shadow:none;padding:.45in .6in .4in}
+  .folha__marca-dagua{position:fixed}
 }

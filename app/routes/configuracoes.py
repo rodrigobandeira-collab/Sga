@@ -5,8 +5,9 @@
 from flask import Blueprint, render_template, request, jsonify, session, make_response
 from flask_login import current_user
 from app.utils.database import get_mysql_connection
-from app.utils.decorators import login_required, bloquear_perfil_sus
+from app.utils.decorators import login_required, bloquear_perfil_sus, perfil_required
 from datetime import datetime
+import os
 import random
 import re
 import time
@@ -148,8 +149,33 @@ def _ensure_usuario_login_columns(cur):
         if row and is_nullable != "YES":
             cur.execute("ALTER TABLE usuarios MODIFY COLUMN SSO_Identificador VARCHAR(100) NULL")
             print("[CONFIGURACOES] SSO_Identificador alterada para aceitar NULL (login local)")
+        # Usuários de senha local gravados antes da correção ficaram com "" —
+        # e é o "" repetido que o índice único recusa. Normaliza os antigos,
+        # senão o primeiro deles continua ocupando o lugar sozinho e o próximo
+        # a ser criado esbarra nele de novo.
+        cur.execute("SELECT COUNT(*) AS n FROM usuarios WHERE SSO_Identificador = ''")
+        linha = cur.fetchone()
+        quantos = (linha.get("n") if isinstance(linha, dict) else linha[0]) or 0
+        if quantos:
+            cur.execute("UPDATE usuarios SET SSO_Identificador = NULL WHERE SSO_Identificador = ''")
+            # Commit explícito: as linhas acima são DDL (auto-commit no MySQL),
+            # esta é DML e a rota que chama esta função só lê — sem isto a
+            # normalização se perderia ao fechar a conexão.
+            _commit_do_cursor(cur)
+            print(f"[CONFIGURACOES] {quantos} usuário(s) com SSO vazio normalizado(s) para NULL")
     except Exception as e:
         print(f"[AVISO] Erro ao verificar colunas Login/SenhaHash/SSO: {e}")
+
+
+def _ensure_usuario_mv(cur):
+    """Garante usuarios.UsuarioMV — a matrícula do MV de cada usuário do SGC."""
+    try:
+        cur.execute("SHOW COLUMNS FROM usuarios LIKE 'UsuarioMV'")
+        if not cur.fetchone():
+            cur.execute("ALTER TABLE usuarios ADD COLUMN UsuarioMV VARCHAR(20) NULL")
+            print("[CONFIGURACOES] Coluna UsuarioMV adicionada à tabela usuarios")
+    except Exception as e:
+        print(f"[AVISO] Erro ao verificar UsuarioMV: {e}")
 
 
 def _ensure_perfil_modulo_table():
@@ -274,26 +300,28 @@ def _ensure_vinculos_tables():
                 pass
         
         # Tabela usuario_medico
+        # O desenho real em produção é (UsuarioMedicoID, UsuarioID, MedicoNome):
+        # o CREATE antigo, só com MedicoCod, nunca rodou lá (a tabela já
+        # existia), e o código que gravava MedicoCod quebrava. MedicoNome segue
+        # obrigatório porque é ele que casa com solicitacoes quando o código do
+        # cadastro local ("MED…") não é o do MV — ver app/utils/modo_medico.py.
         try:
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS usuario_medico (
-                    UsuarioID INT NOT NULL PRIMARY KEY,
-                    MedicoCod VARCHAR(50) NOT NULL,
-                    FOREIGN KEY (UsuarioID) REFERENCES usuarios(UsuarioID) ON DELETE CASCADE,
-                    FOREIGN KEY (MedicoCod) REFERENCES medicos(MedicoCod) ON DELETE CASCADE
+                    UsuarioMedicoID INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    UsuarioID INT NOT NULL,
+                    MedicoCod VARCHAR(50) NULL,
+                    MedicoNome VARCHAR(255) NOT NULL,
+                    KEY idx_usuario_medico (UsuarioID, MedicoNome),
+                    FOREIGN KEY (UsuarioID) REFERENCES usuarios(UsuarioID) ON DELETE CASCADE
                 ) ENGINE=InnoDB
             """)
+            # Bancos criados antes da coluna: acrescenta, sem mexer no que há.
+            cur.execute("SHOW COLUMNS FROM usuario_medico LIKE 'MedicoCod'")
+            if not cur.fetchall():
+                cur.execute("ALTER TABLE usuario_medico ADD COLUMN MedicoCod VARCHAR(50) NULL AFTER UsuarioID")
         except Exception as e:
-            print(f"[AVISO] Erro ao criar usuario_medico (pode já existir): {e}")
-            try:
-                cur.execute("""
-                    CREATE TABLE IF NOT EXISTS usuario_medico (
-                        UsuarioID INT NOT NULL PRIMARY KEY,
-                        MedicoCod VARCHAR(50) NOT NULL
-                    ) ENGINE=InnoDB
-                """)
-            except:
-                pass
+            print(f"[AVISO] Erro ao verificar usuario_medico: {e}")
         
         conn.commit()
         print("[CONFIGURACOES] Tabelas de vínculos verificadas/criadas com sucesso")
@@ -330,6 +358,7 @@ def pagina_configuracoes():
         
         try:
             _ensure_usuario_login_columns(cur)
+            _ensure_usuario_mv(cur)
             _ensure_status_transicao_table(cur)
             _ensure_status_etapas_tela_table(cur)
             _ensure_tela_table(cur)
@@ -359,7 +388,8 @@ def pagina_configuracoes():
                     GROUP_CONCAT(DISTINCT um.Marca SEPARATOR ', ') AS MarcasUsuario,
                     u.OrientadorID,
                     o_orientador.OrientadorNome,
-                    u.AutorizadorID
+                    u.AutorizadorID,
+                    u.UsuarioMV
             """
             
             if tem_tabela_perfil_marcas:
@@ -388,7 +418,7 @@ def pagina_configuracoes():
             
             usuarios_query += """
                 WHERE u.Ativo = 1
-                GROUP BY u.UsuarioID, u.Nome, u.Email, u.Telefone, p.PerfilNome, u.OrientadorID, o_orientador.OrientadorNome, u.AutorizadorID
+                GROUP BY u.UsuarioID, u.Nome, u.Email, u.Telefone, p.PerfilNome, u.OrientadorID, o_orientador.OrientadorNome, u.AutorizadorID, u.UsuarioMV
             """
             
             if tem_tabela_autorizadores:
@@ -403,7 +433,40 @@ def pagina_configuracoes():
             
             print(f"[CONFIGURACOES] Usuários raw encontrados: {len(usuarios_raw)}")
             
-            # Busca vínculo com médico separadamente (pode ser tabela separada)
+            # Vínculo com médico de TODOS de uma vez, e não um por usuário.
+            # Era uma consulta por linha da lista — com 11 usuários, 11 idas ao
+            # banco; com 100, cem. A pergunta é a mesma para todos, e a
+            # resposta cabe num dicionário.
+            vinculos = {}
+            vinculos_todos = {}
+            if tem_tabela_medico and usuarios_raw:
+                ids = [u.get("UsuarioID") for u in usuarios_raw if u.get("UsuarioID")]
+                if ids:
+                    marcas = ", ".join(["%s"] * len(ids))
+                    try:
+                        cur.execute(f"""
+                            SELECT umed.UsuarioID,
+                                   COALESCE(umed.MedicoCod, m.MedicoCod) AS MedicoCod,
+                                   COALESCE(m.MedicoNome, umed.MedicoNome) AS MedicoNome
+                              FROM usuario_medico umed
+                              -- vínculos antigos só têm o nome: acha o código pelo cadastro
+                              LEFT JOIN medicos m ON m.MedicoCod = umed.MedicoCod
+                                   OR (umed.MedicoCod IS NULL AND m.MedicoNome = umed.MedicoNome)
+                             WHERE umed.UsuarioID IN ({marcas})
+                             -- o mais recente de cada usuário vence, como no LIMIT 1 de antes
+                             ORDER BY umed.UsuarioMedicoID ASC
+                        """, ids)
+                        # Em ordem crescente e sobrescrevendo: o último a
+                        # ficar é o de maior UsuarioMedicoID, que é o mesmo que
+                        # o "ORDER BY ... DESC LIMIT 1" escolhia por usuário.
+                        for linha in (cur.fetchall() or []):
+                            vinculos[linha["UsuarioID"]] = linha
+                            # Secretária: todos os médicos do usuário.
+                            if linha.get("MedicoCod") or linha.get("MedicoNome"):
+                                vinculos_todos.setdefault(linha["UsuarioID"], []).append(linha)
+                    except Exception as e:
+                        print(f"[AVISO] Erro ao buscar vínculos de médico: {e}")
+
             usuarios = []
             for u in usuarios_raw:
                 usuario_id = u.get("UsuarioID")
@@ -431,38 +494,25 @@ def pagina_configuracoes():
                     "OrientadorNome": u.get("OrientadorNome"),
                     "AutorizadorID": u.get("AutorizadorID"),
                     "AutorizadorNome": u.get("AutorizadorNome"),
+                    "UsuarioMV": u.get("UsuarioMV"),
                     "MedicoCod": None,
                     "MedicoNome": None
                 }
                 
-                # Garante que MedicoCod seja incluído se existir
-                if usuario.get("MedicoCod") is None and usuario.get("MedicoNome"):
-                    # Tenta buscar o código do médico pelo nome
-                    try:
-                        cur.execute("SELECT MedicoCod FROM medicos WHERE MedicoNome = %s LIMIT 1", (usuario.get("MedicoNome"),))
-                        medico_cod_row = cur.fetchone()
-                        if medico_cod_row:
-                            usuario["MedicoCod"] = medico_cod_row.get("MedicoCod")
-                    except:
-                        pass
-                
-                # Busca vínculo com médico (pode ser tabela separada)
-                if tem_tabela_medico:
-                    try:
-                        cur.execute("""
-                            SELECT umed.MedicoCod, m.MedicoNome
-                            FROM usuario_medico umed
-                            LEFT JOIN medicos m ON m.MedicoCod = umed.MedicoCod
-                            WHERE umed.UsuarioID = %s
-                            LIMIT 1
-                        """, (usuario_id,))
-                        medico = cur.fetchone()
-                        if medico and medico.get("MedicoCod"):
-                            usuario["MedicoCod"] = medico.get("MedicoCod")
-                            usuario["MedicoNome"] = medico.get("MedicoNome")
-                    except Exception as e:
-                        print(f"[AVISO] Erro ao buscar vínculo médico para usuário {usuario_id}: {e}")
-                
+                # (o bloco que buscava MedicoCod pelo nome saiu: as duas
+                #  chaves acabam de ser postas como None logo acima, então ele
+                #  nunca chegava a rodar)
+                medico = vinculos.get(usuario_id)
+                if medico and (medico.get("MedicoCod") or medico.get("MedicoNome")):
+                    usuario["MedicoCod"] = medico.get("MedicoCod")
+                    usuario["MedicoNome"] = medico.get("MedicoNome")
+                todos = vinculos_todos.get(usuario_id) or []
+                usuario["MedicosCods"] = [str(m.get("MedicoCod")) for m in todos if m.get("MedicoCod")]
+                if len(todos) > 1:
+                    # Secretária de vários médicos: a lista mostra todos.
+                    usuario["MedicoNome"] = ", ".join(
+                        sorted({(m.get("MedicoNome") or "").strip() for m in todos if m.get("MedicoNome")}))
+
                 usuarios.append(usuario)
             
             print(f"[CONFIGURACOES] Usuários encontrados: {len(usuarios)}")
@@ -544,14 +594,37 @@ def pagina_configuracoes():
             cur.close()
             conn.close()
 
+        # Perfis: módulos como lista e quantos usuários ativos cada um tem —
+        # a grade de perfis × módulos e o alerta de "perfil sem módulo" leem daqui.
+        from app.utils.modulos import MODULOS
+        for p in perfis:
+            p["ModulosLista"] = [m.strip() for m in (p.get("Modulos") or "").split(",") if m.strip()]
+            p["Usuarios"] = sum(1 for u in usuarios if u.get("PerfilNome") == p.get("PerfilNome"))
+
+        # O que a tela nova mostra além do cadastro: login e última atividade
+        # de cada usuário, agendamentos recentes de cada orientador e o tamanho
+        # de Convênios / Tipos de anexo no menu da seção. Tudo opcional — se
+        # uma consulta falhar, a tela abre sem aquele número.
+        extras = _extras_configuracoes()
+        for u in usuarios:
+            u["Login"] = extras["login"].get(u.get("UsuarioID"))
+            u["UltimaAtividade"] = _quando(extras["atividade"].get(u.get("UsuarioID")))
+        for o in orientadores:
+            o["Agendamentos30"] = extras["agend30"].get(o.get("OrientadorID"), 0)
+
+        # Tela nova (Configurações por seções). A antiga segue em
+        # /configuracoes/?antiga=1 enquanto a nova se firma.
+        template = "config_usuarios.html" if request.args.get("antiga") else "configuracoes_v2.html"
         resp = make_response(render_template(
-            "config_usuarios.html",
+            template,
             usuarios=usuarios,
             orientadores=orientadores,
             autorizadores=autorizadores,
             medicos=medicos,
             perfis=perfis,
-            marcas_disponiveis=marcas_disponiveis
+            marcas_disponiveis=marcas_disponiveis,
+            modulos_sistema=MODULOS,
+            cf_qt=extras["qt"],
         ))
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         return resp
@@ -562,6 +635,52 @@ def pagina_configuracoes():
         return f"<h1>Erro ao carregar configurações</h1><p>{str(e)}</p><pre>{traceback.format_exc()}</pre>", 500
 
 
+def _quando(dt):
+    """'hoje, 09:12' / 'ontem' / '19/09' — como a lista de usuários mostra."""
+    if not dt:
+        return "sem registro"
+    from datetime import date, timedelta
+    d = dt.date() if hasattr(dt, "date") else dt
+    if d == date.today():
+        return "hoje, " + dt.strftime("%H:%M") if hasattr(dt, "hour") else "hoje"
+    if d == date.today() - timedelta(days=1):
+        return "ontem"
+    return d.strftime("%d/%m") if d.year == date.today().year else d.strftime("%d/%m/%y")
+
+
+def _extras_configuracoes():
+    """Números da tela de Configurações que não vêm do cadastro em si."""
+    extras = {"login": {}, "atividade": {}, "agend30": {}, "qt": {}}
+    consultas = [
+        ("login", "SELECT UsuarioID, Login FROM usuarios"),
+        # Não há registro de login; a última ação auditada é o que temos.
+        ("atividade", "SELECT UsuarioID, MAX(DataHora) FROM auditoria WHERE UsuarioID IS NOT NULL GROUP BY UsuarioID"),
+        ("agend30", "SELECT OrientadorID, COUNT(*) FROM agendamentos "
+                    "WHERE DataAgendamento >= CURDATE() - INTERVAL 30 DAY GROUP BY OrientadorID"),
+    ]
+    conn = get_mysql_connection()
+    cur = conn.cursor()
+    try:
+        for chave, sql in consultas:
+            try:
+                cur.execute(sql)
+                extras[chave] = {r[0]: r[1] for r in cur.fetchall()}
+            except Exception as e:
+                print(f"[CONFIGURACOES] extras {chave}: {e}")
+        for chave, sql in (("convenios", "SELECT COUNT(*) FROM convenios"),
+                           ("usuarios_inativos", "SELECT COUNT(*) FROM usuarios WHERE Ativo = 0"),
+                           ("tipos_anexo", "SELECT COUNT(*) FROM tipos_anexo")):
+            try:
+                cur.execute(sql)
+                extras["qt"][chave] = cur.fetchone()[0]
+            except Exception as e:
+                print(f"[CONFIGURACOES] extras {chave}: {e}")
+    finally:
+        cur.close()
+        conn.close()
+    return extras
+
+
 # ==============================================================
 # 🔹 API — Obter usuário por ID (para modal de edição)
 # ==============================================================
@@ -569,7 +688,7 @@ def pagina_configuracoes():
 @login_required
 def obter_usuario(usuario_id):
     try:
-        usuario = executar_query("SELECT UsuarioID, Nome, Email, Telefone, PerfilID, SSO_Identificador, Login FROM usuarios WHERE UsuarioID=%s", (usuario_id,), fetch=True)
+        usuario = executar_query("SELECT UsuarioID, Nome, Email, Telefone, PerfilID, SSO_Identificador, Login, UsuarioMV FROM usuarios WHERE UsuarioID=%s", (usuario_id,), fetch=True)
         marcas = executar_query("SELECT Marca FROM usuario_marcas WHERE UsuarioID=%s", (usuario_id,), fetch=True)
         tem_senha_row = executar_query("SELECT 1 FROM usuarios WHERE UsuarioID=%s AND SenhaHash IS NOT NULL AND SenhaHash != ''", (usuario_id,), fetch=True)
         u = usuario[0] if usuario else None
@@ -583,6 +702,28 @@ def obter_usuario(usuario_id):
     except Exception as e:
         print("[ERRO] Erro ao obter usuário:", e)
         return jsonify(success=False, error=str(e)), 500
+
+
+def _validar_usuario_mv(valor):
+    """Normaliza a matrícula do MV. None = sem vínculo, False = não existe lá.
+
+    Validar aqui importa porque a coluna do aviso de cirurgia NÃO tem FK: um
+    código inventado entraria calado e o registro ficaria assinado por alguém
+    que não existe no MV.
+    """
+    codigo = (valor or "").strip().upper()
+    if not codigo:
+        return None
+    from app.utils import mv_usuario
+    return codigo if mv_usuario.existe_no_mv(codigo) else False
+
+
+@bp.route("/usuarios_mv")
+@login_required
+def buscar_usuarios_mv():
+    """Autocomplete das matrículas do MV, para o cadastro de usuário."""
+    from app.utils import mv_usuario
+    return jsonify(mv_usuario.buscar_no_mv(request.args.get("q") or ""))
 
 
 # ==============================================================
@@ -610,6 +751,9 @@ def criar_usuario():
         tem_local = data.get("TemLocal", False)
         login = (data.get("Login") or "").strip()
         senha = data.get("Senha") or ""
+        usuario_mv = _validar_usuario_mv(data.get("UsuarioMV"))
+        if usuario_mv is False:
+            return jsonify(success=False, error="Matrícula do MV não encontrada em DBASGU.USUARIOS."), 400
 
         if not tem_ad and not tem_local:
             return jsonify(success=False, error="Marque ao menos uma opção: Acesso por domínio ou Senha local."), 400
@@ -618,7 +762,12 @@ def criar_usuario():
         if tem_local and not senha:
             return jsonify(success=False, error="Senha é obrigatória quando marcar senha local."), 400
 
-        sso_id = login if tem_ad else ""
+        # NULL, e não "": SSO_Identificador tem índice ÚNICO. O MySQL aceita
+        # vários NULL mas só uma string vazia — com "" o primeiro usuário
+        # de senha local gravava e o segundo batia em
+        # "Duplicate entry '' for key 'UQ_Usuarios_SSO'". A coluna já foi
+        # tornada anulável em _ensure_usuario_login_columns exatamente para isto.
+        sso_id = login if tem_ad else None
         login_col = login if tem_local else None
         senha_hash = generate_password_hash(senha, method="pbkdf2:sha256") if tem_local and senha else None
 
@@ -628,9 +777,9 @@ def criar_usuario():
             return jsonify(success=False, error="Já existe usuário com este login."), 400
 
         cur.execute("""
-            INSERT INTO usuarios (Nome, Email, Telefone, PerfilID, Ativo, SSO_Identificador, Login, SenhaHash)
-            VALUES (%s, %s, %s, %s, 1, %s, %s, %s)
-        """, (nome, email, telefone, perfil_id, sso_id, login_col, senha_hash))
+            INSERT INTO usuarios (Nome, Email, Telefone, PerfilID, Ativo, SSO_Identificador, Login, SenhaHash, UsuarioMV)
+            VALUES (%s, %s, %s, %s, 1, %s, %s, %s, %s)
+        """, (nome, email, telefone, perfil_id, sso_id, login_col, senha_hash, usuario_mv))
         novo_id = cur.lastrowid
 
         if marcas:
@@ -687,13 +836,21 @@ def atualizar_usuario(usuario_id):
         tem_local = data.get("TemLocal", False)
         login = (data.get("Login") or "").strip()
         senha = data.get("Senha") or ""
+        usuario_mv = _validar_usuario_mv(data.get("UsuarioMV"))
+        if usuario_mv is False:
+            return jsonify(success=False, error="Matrícula do MV não encontrada em DBASGU.USUARIOS."), 400
 
         if not tem_ad and not tem_local:
             return jsonify(success=False, error="Marque ao menos uma opção: Acesso por domínio ou Senha local."), 400
         if not login:
             return jsonify(success=False, error="Login é obrigatório."), 400
 
-        sso_id = login if tem_ad else ""
+        # NULL, e não "": SSO_Identificador tem índice ÚNICO. O MySQL aceita
+        # vários NULL mas só uma string vazia — com "" o primeiro usuário
+        # de senha local gravava e o segundo batia em
+        # "Duplicate entry '' for key 'UQ_Usuarios_SSO'". A coluna já foi
+        # tornada anulável em _ensure_usuario_login_columns exatamente para isto.
+        sso_id = login if tem_ad else None
         login_col = login if tem_local else None
         if tem_local:
             if senha:
@@ -713,9 +870,10 @@ def atualizar_usuario(usuario_id):
 
         cur.execute("""
             UPDATE usuarios 
-            SET Nome=%s, Email=%s, Telefone=%s, PerfilID=%s, SSO_Identificador=%s, Login=%s, SenhaHash=%s
+            SET Nome=%s, Email=%s, Telefone=%s, PerfilID=%s, SSO_Identificador=%s, Login=%s, SenhaHash=%s,
+                UsuarioMV=%s
             WHERE UsuarioID=%s
-        """, (nome, email, telefone, perfil_id, sso_id, login_col, senha_hash, usuario_id))
+        """, (nome, email, telefone, perfil_id, sso_id, login_col, senha_hash, usuario_mv, usuario_id))
 
         cur.execute("DELETE FROM usuario_marcas WHERE UsuarioID=%s", (usuario_id,))
         if marcas:
@@ -1103,16 +1261,38 @@ def vincular_medico():
         
         cur.execute("SELECT MedicoNome FROM medicos WHERE MedicoCod = %s", (medico_cod,))
         medico_row = cur.fetchone()
-        medico_nome = medico_row["MedicoNome"] if medico_row else "Desconhecido"
+        # Sem médico no cadastro não há nome para casar com as solicitações: o
+        # vínculo gravado com "Desconhecido" deixaria o médico vendo lista vazia
+        # sem ninguém entender por quê.
+        if not medico_row or not (medico_row.get("MedicoNome") or "").strip():
+            return jsonify(success=False, error="Médico não encontrado no cadastro."), 400
+        medico_nome = medico_row["MedicoNome"].strip()
 
         print(f"[VINCULO_MEDICO] Vinculando usuário '{usuario_nome_vinculado}' ao médico '{medico_nome}'")
 
-        # Remove vínculo existente e cria novo
+        # Remove vínculo existente e cria novo. Grava código E nome: o código
+        # liga ao cadastro (é o que a tela de Configurações mostra selecionado);
+        # o nome é o que casa com solicitacoes/solicitacoes_exames no modo médico.
         cur.execute("DELETE FROM usuario_medico WHERE UsuarioID = %s", (usuario_id,))
         cur.execute(
-            "INSERT INTO usuario_medico (UsuarioID, MedicoCod) VALUES (%s, %s)",
-            (usuario_id, medico_cod)
+            "INSERT INTO usuario_medico (UsuarioID, MedicoCod, MedicoNome) VALUES (%s, %s, %s)",
+            (usuario_id, str(medico_cod), medico_nome)
         )
+
+        # Aviso, não erro: o nome do cadastro precisa ser igual ao do MV nas
+        # solicitações. Se nada casar, quem vinculou fica sabendo agora, e não o
+        # médico ao abrir um Histórico vazio.
+        from app.utils.modo_medico import filtro_sql
+        trecho_s, params_s = filtro_sql({"MedicoCod": medico_cod, "MedicoNome": medico_nome}, "s")
+        trecho_e, params_e = filtro_sql({"MedicoCod": medico_cod, "MedicoNome": medico_nome}, "se")
+        cur.execute(f"""
+            SELECT (SELECT COUNT(*) FROM solicitacoes s WHERE {trecho_s})
+                 + (SELECT COUNT(*) FROM solicitacoes_exames se WHERE {trecho_e}) AS n
+        """, params_s + params_e)
+        aviso_medico = None
+        if not (cur.fetchone() or {}).get("n"):
+            aviso_medico = (f"Nenhuma solicitação com o médico '{medico_nome}'. Confira se o nome "
+                            "no cadastro está igual ao do MV.")
         
         print(f"[VINCULO_MEDICO] Vínculo criado com sucesso")
 
@@ -1130,7 +1310,7 @@ def vincular_medico():
         )
 
         conn.commit()
-        return jsonify(success=True)
+        return jsonify(success=True, aviso=aviso_medico)
     except Exception as e:
         conn.rollback()
         print("[ERRO] Erro ao vincular médico:", e)
@@ -1227,6 +1407,96 @@ def remover_vinculo_autorizador():
         conn.close()
 
 
+@bp.route("/vinculo_secretaria", methods=["POST"])
+@login_required
+@perfil_required("Configuracoes")
+def vincular_secretaria():
+    """Secretária de médico: grava TODOS os médicos do usuário de uma vez.
+
+    Recebe {UsuarioID, MedicoCods: [...]} e substitui os vínculos que ele tinha
+    (lista vazia remove todos). Cada linha de usuario_medico é um médico; o
+    modo médico (app/utils/modo_medico.py) junta todas.
+    """
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    from app.routes.auditoria import auditar_acao
+    try:
+        _id_logado, usuario_nome = identificar_usuario(cur)
+        data = request.json or {}
+        usuario_id = data.get("UsuarioID")
+        cods = []
+        for c in data.get("MedicoCods") or []:
+            c = str(c or "").strip()
+            if c and c not in cods:
+                cods.append(c)
+        if not usuario_id:
+            return jsonify(success=False, error="Usuário é obrigatório."), 400
+
+        cur.execute("""SELECT u.Nome, p.PerfilNome FROM usuarios u
+                         LEFT JOIN perfis p ON p.PerfilID = u.PerfilID
+                        WHERE u.UsuarioID = %s""", (usuario_id,))
+        u = cur.fetchone()
+        if not u:
+            return jsonify(success=False, error="Usuário não encontrado."), 404
+
+        medicos = []
+        if cods:
+            ph = ",".join(["%s"] * len(cods))
+            cur.execute(f"SELECT MedicoCod, MedicoNome FROM medicos WHERE MedicoCod IN ({ph})", cods)
+            achados = {str(r["MedicoCod"]): (r.get("MedicoNome") or "").strip() for r in cur.fetchall()}
+            faltando = [c for c in cods if not achados.get(c)]
+            if faltando:
+                return jsonify(success=False,
+                               error="Médico não encontrado no cadastro: " + ", ".join(faltando)), 400
+            medicos = [(c, achados[c]) for c in cods]
+
+        cur.execute("SELECT MedicoNome FROM usuario_medico WHERE UsuarioID = %s", (usuario_id,))
+        antes = sorted({(r.get("MedicoNome") or "").strip() for r in cur.fetchall()})
+        cur.execute("DELETE FROM usuario_medico WHERE UsuarioID = %s", (usuario_id,))
+        for cod, nome in medicos:
+            cur.execute("INSERT INTO usuario_medico (UsuarioID, MedicoCod, MedicoNome) VALUES (%s, %s, %s)",
+                        (usuario_id, cod, nome))
+        depois = sorted({n for _c, n in medicos})
+
+        # Mesmo aviso do vínculo de médico: nome que não casa com as
+        # solicitações deixa a secretária com a lista vazia.
+        from app.utils.modo_medico import filtro_sql
+        sem_guia = []
+        for cod, nome in medicos:
+            trecho, params = filtro_sql({"MedicoCod": cod, "MedicoNome": nome}, "s")
+            cur.execute(f"SELECT COUNT(*) AS n FROM solicitacoes s WHERE {trecho}", params)
+            if not (cur.fetchone() or {}).get("n"):
+                sem_guia.append(nome)
+        avisos = []
+        if sem_guia:
+            avisos.append("Nenhuma solicitação com: " + ", ".join(sem_guia)
+                          + ". Confira se o nome no cadastro está igual ao do MV.")
+        from app.utils.modo_medico import perfil_eh
+        if medicos and not perfil_eh(u.get("PerfilNome"), "secretaria"):
+            avisos.append("O usuário não está no perfil Secretária: sem ele, não aparece o menu Solicitações.")
+
+        auditar_acao(
+            modulo="Configurações",
+            acao="VINCULAR",
+            descricao=(f"Médicos da secretária '{u['Nome']}' definidos por {usuario_nome}: "
+                       + (", ".join(depois) or "nenhum") + "."),
+            solicitacao_id=None,
+            campos={"Usuário": ["", u["Nome"]],
+                    "Médicos": [", ".join(antes), ", ".join(depois)],
+                    "Ação": ["", "Vincular médicos à secretária"]},
+            origem="SGC"
+        )
+        conn.commit()
+        return jsonify(success=True, aviso=" ".join(avisos) or None, total=len(medicos))
+    except Exception as e:
+        conn.rollback()
+        print("[ERRO] Erro ao vincular médicos da secretária:", e)
+        return jsonify(success=False, error=str(e)), 500
+    finally:
+        cur.close()
+        conn.close()
+
+
 @bp.route("/vinculo_medico/remover", methods=["POST"])
 @login_required
 def remover_vinculo_medico():
@@ -1273,15 +1543,22 @@ def remover_vinculo_medico():
 def criar_medico():
     data = request.json
     nome = (data.get("MedicoNome") or "").strip()
+    # Código do prestador no MV (CD_PRESTADOR), escolhido na busca do modal.
+    # É o mesmo que vem em solicitacoes.MedicoCod, e é por ele que o modo médico
+    # filtra o Histórico. Sem ele (cadastro antigo, só nome) o sistema ainda
+    # gera um código interno MED…, e o filtro cai para o nome.
+    cod_mv = str(data.get("MedicoCod") or "").strip()
 
     if not nome:
         return jsonify(success=False, error="Nome do médico é obrigatório."), 400
+    if cod_mv and not cod_mv.isdigit():
+        return jsonify(success=False, error="Código do MV inválido."), 400
 
     _ensure_medicos_table()
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
-        cod = "MED" + str(int(time.time() * 1000)) + str(random.randint(100, 999))
+        cod = cod_mv or ("MED" + str(int(time.time() * 1000)) + str(random.randint(100, 999)))
         cur.execute(
             "INSERT INTO medicos (MedicoCod, MedicoNome) VALUES (%s, %s)",
             (cod, nome)
@@ -1292,7 +1569,7 @@ def criar_medico():
         conn.rollback()
         err = str(e).lower()
         if "duplicate" in err or "1062" in err:
-            return jsonify(success=False, error="Já existe um médico com este código."), 400
+            return jsonify(success=False, error="Este médico do MV já está cadastrado."), 400
         print("[ERRO] Erro ao criar médico:", e)
         return jsonify(success=False, error=str(e)), 500
     finally:
@@ -1331,6 +1608,10 @@ def atualizar_medico(medico_cod):
             return jsonify(success=False, error="Código e nome são obrigatórios."), 400
         
         cur.execute("UPDATE medicos SET MedicoCod=%s, MedicoNome=%s WHERE MedicoCod=%s", 
+                   (novo_cod, nome, medico_cod))
+        # Os usuários ligados a este médico seguem ligados quando o cadastro
+        # troca o código interno MED… pelo código do MV.
+        cur.execute("UPDATE usuario_medico SET MedicoCod=%s, MedicoNome=%s WHERE MedicoCod=%s",
                    (novo_cod, nome, medico_cod))
         
         auditar_acao(
@@ -1449,6 +1730,8 @@ def criar_perfil():
         modulos = data.get("Modulos", [])
         if modulos:
             cur.executemany("INSERT INTO perfil_modulo (PerfilID, Modulo) VALUES (%s, %s)", [(perfil_id, m) for m in modulos])
+            from app.utils.menus import ligar_menus_ganhos
+            ligar_menus_ganhos(cur, perfil_id, modulos)
         
         # Adiciona marcas ao perfil se fornecidas
         marcas = data.get("Marcas", [])
@@ -1525,6 +1808,9 @@ def atualizar_perfil(perfil_id):
         cur.execute("DELETE FROM perfil_modulo WHERE PerfilID=%s", (perfil_id,))
         if modulos:
             cur.executemany("INSERT INTO perfil_modulo (PerfilID, Modulo) VALUES (%s, %s)", [(perfil_id, m) for m in modulos])
+            from app.utils.menus import ligar_menus_ganhos
+            ligar_menus_ganhos(cur, perfil_id,
+                               set(modulos) - {m.strip() for m in modulos_antigos.split(",") if m.strip()})
         
         # Atualiza marcas do perfil (se a tabela existir)
         if tem_tabela_perfil_marcas:
@@ -1769,6 +2055,19 @@ def _ensure_status_transicao_table(cur):
         except Exception as e:
             print(f"[CONFIGURACOES] Aviso ao popular status_transicao: {e}")
 
+    # Separação do fluxo por modo (Cirurgias / Exames). Roda depois do povoamento
+    # para que a base nova também nasça separada. Ver app/utils/fluxo.py.
+    try:
+        from app.utils import fluxo
+        if fluxo.garantir_esquema(cur):
+            _commit_do_cursor(cur)
+        # Conserta o excesso da primeira separação (etapa sem saída). Só
+        # acrescenta, e não faz nada quando já está tudo no lugar.
+        if fluxo.reparar_saidas(cur):
+            _commit_do_cursor(cur)
+    except Exception as e:
+        print(f"[CONFIGURACOES] Aviso ao separar o fluxo por modo: {e}")
+
 
 # ==============================================================
 # 🔹 Tabela status_etapas_tela (lista e ordem de etapas por tela)
@@ -1933,6 +2232,12 @@ def get_status_etapas_menu(cursor, tela, perfil_id=None):
     Se perfil_id informado, usa o menu que tenha esse perfil em menu_etapa_perfil.
     Senão, usa o primeiro menu da tela.
     Se não houver menu, retorna None (caller deve usar fallback get_status_etapas_tela).
+
+    O menu diz QUAIS etapas o perfil vê; a ORDEM é a de Configurações › Etapas
+    por tela. Antes a ordem vinha do menu, e mudar a posição em "Etapas por
+    tela" gravava mas não aparecia: a tela do Orientador, que tem menu, seguia
+    na ordem antiga. Etapa do menu que não está na tela vai para o fim, na
+    ordem do menu.
     """
     try:
         _ensure_menu_etapa_tables(cursor)
@@ -1943,8 +2248,9 @@ def get_status_etapas_menu(cursor, tela, perfil_id=None):
                 JOIN menu_etapa_status mes ON mes.MenuID = m.MenuID
                 JOIN statusautorizacao s ON s.StatusID = mes.StatusID
                 JOIN menu_etapa_perfil mep ON mep.MenuID = m.MenuID AND mep.PerfilID = %s
-                WHERE m.Tela = %s AND m.Ativo = 1
-                ORDER BY m.Ordem, mes.Ordem
+                LEFT JOIN status_etapas_tela et ON et.Tela = m.Tela AND et.StatusID = mes.StatusID
+                WHERE m.Tela = %s AND m.Ativo = 1 AND (s.Ativo = 1 OR s.Ativo IS NULL)
+                ORDER BY m.Ordem, (et.Ordem IS NULL), et.Ordem, mes.Ordem
             """, (perfil_id, tela))
         else:
             cursor.execute("""
@@ -1952,8 +2258,9 @@ def get_status_etapas_menu(cursor, tela, perfil_id=None):
                 FROM menu_etapa m
                 JOIN menu_etapa_status mes ON mes.MenuID = m.MenuID
                 JOIN statusautorizacao s ON s.StatusID = mes.StatusID
-                WHERE m.Tela = %s AND m.Ativo = 1
-                ORDER BY m.Ordem, mes.Ordem
+                LEFT JOIN status_etapas_tela et ON et.Tela = m.Tela AND et.StatusID = mes.StatusID
+                WHERE m.Tela = %s AND m.Ativo = 1 AND (s.Ativo = 1 OR s.Ativo IS NULL)
+                ORDER BY m.Ordem, (et.Ordem IS NULL), et.Ordem, mes.Ordem
             """, (tela,))
         rows = cursor.fetchall()
         if not rows:
@@ -1981,6 +2288,7 @@ def get_status_etapas_tela(cursor, tela):
         SELECT s.StatusID, s.StatusNome
         FROM statusautorizacao s
         INNER JOIN status_etapas_tela e ON e.StatusID = s.StatusID AND e.Tela = %s
+        WHERE (s.Ativo = 1 OR s.Ativo IS NULL)
         ORDER BY e.Ordem
     """, (tela,))
     rows = cursor.fetchall()
@@ -1989,9 +2297,9 @@ def get_status_etapas_tela(cursor, tela):
     # Fallback hardcoded
     fallbacks = {
         "autorizacao": ([4, 5, 6, 8, 21, 22, 9, 10, 12, 11, 13], "4,5,6,8,21,22,9,10,12,11,13"),
-        "autorizacao_orientador": ([4, 22, 23, 7, 10, 11, 12, 19, 24, 17, 14, 20, 15, 16], "4,22,23,7,10,11,12,19,24,17,14,20,15,16"),
-        "autorizacao_sus_orientador": ([1, 4, 6, 9, 11, 12, 25, 26, 14, 16, 20, 15], "1,4,6,9,11,12,25,26,14,16,20,15"),
-        "autorizacao_sus": ([4, 5, 9, 12, 25, 26, 14, 16, 20, 15], "4,5,9,12,25,26,14,16,20,15"),
+        "autorizacao_orientador": ([4, 22, 23, 7, 10, 11, 12, 19, 24, 17, 14, 15, 16], "4,22,23,7,10,11,12,19,24,17,14,15,16"),
+        "autorizacao_sus_orientador": ([1, 4, 6, 9, 11, 12, 25, 26, 14, 16, 15], "1,4,6,9,11,12,25,26,14,16,15"),
+        "autorizacao_sus": ([4, 5, 9, 12, 25, 26, 14, 16, 15], "4,5,9,12,25,26,14,16,15"),
     }
     ids, field_order = fallbacks.get(tela, ([], ""))
     if not ids:
@@ -2095,9 +2403,13 @@ def atualizar_status(status_id):
         if not nome:
             return jsonify(success=False, error="Nome é obrigatório."), 400
         
-        cur.execute("SELECT StatusNome FROM statusautorizacao WHERE StatusID=%s", (status_id,))
+        cur.execute("SELECT StatusNome, Ativo FROM statusautorizacao WHERE StatusID=%s", (status_id,))
         status_antigo = cur.fetchone()
         nome_antigo = status_antigo["StatusNome"] if status_antigo else ""
+        # Renomear não mexe em ativo/desativado: sem o campo, fica como está
+        # (o "Desativar" da tela do Fluxo é quem muda, e confere as guias).
+        if "Ativo" not in data:
+            ativo = status_antigo["Ativo"] if status_antigo and status_antigo.get("Ativo") is not None else 1
         
         cur.execute("""
             UPDATE statusautorizacao 
@@ -2125,30 +2437,94 @@ def atualizar_status(status_id):
         conn.close()
 
 
+@bp.route("/status/<int:status_id>/ativo", methods=["POST"])
+@login_required
+@perfil_required("Configuracoes")
+def status_ativo(status_id):
+    """Ativa ou desativa um status (Configurações › Fluxo).
+
+    Desativado, o status some das abas das telas e dos destinos de "Enviar
+    para", e as rotas que movem guia recusam mandá-la para ele (fluxo.
+    status_inativo). Só desativa sem guia parada nele: senão a guia ficaria
+    numa aba que ninguém vê mais.
+    """
+    from app.routes.auditoria import auditar_acao
+    ativo = bool((request.get_json(silent=True) or {}).get("ativo"))
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        _id, usuario_nome = identificar_usuario(cur)
+        cur.execute("SELECT StatusNome, Ativo FROM statusautorizacao WHERE StatusID=%s", (status_id,))
+        st = cur.fetchone()
+        if not st:
+            return jsonify(success=False, error="Status não encontrado."), 404
+        if not ativo:
+            cur.execute("""
+                SELECT COUNT(*) AS n FROM autorizacaostatushistorico h
+                  JOIN (SELECT SolicitacaoID, MAX(StatusHistoricoID) AS m
+                          FROM autorizacaostatushistorico GROUP BY SolicitacaoID) u
+                    ON u.m = h.StatusHistoricoID
+                 WHERE h.StatusID = %s""", (status_id,))
+            n_cir = (cur.fetchone() or {}).get("n") or 0
+            n_exa = 0
+            try:
+                cur.execute("SELECT COUNT(DISTINCT CONCAT(TipoExame, PedidoID)) AS n "
+                            "FROM solicitacoes_exames WHERE StatusID = %s", (status_id,))
+                n_exa = (cur.fetchone() or {}).get("n") or 0
+            except Exception as e:
+                print(f"[STATUS_ATIVO] contagem de exames: {e}")
+            if n_cir or n_exa:
+                partes = []
+                if n_cir:
+                    partes.append(f"{n_cir} guia{'s' if n_cir != 1 else ''} de cirurgia")
+                if n_exa:
+                    partes.append(f"{n_exa} pedido{'s' if n_exa != 1 else ''} de exame")
+                return jsonify(success=False, error=(
+                    f"Não dá para desativar '{st['StatusNome']}': há " + " e ".join(partes)
+                    + " nesta etapa agora. Mova-os para outra etapa antes.")), 400
+        cur.execute("UPDATE statusautorizacao SET Ativo=%s WHERE StatusID=%s", (1 if ativo else 0, status_id))
+        auditar_acao(
+            modulo="Configurações", acao="EDITAR",
+            descricao=f"Status '{st['StatusNome']}' {'ativado' if ativo else 'desativado'} por {usuario_nome}.",
+            solicitacao_id=None,
+            campos={"Status": ["", st["StatusNome"]],
+                    "Ativo": ["Sim" if st.get("Ativo") else "Não", "Sim" if ativo else "Não"]},
+            origem="SGC")
+        conn.commit()
+        return jsonify(success=True, ativo=ativo)
+    except Exception as e:
+        conn.rollback()
+        print("[ERRO] Erro ao ativar/desativar status:", e)
+        return jsonify(success=False, error=str(e)), 500
+    finally:
+        cur.close()
+        conn.close()
+
+
 # ==============================================================
 # 🔹 API — Fluxo de Status (transições configuráveis)
 # ==============================================================
 @bp.route("/fluxo_status", methods=["GET"])
 @login_required
 def listar_fluxo_status():
-    """Retorna lista de status e transições (StatusOrigemID -> [StatusDestinoID, ...])"""
+    """Status e transições do modo pedido (?modo=cirurgia|exames; vazio = todos).
+
+    O fluxo é separado por modo desde app/utils/fluxo.py: sem o filtro, quem
+    configura Exames mexeria — e veria — o fluxo cirúrgico inteiro.
+    """
+    from app.utils import fluxo
+    modo = fluxo.normalizar(request.args.get("modo"))
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
         _ensure_status_transicao_table(cur)
-        cur.execute("SELECT StatusID, StatusNome FROM statusautorizacao ORDER BY StatusID")
-        status_list = cur.fetchall() or []
-        cur.execute("SELECT StatusOrigemID, StatusDestinoID FROM status_transicao ORDER BY StatusOrigemID, StatusDestinoID")
-        rows = cur.fetchall() or []
-        transicoes = {}
-        for r in rows:
-            o = r.get("StatusOrigemID")
-            d = r.get("StatusDestinoID")
-            if o is not None and d is not None:
-                if o not in transicoes:
-                    transicoes[o] = []
-                transicoes[o].append(d)
-        return jsonify(success=True, status=status_list, transicoes=transicoes)
+        # status_do_modo já devolve StatusCategoria: é ela que diz se a etapa
+        # é de um módulo ou dos dois, e a tela deixa trocar isso.
+        status_list = fluxo.status_do_modo(cur, modo) or []
+        transicoes = fluxo.transicoes(cur, modo)
+        return jsonify(success=True, status=status_list, transicoes=transicoes,
+                       modo=modo or "", modos=[{"slug": m, "label": fluxo.ROTULO[m]}
+                                               for m in fluxo.MODOS])
     except Exception as e:
         print("[ERRO] Erro ao listar fluxo status:", e)
         return jsonify(success=False, error=str(e)), 500
@@ -2161,11 +2537,17 @@ def listar_fluxo_status():
 @login_required
 def adicionar_transicao():
     """Adiciona transição permitida: StatusOrigemID -> StatusDestinoID"""
+    from app.utils import fluxo
     data = request.json or {}
     origem = data.get("StatusOrigemID")
     destino = data.get("StatusDestinoID")
+    modo = fluxo.normalizar(data.get("modo"))
     if origem is None or destino is None:
         return jsonify(success=False, error="StatusOrigemID e StatusDestinoID são obrigatórios."), 400
+    if not modo:
+        # Sem modo a regra valeria nos dois — e era justamente a mistura que se
+        # foi desfazer. Melhor recusar do que gravar a coisa errada em silêncio.
+        return jsonify(success=False, error="Escolha Cirurgias ou Exames antes de criar a regra."), 400
     try:
         origem, destino = int(origem), int(destino)
     except (ValueError, TypeError):
@@ -2175,8 +2557,9 @@ def adicionar_transicao():
     try:
         _ensure_status_transicao_table(cur)
         cur.execute(
-            "INSERT IGNORE INTO status_transicao (StatusOrigemID, StatusDestinoID) VALUES (%s, %s)",
-            (origem, destino)
+            "INSERT IGNORE INTO status_transicao (StatusOrigemID, StatusDestinoID, Modo) "
+            "VALUES (%s, %s, %s)",
+            (origem, destino, modo)
         )
         conn.commit()
         return jsonify(success=True)
@@ -2193,10 +2576,14 @@ def adicionar_transicao():
 @login_required
 def remover_transicao():
     """Remove transição permitida"""
+    from app.utils import fluxo
     origem = request.args.get("StatusOrigemID")
     destino = request.args.get("StatusDestinoID")
+    modo = fluxo.normalizar(request.args.get("modo"))
     if not origem or not destino:
         return jsonify(success=False, error="StatusOrigemID e StatusDestinoID são obrigatórios."), 400
+    if not modo:
+        return jsonify(success=False, error="Escolha Cirurgias ou Exames antes de remover a regra."), 400
     try:
         origem, destino = int(origem), int(destino)
     except (ValueError, TypeError):
@@ -2204,9 +2591,11 @@ def remover_transicao():
     conn = get_mysql_connection()
     cur = conn.cursor()
     try:
+        # Só o modo pedido: a mesma passagem pode ser legítima do outro lado.
         cur.execute(
-            "DELETE FROM status_transicao WHERE StatusOrigemID=%s AND StatusDestinoID=%s",
-            (origem, destino)
+            "DELETE FROM status_transicao "
+            "WHERE StatusOrigemID=%s AND StatusDestinoID=%s AND Modo=%s",
+            (origem, destino, modo)
         )
         conn.commit()
         return jsonify(success=True)
@@ -2222,23 +2611,21 @@ def remover_transicao():
 @bp.route("/fluxo_status/regras", methods=["GET"])
 @login_required
 def obter_regras_transicao():
-    """Retorna regras e lista de status para uso nos modais"""
+    """Regras e status para os modais que movem etapa.
+
+    O modo vem da query ou, na falta dela, do modo de trabalho da sessão — que
+    é o certo para os modais das telas, onde ninguém escolhe modo nenhum.
+    """
+    from app.utils import fluxo
+    modo = fluxo.normalizar(request.args.get("modo")) or fluxo.modo_da_sessao(session)
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
         _ensure_status_transicao_table(cur)
-        cur.execute("SELECT StatusOrigemID, StatusDestinoID FROM status_transicao ORDER BY StatusOrigemID, StatusDestinoID")
-        rows = cur.fetchall() or []
-        transicoes = {}
-        for r in rows:
-            o = r.get("StatusOrigemID")
-            d = r.get("StatusDestinoID")
-            if o is not None and d is not None:
-                if o not in transicoes:
-                    transicoes[o] = []
-                transicoes[o].append(d)
-        cur.execute("SELECT StatusID, StatusNome FROM statusautorizacao ORDER BY StatusID")
-        status_list = [{"id": r["StatusID"], "nome": r["StatusNome"]} for r in (cur.fetchall() or [])]
+        # Os modais de "Enviar para" não oferecem etapa desativada.
+        transicoes = fluxo.transicoes(cur, modo, so_ativos=True)
+        status_list = [{"id": r["StatusID"], "nome": r["StatusNome"]}
+                       for r in (fluxo.status_do_modo(cur, modo, so_ativos=True) or [])]
         return jsonify(success=True, regras=transicoes, status=status_list)
     except Exception as e:
         print("[ERRO] Erro ao obter regras:", e)
@@ -2251,11 +2638,24 @@ def obter_regras_transicao():
 # ==============================================================
 # 🔹 API — Etapas por tela (lista de status/abas em cada tela de autorização)
 # ==============================================================
+# (id, nome, modo). As telas de exames faltavam: as etapas delas existem no
+# banco desde sempre (status_etapas_tela), mas não apareciam aqui — não havia
+# como editá-las por tela nenhuma.
+#
+# O modo vem junto porque as etapas são separadas entre Cirurgias e Exames
+# (ver app/utils/fluxo.py): oferecer "Validação OPME" para a fila de exames é
+# o mesmo vazamento que já foi corrigido no fluxo de status.
 TELAS_ETAPAS = [
-    ("autorizacao", "Autorização"),
-    ("autorizacao_orientador", "Autorização Orientador"),
-    ("autorizacao_sus", "Autorização SUS"),
-    ("autorizacao_sus_orientador", "Autorização SUS Orientador"),
+    ("autorizacao", "Autorização", "cirurgia"),
+    ("autorizacao_orientador", "Autorização Orientador", "cirurgia"),
+    ("autorizacao_sus", "Autorização SUS", "cirurgia"),
+    ("autorizacao_sus_orientador", "Autorização SUS Orientador", "cirurgia"),
+    ("exames", "Fila de Exames", "exames"),
+    ("exames_agendamento", "Agendar exames", "exames"),
+    # A aplicação de quimio ocular É uma solicitação de cirurgia, então as
+    # etapas dela vêm do fluxo de cirurgia. A tela é própria porque começa em
+    # Solicitação Recebida, que a de Autorização não tem (ver app/utils/quimio.py).
+    ("quimio", "Tratamento Quimio Ocular", "cirurgia"),
 ]
 
 
@@ -2284,8 +2684,12 @@ def listar_etapas_tela():
                 ORDER BY e.Tela, e.Ordem
             """, ())
         rows = cur.fetchall() or []
-        telas_info = [{"id": tid, "nome": tnome} for tid, tnome in TELAS_ETAPAS]
-        cur.execute("SELECT StatusID, StatusNome FROM statusautorizacao ORDER BY StatusID")
+        telas_info = [{"id": tid, "nome": tnome, "modo": tmodo}
+                      for tid, tnome, tmodo in TELAS_ETAPAS]
+        # StatusCategoria vai junto para a tela só oferecer as etapas do modo
+        # dela (NULL = etapa dos dois, como Documentação e Liberada).
+        cur.execute("""SELECT StatusID, StatusNome, StatusCategoria
+                         FROM statusautorizacao ORDER BY StatusID""")
         todos_status = cur.fetchall() or []
         return jsonify(success=True, etapas=rows, telas=telas_info, todos_status=todos_status)
     except Exception as e:
@@ -3010,3 +3414,1111 @@ def _auditar_tipo_anexo(descricao, campos):
                             acao="CONFIG", descricao=descricao, campos=campos)
     except Exception as e:
         print(f"[TIPOS_ANEXO] Falha ao auditar: {e}")
+
+
+# ==============================================================
+# 🔹 Tempos e alertas
+# ==============================================================
+# Dois números que a operação precisa mexer sem pedir deploy: a partir de
+# quantas horas parado um card entra em alerta (padrão e por etapa) e quantas
+# horas depois do horário marcado um agendamento sem baixa volta para a fila.
+# Ver app/utils/tempos.py e app/utils/retorno_agenda.py.
+
+@bp.route("/tempos")
+@login_required
+@bloquear_perfil_sus
+def tempos_alertas():
+    from app.utils import tempos as _t
+
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        alertas = _t.carregar(cur)
+        retorno = _t.retorno_horas(cur)
+        destinos = _t.destinos(cur)
+        # Só as etapas que alguma tela exibe: a lista inteira de statusautorizacao
+        # traz etapas que ninguém vê, e um formulário com trinta campos mortos é
+        # um convite a configurar a coisa errada.
+        cur.execute("""
+            SELECT sa.StatusID, sa.StatusNome,
+                   GROUP_CONCAT(DISTINCT e.Tela ORDER BY e.Tela SEPARATOR ', ') AS Telas
+              FROM statusautorizacao sa
+              LEFT JOIN status_etapas_tela e ON e.StatusID = sa.StatusID
+             GROUP BY sa.StatusID, sa.StatusNome
+             ORDER BY sa.StatusID
+        """)
+        etapas = cur.fetchall()
+        # Convênios que trazem solicitações: são os que têm guia andando.
+        cur.execute("""SELECT ConvenioCod, ConvenioNome FROM convenios
+                        WHERE Ativo = 1 AND TrazerSolicitacoes = 1 ORDER BY ConvenioNome""")
+        convenios_lista = cur.fetchall()
+        # Régua de escalonamento (app/utils/regua.py).
+        from app.utils import regua as _regua
+        regras_regua = _regua.regras(cur)
+        hora_email = _regua.hora_email(cur)
+        cur.execute("SELECT PerfilID, PerfilNome FROM perfis WHERE Ativo = 1 ORDER BY PerfilNome")
+        perfis_lista = cur.fetchall()
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+
+    for e in etapas:
+        e["Horas"] = alertas.por_etapa.get(int(e["StatusID"]))
+    # {ConvenioCod: {StatusID: horas}} — StatusID 0 = todas as etapas.
+    por_conv = {}
+    for (conv, sid), h in alertas.por_convenio.items():
+        por_conv.setdefault(str(conv), {})[str(sid)] = h
+    return render_template("configuracoes/tempos.html",
+                           aba_ativa="tempos",
+                           padrao=alertas.padrao, retorno=retorno, faixas=alertas.faixas,
+                           destinos=destinos, etapas=etapas, limites=_t.LIMITES,
+                           convenios_lista=convenios_lista, por_convenio=por_conv,
+                           regras_regua=regras_regua, perfis_lista=perfis_lista,
+                           hora_email=hora_email, smtp_ok=bool(_regua.smtp_config()))
+
+
+@bp.route("/regua", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def regua_salvar():
+    """Grava a régua inteira. Corpo: {regras: [...], hora_email}."""
+    from app.utils import regua as _regua
+    d = request.get_json(silent=True) or {}
+    usuario = (session.get("user", {}) or {}).get("Nome") or session.get("nome") or ""
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        antes = _regua.regras(cur)
+        n = _regua.salvar_regras(cur, d.get("regras") or [], usuario)
+        if str(d.get("hora_email", "")).strip().isdigit():
+            _regua.salvar_hora_email(cur, int(d["hora_email"]), usuario)
+        conn.commit()
+        depois = _regua.regras(cur)
+    except Exception as e:
+        conn.rollback()
+        return jsonify(success=False, error=str(e)), 500
+    finally:
+        cur.close()
+        conn.close()
+    try:
+        from app.routes.auditoria import auditar_acao
+        limpa = lambda lista: [{k: r[k] for k in ("StatusID", "ConvenioCod", "Nivel", "HorasAposPrazo",
+                                                   "AvisoSistema", "Email", "Perfis")} for r in lista]
+        auditar_acao(modulo="Configurações", acao="REGUA_ESCALONAMENTO",
+                     descricao=f"Régua de escalonamento salva por {usuario or 'usuário'} ({n} regra(s)).",
+                     campos={"Regras": [limpa(antes), limpa(depois)]}, origem="SGC")
+    except Exception as e:
+        print(f"[CONFIG] auditoria régua: {e}")
+    return jsonify(success=True, regras=len(depois),
+                   ids=[r["RegraID"] for r in depois])
+
+
+@bp.route("/regua/teste_email", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def regua_teste_email():
+    """Manda um e-mail de teste para o próprio usuário (confere o SMTP)."""
+    from app.utils import regua as _regua
+    cfg = _regua.smtp_config()
+    if not cfg:
+        return jsonify(success=False, error="Servidor de e-mail não configurado. Preencha em "
+                                            "Configurações › E-mail (SMTP)."), 400
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT Nome, Email FROM usuarios WHERE UsuarioID = %s", (session.get("usuario_id"),))
+        u = cur.fetchone() or {}
+    finally:
+        cur.close()
+        conn.close()
+    if not (u.get("Email") or "").strip():
+        return jsonify(success=False, error="Seu usuário não tem e-mail no cadastro."), 400
+    # Com guias vencidas, o teste já é o e-mail diário de verdade (marcado como
+    # simulação); sem nenhuma, uma mensagem curta só para conferir o servidor.
+    try:
+        conn = get_mysql_connection()
+        cur = conn.cursor(dictionary=True, buffered=True)
+        try:
+            n = _regua.enviar_simulacao(cur, u["Email"].strip(), u.get("Nome") or "")
+        finally:
+            cur.close()
+            conn.close()
+        return jsonify(success=True, email=u["Email"].strip(), guias=n)
+    except RuntimeError:
+        pass
+    except Exception as e:
+        return jsonify(success=False, error=f"Falha ao enviar: {e}"), 500
+    try:
+        _regua._enviar_email(cfg, u["Email"].strip(), "SGA · teste do aviso de atrasos",
+                             f"<p>Olá, {u.get('Nome') or ''}. Este é um teste do e-mail diário de atrasos do SGA.</p>",
+                             "Teste do e-mail diário de atrasos do SGA.")
+    except Exception as e:
+        return jsonify(success=False, error=f"Falha ao enviar: {e}"), 500
+    return jsonify(success=True, email=u["Email"].strip())
+
+
+@bp.route("/tempos/convenio", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def tempos_convenio_salvar():
+    """Ajustes de tempo de UM convênio. Corpo: {convenio, geral, etapas: {StatusID: horas}}."""
+    from app.utils import tempos as _t
+    d = request.get_json(silent=True) or {}
+    try:
+        conv = int(d.get("convenio"))
+    except (TypeError, ValueError):
+        return jsonify(success=False, error="Escolha o convênio."), 400
+    usuario = (session.get("user", {}) or {}).get("Nome") or session.get("nome") or ""
+    conn = get_mysql_connection()
+    cur = conn.cursor()
+    try:
+        antes = {k: v for k, v in _t.por_convenio(cur).items() if k[0] == conv}
+        n = _t.salvar_convenio(cur, conv, d.get("geral"), d.get("etapas") or {}, usuario)
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return jsonify(success=False, error=str(e)), 500
+    finally:
+        cur.close()
+        conn.close()
+    try:
+        from app.routes.auditoria import auditar_acao
+        auditar_acao(modulo="Configurações", acao="TEMPOS_CONVENIO",
+                     descricao=f"Tempos de alerta do convênio {conv} ajustados por {usuario or 'usuário'} "
+                               f"({n} ajuste(s)).",
+                     campos={"Convenio": conv,
+                             "Antes": {str(k[1]): v for k, v in antes.items()}},
+                     origem="SGC")
+    except Exception as e:
+        print(f"[CONFIG] auditoria tempos convênio: {e}")
+    return jsonify(success=True, ajustes=n)
+
+
+@bp.route("/tempos/salvar", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def tempos_salvar():
+    from app.utils import tempos as _t
+
+    por_etapa = {}
+    for chave, valor in request.form.items():
+        if chave.startswith("etapa_"):
+            por_etapa[chave[len("etapa_"):]] = valor.strip()
+
+    usuario = (session.get("user", {}) or {}).get("Nome") or session.get("nome") or ""
+
+    conn = get_mysql_connection()
+    cur = conn.cursor()
+    try:
+        _t.salvar(cur,
+                  padrao=request.form.get("padrao"),
+                  retorno=request.form.get("retorno"),
+                  por_etapa=por_etapa,
+                  destino_falta=request.form.get("destino_falta"),
+                  destino_sem_baixa=request.form.get("destino_sem_baixa"),
+                  destino_concluido=request.form.get("destino_concluido"),
+                  faixa1=request.form.get("faixa1"),
+                  faixa2=request.form.get("faixa2"),
+                  usuario=usuario)
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"[CONFIG] tempos: {e}")
+        return jsonify(success=False, error=str(e)), 500
+    finally:
+        cur.close()
+        conn.close()
+
+    try:
+        _auditar_tempos(usuario)
+    except Exception as e:
+        print(f"[CONFIG] auditoria de tempos: {e}")
+    return jsonify(success=True)
+
+
+def _auditar_tempos(usuario):
+    from app.routes.auditoria import auditar_acao
+    auditar_acao(modulo="Configurações", acao="TEMPOS_ALERTA",
+                 descricao=f"Tempos de alerta e devolução atualizados por {usuario or 'usuário'}.",
+                 origem="SGC")
+
+
+# ==============================================================
+# 🔹 Sugestão de login a partir do nome
+# ==============================================================
+# Regra combinada: primeiro nome + último sobrenome, sem acento e em
+# minúsculas — "WALDIR NASCIMENTO SILVA PEREIRA" vira "waldir.pereira".
+#
+# Fica no servidor, e não só no JavaScript da tela, porque a parte difícil não
+# é montar o texto: é garantir que ele ainda não exista. Só o banco sabe disso,
+# e sugerir um login já ocupado seria empurrar o usuário para o erro
+# "Já existe usuário com este login" no fim do cadastro.
+
+# Partículas não entram no login: "MARIA DAS DORES DE SOUZA" tem de virar
+# "maria.souza", não "maria.souza" com um "de" no meio nem "maria.de".
+_PARTICULAS = {"de", "da", "do", "das", "dos", "e", "di", "du", "del",
+               "della", "van", "von", "la", "le", "d"}
+
+# Sufixos de geração não são sobrenome. Sem isto, "JOSÉ SÉRGIO ALBUQUERQUE DE
+# ALMEIDA FILHO" viraria "jose.filho", que não identifica ninguém — e todo
+# "FILHO" da casa disputaria o mesmo login.
+_SUFIXOS = {"filho", "filha", "junior", "jr", "neto", "neta", "sobrinho",
+            "sobrinha", "segundo", "terceiro"}
+
+
+def _sem_acento(texto):
+    import unicodedata
+    normalizado = unicodedata.normalize("NFKD", texto or "")
+    return "".join(c for c in normalizado if not unicodedata.combining(c))
+
+
+def _partes_do_nome(nome):
+    """Tokens aproveitáveis do nome, já sem acento, minúsculos e sem partícula."""
+    import re as _re
+    limpo = _sem_acento(nome or "").lower()
+    # Só letras e números: hífen, apóstrofo e ponto viram separador, senão
+    # "D'ÁVILA" sairia como "d'avila" e quebraria o login.
+    brutos = [p for p in _re.split(r"[^a-z0-9]+", limpo) if p]
+    uteis = [p for p in brutos if p not in _PARTICULAS]
+    return uteis or brutos
+
+
+def _candidatos_de_login(nome):
+    """Logins possíveis para o nome, do preferido ao menos preferido."""
+    partes = _partes_do_nome(nome)
+    if not partes:
+        return []
+
+    # O sobrenome é o último que não seja sufixo de geração; se sobrar só o
+    # sufixo, ele volta a valer — melhor "jose.filho" do que login nenhum.
+    sobrenomes = [p for p in partes[1:] if p not in _SUFIXOS] or partes[1:]
+    if not sobrenomes:
+        base = partes[0]
+    else:
+        base = f"{partes[0]}.{sobrenomes[-1]}"
+
+    candidatos = [base]
+    # Antes de numerar, tenta o sobrenome anterior: "waldir.silva.pereira" diz
+    # mais sobre quem é a pessoa do que "waldir.pereira2".
+    if len(sobrenomes) >= 2:
+        candidatos.append(f"{partes[0]}.{sobrenomes[-2]}.{sobrenomes[-1]}")
+    for n in range(2, 60):
+        candidatos.append(f"{base}{n}")
+    return candidatos
+
+
+def _login_livre(cur, candidatos):
+    """Primeiro candidato que ninguém usa, comparando login E identificador SSO."""
+    if not candidatos:
+        return ""
+    ph = ",".join(["%s"] * len(candidatos))
+    cur.execute(f"""SELECT LOWER(Login) AS L FROM usuarios WHERE LOWER(Login) IN ({ph})
+                    UNION
+                    SELECT LOWER(SSO_Identificador) FROM usuarios
+                     WHERE LOWER(SSO_Identificador) IN ({ph})""",
+                candidatos + candidatos)
+    ocupados = {r["L"] for r in cur.fetchall() if r.get("L")}
+    for c in candidatos:
+        if c not in ocupados:
+            return c
+    return candidatos[-1]
+
+
+@bp.route("/usuario/login-sugerido")
+@login_required
+def usuario_login_sugerido():
+    """Login livre para o nome digitado. Consumido enquanto se digita."""
+    nome = (request.args.get("nome") or "").strip()
+    if not nome:
+        return jsonify(success=True, login="", base="")
+
+    candidatos = _candidatos_de_login(nome)
+    if not candidatos:
+        return jsonify(success=True, login="", base="")
+
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        escolhido = _login_livre(cur, candidatos)
+    except Exception as e:
+        print(f"[CONFIG] sugestão de login: {e}")
+        escolhido = candidatos[0]
+    finally:
+        cur.close()
+        conn.close()
+
+    return jsonify(success=True, login=escolhido, base=candidatos[0],
+                   alternativo=escolhido != candidatos[0])
+
+
+# ==============================================================
+# 🔹 Acesso a Cirurgias / Exames (do PERFIL, visto da tela de usuário)
+# ==============================================================
+# São as duas categorias do menu lateral. Quem decide qual delas a pessoa vê é
+# o módulo do perfil — "Solicitacao" liga Cirurgias, "Exames" liga Exames (ver
+# app/utils/modo.py). Isso vivia só na aba Perfis, onde há treze caixinhas; na
+# hora de cadastrar alguém, a pergunta prática é apenas "essa pessoa trabalha
+# com cirurgias, com exames, ou com os dois?".
+#
+# O ajuste é do PERFIL, não do usuário: mexer aqui vale para todos que usam o
+# mesmo perfil. Por isso a rota devolve quantos são, e a tela avisa antes.
+
+ACESSOS = {"cirurgias": "Solicitacao", "exames": "Exames"}
+
+
+def _acessos_do_perfil(cur, perfil_id):
+    cur.execute("SELECT Modulo FROM perfil_modulo WHERE PerfilID=%s", (perfil_id,))
+    mods = {r["Modulo"] for r in cur.fetchall()}
+    cur.execute("SELECT COUNT(*) AS n FROM usuarios WHERE PerfilID=%s AND Ativo=1",
+                (perfil_id,))
+    linha = cur.fetchone() or {}
+    cur.execute("SELECT PerfilNome FROM perfis WHERE PerfilID=%s", (perfil_id,))
+    perfil = cur.fetchone() or {}
+    return {
+        "cirurgias": ACESSOS["cirurgias"] in mods,
+        "exames": ACESSOS["exames"] in mods,
+        "usuarios": int(linha.get("n") or 0),
+        "perfil_nome": perfil.get("PerfilNome") or "",
+    }
+
+
+@bp.route("/perfil/<int:perfil_id>/acessos", methods=["GET"])
+@login_required
+def perfil_acessos(perfil_id):
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        _ensure_perfil_modulo_table()
+        return jsonify(success=True, **_acessos_do_perfil(cur, perfil_id))
+    except Exception as e:
+        print(f"[CONFIG] acessos do perfil {perfil_id}: {e}")
+        return jsonify(success=False, error=str(e)), 500
+    finally:
+        cur.close()
+        conn.close()
+
+
+@bp.route("/perfil/<int:perfil_id>/acessos", methods=["POST"])
+@login_required
+def perfil_acessos_salvar(perfil_id):
+    dados = request.get_json(silent=True) or {}
+    from app.routes.auditoria import auditar_acao
+
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        _ensure_perfil_modulo_table()
+        # Secretária de médico não ganha Cirurgias/Exames por aqui: o módulo
+        # Solicitacao abriria a tela Solicitações inteira. O acesso dela é o
+        # menu próprio (SolicitacoesMedico), dado pela grade de Perfis.
+        cur.execute("SELECT PerfilNome FROM perfis WHERE PerfilID = %s", (perfil_id,))
+        from app.utils.modo_medico import perfil_eh
+        if perfil_eh((cur.fetchone() or {}).get("PerfilNome"), "secretaria") and any(
+                dados.get(k) for k in ACESSOS):
+            return jsonify(success=False, error="O perfil Secretária não usa Cirurgias/Exames: "
+                                                "ela vê as solicitações pelo menu próprio."), 400
+        antes = _acessos_do_perfil(cur, perfil_id)
+
+        mudou = {}
+        for chave, modulo in ACESSOS.items():
+            if chave not in dados:
+                continue
+            quer = bool(dados[chave])
+            if quer == antes[chave]:
+                continue
+            if quer:
+                # INSERT IGNORE: a chave primária é (PerfilID, Modulo), então
+                # dois cliques seguidos não viram erro na cara do usuário.
+                cur.execute("INSERT IGNORE INTO perfil_modulo (PerfilID, Modulo) VALUES (%s,%s)",
+                            (perfil_id, modulo))
+            else:
+                cur.execute("DELETE FROM perfil_modulo WHERE PerfilID=%s AND Modulo=%s",
+                            (perfil_id, modulo))
+            mudou[chave] = quer
+
+        if mudou:
+            conn.commit()
+            # O menu e o decorator guardam os módulos do perfil na SESSÃO de
+            # quem está logado. Sem limpar, quem acabou de mexer continuaria
+            # vendo o menu antigo e juraria que não salvou.
+            try:
+                session.pop("modulos_permitidos_cache", None)
+                session.modified = True
+            except Exception:
+                pass
+            texto = ", ".join(f"{k}: {'liberado' if v else 'bloqueado'}"
+                              for k, v in mudou.items())
+            try:
+                auditar_acao(modulo="Configurações", acao="ACESSO_PERFIL",
+                             descricao=f"Acesso do perfil '{antes['perfil_nome']}' alterado ({texto}).",
+                             campos={k: [str(antes[k]), str(v)] for k, v in mudou.items()},
+                             origem="SGC")
+            except Exception as e:
+                print(f"[CONFIG] auditoria de acesso: {e}")
+
+        return jsonify(success=True, **_acessos_do_perfil(cur, perfil_id))
+    except Exception as e:
+        conn.rollback()
+        print(f"[CONFIG] salvar acessos do perfil {perfil_id}: {e}")
+        return jsonify(success=False, error=str(e)), 500
+    finally:
+        cur.close()
+        conn.close()
+
+
+# ==============================================================
+# 🔹 Módulo de uma etapa (Cirurgias / Exames / os dois)
+# ==============================================================
+# statusautorizacao.StatusCategoria: 'cirurgia', 'exames' ou NULL.
+#
+# NULL não é "não classificado": é "serve aos DOIS". Documentação, Liberada e
+# Autorizada são a mesma etapa nos dois fluxos, e forçá-las para um lado seria
+# mentir. A classificação inicial saiu das telas em que cada etapa aparece
+# (ver app/utils/fluxo.py) e acerta a maioria; esta rota existe para corrigir
+# o resto sem precisar de deploy.
+
+@bp.route("/status/<int:status_id>/modo", methods=["POST"])
+@login_required
+def status_modo(status_id):
+    from app.utils import fluxo as _f
+    from app.routes.auditoria import auditar_acao
+
+    dados = request.get_json(silent=True) or {}
+    pedido = (dados.get("modo") or "").strip().lower()
+    # "ambos" e vazio viram NULL, que é como o banco guarda "dos dois".
+    if pedido in ("", "ambos", "os dois", "null"):
+        novo = None
+    else:
+        novo = _f.normalizar(pedido)
+        if not novo:
+            return jsonify(success=False, error="Módulo inválido."), 400
+
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT StatusNome, StatusCategoria FROM statusautorizacao WHERE StatusID=%s",
+                    (status_id,))
+        linha = cur.fetchone()
+        if not linha:
+            return jsonify(success=False, error="Etapa não encontrada."), 404
+        antes = linha.get("StatusCategoria")
+
+        cur.execute("UPDATE statusautorizacao SET StatusCategoria=%s WHERE StatusID=%s",
+                    (novo, status_id))
+
+        # Virou exclusiva de um módulo: some como DESTINO no outro. É o que a
+        # escolha quer dizer — "esta etapa não é de lá" — e sem isso ela
+        # continuaria no menu "mover para" do outro fluxo. Como origem ela
+        # permanece: quem já está nela precisa ter para onde ir.
+        if novo:
+            cur.execute("""DELETE FROM status_transicao
+                            WHERE StatusDestinoID=%s AND Modo <> %s""", (status_id, novo))
+        conn.commit()
+
+        # Mudar o módulo da etapa pode deixar outra sem saída no fluxo — é o
+        # mesmo risco da separação original. O reparo roda aqui e devolve o que
+        # faltar, para ninguém ficar travado por causa desta troca.
+        try:
+            _f.reparar_saidas(cur)
+            conn.commit()
+        except Exception as e:
+            print(f"[CONFIG] reparo após trocar módulo da etapa: {e}")
+
+        try:
+            auditar_acao(modulo="Configurações", acao="MODULO_ETAPA",
+                         descricao=f"Etapa '{linha['StatusNome']}' passou a valer para "
+                                   f"{novo or 'os dois módulos'}.",
+                         campos={"StatusCategoria": [antes or "ambos", novo or "ambos"]},
+                         origem="SGC")
+        except Exception as e:
+            print(f"[CONFIG] auditoria de módulo da etapa: {e}")
+
+        return jsonify(success=True, modo=novo or "")
+    except Exception as e:
+        conn.rollback()
+        print(f"[CONFIG] módulo da etapa {status_id}: {e}")
+        return jsonify(success=False, error=str(e)), 500
+    finally:
+        cur.close()
+        conn.close()
+
+
+# ==============================================================
+# 🔹 Modo treinamento (MV de homologação)
+# ==============================================================
+@bp.route("/treinamento", methods=["GET", "POST"])
+@login_required
+def treinamento():
+    """Liga/desliga o modo treinamento para o usuário atual.
+
+    Vale só para quem pediu: o modo mora na sessão. Fosse global, uma pessoa
+    treinando levaria o hospital inteiro para a base de teste.
+    """
+    from app.utils import mv_modo
+    import conexao_mv
+    from app.routes.auditoria import auditar_acao
+
+    if request.method == "GET":
+        return jsonify(success=True, disponivel=mv_modo.permitido(),
+                       ativo=mv_modo.ativo(), base=conexao_mv.descricao())
+
+    if not mv_modo.permitido():
+        return jsonify(success=False,
+                       error="Modo treinamento não está configurado neste servidor."), 400
+
+    dados = request.get_json(silent=True) or {}
+    ligar = bool(dados.get("ligar"))
+
+    # Entrar num modo que não conversa com nada é o pior dos dois mundos: a
+    # pessoa acha que está treinando e tudo falha. Testa antes de ligar.
+    if ligar:
+        ok, detalhe = conexao_mv.testar(conexao_mv.TESTE)
+        if not ok:
+            return jsonify(success=False,
+                           error=f"O MV de treinamento não respondeu: {detalhe}"), 502
+
+    final = mv_modo.definir(ligar)
+    try:
+        auditar_acao(modulo="Configurações", acao="MODO_TREINAMENTO",
+                     descricao=("Entrou no modo treinamento (MV de homologação)."
+                                if final else "Saiu do modo treinamento."),
+                     origem="SGC")
+    except Exception as e:
+        print(f"[CONFIG] auditoria de treinamento: {e}")
+    return jsonify(success=True, ativo=final, base=conexao_mv.descricao())
+
+
+# ==============================================================
+# 🔹 Tratamento ocular — procedimentos que vão para a Quimio
+# ==============================================================
+# O catálogo `quimio_procedimentos` decide o que é injeção intravítrea: a
+# solicitação com um destes códigos sai de Solicitações e vira sessão de um
+# tratamento na tela de Quimio. Cada linha tem os DOIS códigos do procedimento —
+# o da cirurgia (guia do MV) e o TUSS (Nova solicitação externa). Ver
+# app/utils/quimio.py (codigos_catalogo).
+
+def _auditar_quimio_catalogo(descricao, campos):
+    try:
+        from app.routes.auditoria import registrar_auditoria
+        registrar_auditoria(usuario_id=session.get("usuario_id"),
+                            modulo="QuimioOcular", acao="CONFIG",
+                            descricao=descricao, campos=campos)
+    except Exception as e:
+        print(f"[TRATAMENTO_OCULAR] Falha ao auditar: {e}")
+
+
+@bp.route("/tratamento_ocular")
+@login_required
+@bloquear_perfil_sus
+def tratamento_ocular():
+    from app.utils import quimio
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        quimio.garantir_esquema(cur)
+        conn.commit()
+        cur.execute("""
+            SELECT q.*,
+                   (SELECT COUNT(*) FROM solicitacoes s
+                     WHERE s.ProcedimentoID IN (q.ProcedimentoID, q.CodigoTUSS)) AS Solicitacoes
+              FROM quimio_procedimentos q
+             ORDER BY q.Ativo DESC, q.Rotulo
+        """)
+        itens = cur.fetchall()
+    finally:
+        cur.close()
+        conn.close()
+    return render_template("configuracoes/tratamento_ocular.html", itens=itens)
+
+
+@bp.route("/tratamento_ocular/salvar", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def tratamento_ocular_salvar():
+    """Inclui ou altera um procedimento (chave: código da cirurgia no MV)."""
+    d = request.get_json(silent=True) or {}
+    pid = str(d.get("procedimento_id") or "").strip()
+    tuss = re.sub(r"\D", "", str(d.get("tuss") or "")) or None
+    rotulo = (str(d.get("rotulo") or "").strip() or None)
+    medicamento = (str(d.get("medicamento") or "").strip() or None)
+    if not pid.isdigit():
+        return jsonify(success=False, error="Escolha o procedimento na lista do MV."), 400
+    if not rotulo:
+        return jsonify(success=False, error="Informe o nome do procedimento."), 400
+
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        # O mesmo TUSS em dois procedimentos deixaria a solicitação sem dono.
+        if tuss:
+            cur.execute("""SELECT ProcedimentoID FROM quimio_procedimentos
+                            WHERE (CodigoTUSS = %s OR ProcedimentoID = %s)
+                              AND ProcedimentoID <> %s""", (tuss, tuss, pid))
+            if cur.fetchone():
+                return jsonify(success=False,
+                               error=f"O código {tuss} já está em outro procedimento."), 400
+        cur.execute("SELECT * FROM quimio_procedimentos WHERE ProcedimentoID = %s", (pid,))
+        antes = cur.fetchone()
+        cur.execute("""
+            INSERT INTO quimio_procedimentos
+                (ProcedimentoID, CodigoTUSS, Rotulo, MedicamentoPadrao, Ativo)
+            VALUES (%s, %s, %s, %s, 1)
+            ON DUPLICATE KEY UPDATE CodigoTUSS = VALUES(CodigoTUSS),
+                Rotulo = VALUES(Rotulo), MedicamentoPadrao = VALUES(MedicamentoPadrao)
+        """, (pid, tuss, rotulo[:160], (medicamento or "")[:80] or None))
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+
+    _auditar_quimio_catalogo(
+        f'Tratamento ocular: procedimento {pid} ({rotulo}) '
+        f'{"alterado" if antes else "incluído"}',
+        {"ProcedimentoID": pid, "CodigoTUSS": tuss, "Rotulo": rotulo,
+         "MedicamentoPadrao": medicamento,
+         "Antes": {k: antes[k] for k in ("CodigoTUSS", "Rotulo", "MedicamentoPadrao")} if antes else None})
+    return jsonify(success=True)
+
+
+@bp.route("/tratamento_ocular/alternar", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def tratamento_ocular_alternar():
+    """Liga/desliga. Desligado, o código volta a aparecer em Solicitações e
+    deixa de abrir tratamento; o que já virou tratamento continua lá."""
+    d = request.get_json(silent=True) or {}
+    pid = str(d.get("procedimento_id") or "").strip()
+    ativo = 1 if d.get("ativo") else 0
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("UPDATE quimio_procedimentos SET Ativo = %s WHERE ProcedimentoID = %s",
+                    (ativo, pid))
+        conn.commit()
+        cur.execute("SELECT Rotulo, Ativo FROM quimio_procedimentos WHERE ProcedimentoID = %s",
+                    (pid,))
+        r = cur.fetchone()
+    finally:
+        cur.close()
+        conn.close()
+    if not r:
+        return jsonify(success=False, error="Procedimento não encontrado"), 404
+    _auditar_quimio_catalogo(
+        f'Tratamento ocular: procedimento {pid} ({r["Rotulo"]}) '
+        f'{"ativado" if r["Ativo"] else "desativado"}',
+        {"ProcedimentoID": pid, "Ativo": int(r["Ativo"])})
+    return jsonify(success=True, ativo=int(r["Ativo"]))
+
+
+# ==============================================================
+# 🔹 Salas do mapa cirúrgico
+# ==============================================================
+# Quais salas do MV aparecem no Mapa cirúrgico. Ver app/utils/mapa_salas.py.
+
+@bp.route("/salas_mapa")
+@login_required
+@bloquear_perfil_sus
+def salas_mapa():
+    from app.utils import mapa_salas, mv_cirurgia_mapa
+    erro = None
+    try:
+        salas = mv_cirurgia_mapa.salas()
+    except Exception as e:
+        salas, erro = [], f"Não foi possível ler as salas do MV: {e}"
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        ocultas = mapa_salas.ocultas(cur)
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+    for s in salas:
+        s["Visivel"] = int(s["COD"]) not in ocultas
+    return render_template("configuracoes/salas_mapa.html", salas=salas, erro=erro,
+                           visiveis=sum(1 for s in salas if s["Visivel"]))
+
+
+@bp.route("/salas_mapa/alternar", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def salas_mapa_alternar():
+    from app.utils import mapa_salas
+    d = request.get_json(silent=True) or {}
+    try:
+        cod = int(d.get("cod"))
+    except (TypeError, ValueError):
+        return jsonify(success=False, error="Sala inválida"), 400
+    visivel = bool(d.get("visivel"))
+    nome = str(d.get("nome") or "")
+    usuario = session.get("UsuarioNome") or session.get("nome_usuario") or ""
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        mapa_salas.definir(cur, cod, visivel, nome, usuario)
+        conn.commit()
+        agora = cod not in mapa_salas.ocultas(cur)
+    finally:
+        cur.close()
+        conn.close()
+    try:
+        from app.routes.auditoria import registrar_auditoria
+        registrar_auditoria(usuario_id=session.get("usuario_id"), modulo="MapaCirurgico",
+                            acao="CONFIG",
+                            descricao=f'Sala {cod} ({nome}) {"voltou a aparecer" if agora else "escondida"} no mapa cirúrgico',
+                            campos={"SalaCod": cod, "Visivel": int(agora)})
+    except Exception as e:
+        print(f"[SALAS_MAPA] Falha ao auditar: {e}")
+    return jsonify(success=True, cod=cod, visivel=agora)
+
+
+# ==============================================================
+# 🔹 Nº da operadora — quais etapas exigem nº do pedido / da autorização
+# ==============================================================
+# Ver app/utils/operadora.py. Nada vem ligado: há solicitações antigas que só
+# estão passando pelas etapas e não têm número.
+
+@bp.route("/numeros_operadora", methods=["GET", "POST"])
+@login_required
+@bloquear_perfil_sus
+def numeros_operadora():
+    from app.utils import operadora
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        if request.method == "POST":
+            d = request.get_json(silent=True) or {}
+            antes = operadora.config(cur)
+            usuario = session.get("UsuarioNome") or session.get("nome_usuario") or ""
+            operadora.salvar_config(cur, d.get("pedido") or {}, d.get("autorizacao") or {}, usuario)
+            conn.commit()
+            depois = operadora.config(cur)
+            try:
+                from app.routes.auditoria import registrar_auditoria
+                registrar_auditoria(usuario_id=session.get("usuario_id"), modulo="Configuracoes",
+                                    acao="CONFIG",
+                                    descricao="Nº da operadora por etapa alterado",
+                                    campos={"Pedido": [antes["pedido"], depois["pedido"]],
+                                            "Autorizacao": [antes["autorizacao"], depois["autorizacao"]]})
+            except Exception as e:
+                print(f"[NUMEROS_OPERADORA] auditoria: {e}")
+            return jsonify(success=True, pedido=depois["pedido"], autorizacao=depois["autorizacao"])
+
+        # Etapas do fluxo de cirurgia (e as dos dois fluxos), na ordem do ID.
+        cur.execute("""SELECT StatusID, StatusNome FROM statusautorizacao
+                        WHERE StatusCategoria IS NULL OR StatusCategoria = '' OR StatusCategoria = 'cirurgia'
+                        ORDER BY StatusID""")
+        etapas = cur.fetchall()
+        cfg = operadora.config(cur)
+    finally:
+        cur.close()
+        conn.close()
+    return render_template("configuracoes/numeros_operadora.html", etapas=etapas,
+                           cfg_pedido=cfg["pedido"], cfg_autorizacao=cfg["autorizacao"],
+                           sugestao_pedido=operadora.SUGESTAO_PEDIDO,
+                           sugestao_autorizacao=operadora.SUGESTAO_AUTORIZACAO)
+
+
+# ==============================================================
+# 🔹 Servidor de e-mail (SMTP) — app/utils/smtp.py
+# ==============================================================
+@bp.route("/email", methods=["GET", "POST"])
+@login_required
+@bloquear_perfil_sus
+def email_smtp():
+    from app.utils import smtp
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        if request.method == "POST":
+            d = request.get_json(silent=True) or {}
+            host = (d.get("host") or "").strip()
+            try:
+                porta = int(d.get("porta") or 587)
+            except (TypeError, ValueError):
+                return jsonify(success=False, error="Porta inválida."), 400
+            if not host:
+                return jsonify(success=False, error="Informe o servidor (host)."), 400
+            if not ((d.get("remetente") or "").strip() or (d.get("usuario") or "").strip()):
+                return jsonify(success=False, error="Informe o remetente ou o usuário."), 400
+            # Senha: None = manter a gravada; o campo só vai quando foi digitado.
+            senha = d.get("senha") if d.get("trocar_senha") else None
+            usuario_sis = (session.get("user", {}) or {}).get("Nome") or session.get("nome") or ""
+            smtp.salvar(cur, host, porta, d.get("usuario"), senha, d.get("remetente"),
+                        bool(d.get("tls")), usuario_sis)
+            conn.commit()
+            try:
+                from app.routes.auditoria import auditar_acao
+                auditar_acao(modulo="Configurações", acao="SMTP",
+                             descricao=f"Servidor de e-mail configurado por {usuario_sis or 'usuário'}"
+                                       + (" (senha alterada)" if senha is not None else "") + ".",
+                             campos={"Host": host, "Porta": porta, "Usuario": d.get("usuario") or "",
+                                     "Remetente": d.get("remetente") or "", "TLS": bool(d.get("tls"))},
+                             origem="SGC")
+            except Exception as e:
+                print(f"[CONFIG] auditoria smtp: {e}")
+            return jsonify(success=True)
+        atual = smtp.ler(cur) or {}
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+    atual.pop("_senha", None)
+    return render_template("configuracoes/email.html", smtp=atual,
+                           usa_env=not atual.get("host") and bool(os.getenv("SGC_SMTP_HOST")))
+
+
+# ==============================================================
+# 🔹 Exclusão de guias e inclusão de itens excluídos
+# ==============================================================
+# Só quem tem o módulo ManutencaoGuias (nasce no Administrador). A regra e a
+# "foto" de cada exclusão ficam em app/utils/exclusao_guias.py.
+
+def _usuario_nome():
+    u = session.get("user")
+    if isinstance(u, dict) and (u.get("Nome") or u.get("Login")):
+        return str(u.get("Nome") or u.get("Login"))
+    return session.get("UsuarioNome") or "Administrador"
+
+
+@bp.route("/guias")
+@login_required
+@perfil_required("ManutencaoGuias")
+def guias_exclusao():
+    from app.utils import exclusao_guias as eg
+    busca = (request.args.get("guia") or "").strip().upper()
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        eg.garantir(cur)
+        conn.commit()
+        achada = eg.guia(cur, busca) if busca else None
+        pendentes = eg.exclusoes(cur, pendentes=True)
+        incluidos = eg.exclusoes(cur, pendentes=False, limite=30)
+    finally:
+        cur.close()
+        conn.close()
+    return render_template("configuracoes/guias_exclusao.html", busca=busca, guia=achada,
+                           pendentes=pendentes, incluidos=incluidos)
+
+
+def _guias_acao(funcao, *args, solicitacao_id=None, acao=None):
+    """Roda uma operação de exclusao_guias numa transação e volta para a tela."""
+    from flask import flash, redirect
+    from app.routes.auditoria import auditar_acao
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        ok, msg = funcao(cur, *args)
+        if ok:
+            conn.commit()
+        else:
+            conn.rollback()
+    except Exception as e:
+        conn.rollback()
+        traceback.print_exc()
+        ok, msg = False, f"Falha: {str(e).splitlines()[0]}"
+    finally:
+        cur.close()
+        conn.close()
+    flash(msg, "success" if ok else "error")
+    if ok and solicitacao_id:
+        try:
+            auditar_acao(modulo="Solicitacao", acao=acao, descricao=msg,
+                         solicitacao_id=solicitacao_id)
+        except Exception:
+            pass
+    volta = request.form.get("voltar_guia") or ""
+    return redirect(url_for_guias(volta))
+
+
+def url_for_guias(guia=""):
+    from flask import url_for
+    return url_for("configuracoes.guias_exclusao", guia=guia) if guia else \
+        url_for("configuracoes.guias_exclusao")
+
+
+@bp.route("/guias/excluir-item", methods=["POST"])
+@login_required
+@perfil_required("ManutencaoGuias")
+def guias_excluir_item():
+    from app.utils import exclusao_guias as eg
+    sid = (request.form.get("solicitacao_id") or "").strip()
+    pid = (request.form.get("proced_id") or "").strip()
+    motivo = (request.form.get("motivo") or "").strip()
+    if not motivo:
+        from flask import flash, redirect
+        flash("Informe o motivo da exclusão.", "error")
+        return redirect(url_for_guias(sid))
+    return _guias_acao(eg.excluir_item, sid, pid, motivo, _usuario_nome(),
+                       solicitacao_id=sid, acao="EXCLUIR_ITEM")
+
+
+@bp.route("/guias/excluir-guia", methods=["POST"])
+@login_required
+@perfil_required("ManutencaoGuias")
+def guias_excluir_guia():
+    from app.utils import exclusao_guias as eg
+    sid = (request.form.get("solicitacao_id") or "").strip()
+    motivo = (request.form.get("motivo") or "").strip()
+    if not motivo:
+        from flask import flash, redirect
+        flash("Informe o motivo da exclusão.", "error")
+        return redirect(url_for_guias(sid))
+    return _guias_acao(eg.excluir_guia, sid, motivo, _usuario_nome(),
+                       solicitacao_id=sid, acao="EXCLUIR_GUIA")
+
+
+@bp.route("/guias/incluir/<int:exclusao_id>", methods=["POST"])
+@login_required
+@perfil_required("ManutencaoGuias")
+def guias_incluir(exclusao_id):
+    from app.utils import exclusao_guias as eg
+    sid = (request.form.get("solicitacao_id") or "").strip()
+    return _guias_acao(eg.incluir, exclusao_id, _usuario_nome(),
+                       solicitacao_id=sid or None, acao="INCLUIR_EXCLUIDO")
+
+
+# ==============================================================
+# 🔹 Unificação de guias lançadas em duplicidade
+# ==============================================================
+# Mesmo módulo da exclusão (ManutencaoGuias). A regra mora em
+# app/utils/unificar_guias.py; aqui só a tela e a transação.
+
+@bp.route("/guias/unificar")
+@login_required
+@perfil_required("ManutencaoGuias")
+def guias_unificar():
+    from app.routes.historico import STATUS_FINAIS
+    from app.utils import unificar_guias as ug
+    a = (request.args.get("a") or "").strip().upper()
+    b = (request.args.get("b") or "").strip().upper()
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        ug.garantir(cur)
+        conn.commit()
+        principal = secundaria = None
+        erro = None
+        plano = []
+        etapa_sugerida = None
+        if a and b:
+            ga, gb = ug.resumo(cur, a), ug.resumo(cur, b)
+            if not ga or not gb:
+                erro = f"Guia {a if not ga else b} não encontrada."
+            elif a == b:
+                erro = "Informe duas guias diferentes."
+            else:
+                # Papéis: o que veio na URL vale quando pedido ("trocar");
+                # senão, a sugestão (a do MV fica como principal).
+                if request.args.get("fixo"):
+                    principal, secundaria = ga, gb
+                else:
+                    principal, secundaria = ug.sugerir_papeis(ga, gb)
+                plano = ug.plano_itens(principal, secundaria)
+                etapa_sugerida = ug.sugerir_etapa(principal, secundaria)
+        candidatos = ug.candidatos(cur, STATUS_FINAIS)
+        recentes = ug.recentes(cur)
+    finally:
+        cur.close()
+        conn.close()
+    return render_template("configuracoes/guias_unificar.html", a=a, b=b, erro=erro,
+                           principal=principal, secundaria=secundaria, plano=plano,
+                           etapa_sugerida=etapa_sugerida, candidatos=candidatos,
+                           recentes=recentes)
+
+
+@bp.route("/guias/unificar", methods=["POST"])
+@login_required
+@perfil_required("ManutencaoGuias")
+def guias_unificar_post():
+    from flask import flash, redirect, url_for
+    from app.utils import unificar_guias as ug
+    principal = (request.form.get("principal") or "").strip().upper()
+    secundaria = (request.form.get("secundaria") or "").strip().upper()
+    etapa_de = (request.form.get("etapa_de") or "").strip().upper()
+    mesmo_paciente = request.form.get("confirma_paciente") == "1"
+    copiados = []
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        usuario_id, _ = identificar_usuario(cur)
+        ug.garantir(cur)
+        conn.commit()
+        gp, gs = ug.resumo(cur, principal), ug.resumo(cur, secundaria)
+        acoes = ug.ler_acoes(request.form.get, gs, gp) if gp and gs else {}
+        ok, msg = ug.unificar(cur, principal, secundaria, etapa_de, acoes, _usuario_nome(),
+                              usuario_id=usuario_id, permitir_paciente_diferente=mesmo_paciente,
+                              copiados=copiados)
+        if ok:
+            conn.commit()
+        else:
+            conn.rollback()
+    except Exception as e:
+        conn.rollback()
+        traceback.print_exc()
+        ok, msg = False, f"Falha ao unificar: {str(e).splitlines()[0]}"
+    finally:
+        cur.close()
+        conn.close()
+    if not ok:
+        # Transação desfeita: as cópias de anexo feitas no caminho não valem.
+        for caminho in copiados:
+            try:
+                os.remove(caminho)
+            except OSError:
+                pass
+        for pasta in {os.path.dirname(c) for c in copiados}:
+            try:
+                os.rmdir(pasta)     # só sai se ficou vazia
+            except OSError:
+                pass
+    flash(msg, "success" if ok else "error")
+    if ok:
+        return redirect(url_for("configuracoes.guias_unificar"))
+    return redirect(url_for("configuracoes.guias_unificar", a=principal, b=secundaria, fixo=1))
+
+
+# ==============================================================
+# 🔹 Recepcionistas — usuário do SGA ↔ usuário do MV
+# ==============================================================
+# Só recepcionista cadastrado grava pela tela Centro cirúrgico do dia, e o MV
+# registra a matrícula dele como autor (app/utils/recepcionistas.py).
+@bp.route("/recepcionistas", methods=["GET", "POST"])
+@login_required
+@perfil_required("Configuracoes")
+def recepcionistas_pagina():
+    from flask import flash, redirect
+    from app.routes.auditoria import auditar_acao
+    from app.utils import recepcionistas as rc
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        if request.method == "POST":
+            autor = (session.get("UsuarioNome") or (session.get("user") or {}).get("Nome") or "Usuário")
+            uid = request.form.get("UsuarioID")
+            erro = rc.salvar(cur, uid, request.form.get("UsuarioMV"),
+                             request.form.get("Ativo") == "1", autor)
+            if erro:
+                conn.rollback()
+                flash(erro, "error")
+            else:
+                conn.commit()
+                flash("Recepcionista salvo.")
+                try:
+                    auditar_acao(modulo="Configuracoes", acao="RECEPCIONISTA",
+                                 descricao=f"Recepcionista (usuário {uid}) vinculado ao usuário do MV "
+                                           f"{(request.form.get('UsuarioMV') or '').strip().upper()} por {autor}.",
+                                 origem="SGC")
+                except Exception as e:
+                    print(f"[CONFIGURACOES] auditoria recepcionista: {e}")
+            return redirect("/configuracoes/recepcionistas")
+        lista = rc.listar(cur)
+        cur.execute("SELECT UsuarioID, Nome, Login, UsuarioMV FROM usuarios WHERE Ativo = 1 ORDER BY Nome")
+        usuarios = cur.fetchall()
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+    return render_template("configuracoes/recepcionistas.html", lista=lista, usuarios=usuarios)

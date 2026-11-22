@@ -1,0 +1,71 @@
+{# Conteúdo de #etapas: barra da tela cheia + os cards.
+
+   Arquivo próprio porque o modo tela cheia se atualiza sozinho e recarrega
+   SÓ este pedaço (painel.etapas_cards + static/js/painel.js). Recarregar a
+   página inteira sairia do fullscreen: o navegador só o devolve depois de
+   um novo clique, e um painel de parede não tem quem clique. #}
+  {# data-total/data-atrasadas: a atualização automática lê daqui para repintar
+     os contadores do cabeçalho, que ficam fora deste pedaço. #}
+  <div class="etapas__fsbar" data-total="{{ total_geral }}" data-atrasadas="{{ total_atrasadas }}">
+    <div>
+      <div class="etapas__fstitle">Painel por etapa</div>
+      <div class="etapas__fssub">{{ periodo_label }} · {{ total_geral }} {{ escopo_label }} · {{ total_atrasadas }} paradas há mais de 20 dias</div>
+    </div>
+    <div class="etapas__fsacoes">
+      {# Marca de vida do painel: numa TV, sem isto não há como distinguir
+         "nada mudou" de "a tela travou". O ponto pisca a cada atualização. #}
+      <span class="etapas__live" id="painel-live" hidden>
+        <i class="etapas__livedot"></i>
+        <span id="painel-live-hora">{{ atualizado_em }}</span>
+      </span>
+      <button type="button" class="btn" id="btn-sair-fullscreen">Sair da tela cheia</button>
+    </div>
+  </div>
+
+  {% if not etapas %}
+  <div class="painel__vazio">Nenhuma etapa configurada para este escopo.</div>
+  {% endif %}
+
+  {% for e in etapas %}
+  <article class="etapa">
+    <div class="etapa__head">
+      <div class="etapa__id">
+        <div class="etapa__nome">{{ e.nome }}</div>
+        <div class="etapa__pct">{{ e.pct }} do total</div>
+      </div>
+      <div class="etapa__total">{{ e.total }}</div>
+    </div>
+
+    <div class="etapa__seg">
+      {% for b in e.buckets %}
+      <span class="etapa__segpart etapa__segpart--{{ b.slug }}" style="width: {{ b.pct }}%"></span>
+      {% endfor %}
+    </div>
+
+    <div class="etapa__buckets">
+      {% for b in e.buckets %}
+      <a class="bucket bucket--{{ b.slug }} {% if b.total == 0 %}is-empty{% endif %}"
+         href="{{ e.url }}{% if '?' in e.url %}&{% else %}?{% endif %}faixa={{ b.slug }}">
+        <span class="bucket__n">{{ b.total }}</span>
+        <span class="bucket__label">{{ b.label }}</span>
+      </a>
+      {% endfor %}
+    </div>
+
+    <div class="etapa__foot">
+      <div>
+        <div class="etapa__foot-label">Tempo médio</div>
+        <div class="etapa__foot-row">
+          <span class="etapa__tempo">{{ e.tempo_medio }}</span>
+          {% if e.delta %}
+            <span class="etapa__delta {% if e.melhor %}is-up{% else %}is-down{% endif %}">{{ e.delta }}</span>
+          {% endif %}
+        </div>
+      </div>
+      <div>
+        <div class="etapa__foot-label">Média histórica</div>
+        <div class="etapa__historica">{{ e.media_historica }}</div>
+      </div>
+    </div>
+  </article>
+  {% endfor %}

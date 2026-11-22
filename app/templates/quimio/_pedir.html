@@ -1,0 +1,13 @@
+{# "Pedir as próximas N": quantas das aplicações ainda não pedidas viram
+   solicitação agora, na ordem (a 3ª, depois a 4ª...). POST /quimio/<codigo>/pedir
+   {quantidade} — ver quimio-tratamento.js. Usado no topo e no bloco das não
+   pedidas; `_pedir_id` separa os dois. #}
+<form class="qt-pedir js-qt-pedir" data-codigo="{{ t.Codigo }}" data-faltam="{{ resumo.faltam_solicitar }}">
+  <label class="qt-pedir__rot" for="{{ _pedir_id }}">Pedir</label>
+  <select id="{{ _pedir_id }}" class="field qt-pedir__qtd" aria-label="Quantas aplicações pedir agora">
+    {% for n in range(1, resumo.faltam_solicitar + 1) %}
+    <option value="{{ n }}" {% if n == resumo.faltam_solicitar %}selected{% endif %}>{{ n }} aplicaç{{ 'ão' if n == 1 else 'ões' }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn btn--primary btn--sm" title="Cria uma guia por aplicação escolhida, em Solicitação Recebida">Pedir ao convênio</button>
+</form>

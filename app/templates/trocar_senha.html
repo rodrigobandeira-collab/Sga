@@ -1,0 +1,51 @@
+{% extends "base_sga.html" %}
+{% set active = 'trocar_senha' %}
+{% block title %}Trocar senha · SGA Max Day{% endblock %}
+
+{% block head %}
+<style>
+  .ts-card { max-width: 420px; padding: 20px 22px; }
+  .ts-card:hover { box-shadow: none; border-color: var(--border); }
+  .ts-campo { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .ts-campo .field { font-weight: 400; }
+  .ts-dica { font-size: 12px; color: var(--ink-3); margin: -8px 0 16px; }
+  .ts-msg { max-width: 420px; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
+  .ts-msg--erro { background: #fdf2f1; border: 1px solid #e6a79d; color: #8a2a1f; }
+  .ts-msg--ok { background: #effaf3; border: 1px solid #9fd8b4; color: #14532d; }
+  .ts-msg--info { background: #eef5ff; border: 1px solid #b6d0f5; color: #1e3a6e; }
+</style>
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Trocar senha</h1>
+      <p class="page-lead">Senha de acesso ao SGA{% if login %} do usuário <b>{{ login }}</b>{% endif %}.</p>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if erro %}<p class="ts-msg ts-msg--erro" role="alert">{{ erro }}</p>{% endif %}
+{% if ok %}<p class="ts-msg ts-msg--ok" role="status">{{ ok }}</p>{% endif %}
+
+{% if tem_local %}
+<form method="post" class="card ts-card" autocomplete="off">
+  <label class="ts-campo">Senha atual
+    <input class="field" type="password" name="atual" required autocomplete="current-password" autofocus>
+  </label>
+  <label class="ts-campo">Nova senha
+    <input class="field" type="password" name="nova" required minlength="6" autocomplete="new-password">
+  </label>
+  <p class="ts-dica">Pelo menos 6 caracteres.</p>
+  <label class="ts-campo">Confirme a nova senha
+    <input class="field" type="password" name="confirma" required minlength="6" autocomplete="new-password">
+  </label>
+  <button type="submit" class="btn btn--primary">Salvar nova senha</button>
+</form>
+{% else %}
+<p class="ts-msg ts-msg--info">Você entra no SGA com a senha do MV. Para trocá-la, altere a senha no próprio MV.</p>
+{% endif %}
+{% endblock %}

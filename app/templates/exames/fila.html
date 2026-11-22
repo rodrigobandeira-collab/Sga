@@ -1,14 +1,23 @@
 {% extends "base_sga.html" %}
+{% set _agenda_mapa = request.args.get('agenda') != 'antiga' %}
 {% import '_macros/fmt.html' as fmt %}
 {% set active = 'agendar_exames' if endpoint == 'exames.fila_agendamento' else 'exames' %}
-{% block title %}{{ titulo or 'Fila de Exames' }} · SGA{% endblock %}
+{% block title %}{{ titulo or 'Fila de Exames' }} · SGA Max Day{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css', v='20261026a') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css', v='20261023a') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-comentarios.css') }}">
+{# Modal de agendar: o mapa de vagas (novo) ou o de selects (antigo, com
+   ?agenda=antiga). Só um dos dois entra na página: os dois abrem pelo mesmo
+   botão .js-agendar-mv. #}
+{# modal-agendar-mv.css entra SEMPRE: além do modal antigo, é dele que vêm as
+   classes agmv-* do Agendamento avulso, que está na página nos dois modos.
+   Enquanto este arquivo era condicional, o avulso ficava sem estilo nenhum e
+   aparecia como um formulário solto no fim da página. #}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-agendar-mv.css') }}">
+{% if _agenda_mapa %}<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-agendar-mapa.css', v='20261009a') }}">{% endif %}
 {% endblock %}
 
 {% block header %}
@@ -141,7 +150,7 @@
 {% include 'componentes/modal_anexos.html' %}
 {% include 'partials/modal_pendencia.html' %}
 {% include 'componentes/modal_lembrete.html' %}
-{% include 'exames/_modal_agendar_mv.html' %}
+{% if _agenda_mapa %}{% include 'exames/_modal_agendar_mapa.html' %}{% else %}{% include 'exames/_modal_agendar_mv.html' %}{% endif %}
 {% include 'exames/_modal_avulso.html' %}
 
 {# Mesmo modal da tela de cirurgias (css/modal-status.css). As opções são
@@ -162,7 +171,13 @@
         <div class="mst-corpo">
             <label class="mst-rotulo" for="selectStatus">Próxima etapa</label>
             <select id="selectStatus" class="mst-select"></select>
-            <p class="mst-nota">O pedido inteiro muda de etapa, com todos os exames dele.</p>
+            {# Pedido com mais de um exame: escolhe quais mudam de etapa. Os que
+               ficarem desmarcados continuam aqui, num card só deles. #}
+            <div id="mst-exames" hidden>
+                <span class="mst-rotulo mst-rotulo--espaco">Exames que mudam de etapa</span>
+                <div class="mst-exames__lista" id="mst-exames-lista"></div>
+            </div>
+            <p class="mst-nota" id="mst-nota">O pedido inteiro muda de etapa, com todos os exames dele.</p>
         </div>
 
         <footer class="mst-rodape">
@@ -186,10 +201,10 @@ window.EXAMES_DESFAZER_URL = "/exames/desfazer";
 </script>
 <script src="{{ url_for('static', filename='js/comentarios.js') }}" defer></script>
 <script src="{{ url_for('static', filename='js/modal_anexos.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/lembretes.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/fila-exames.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/lembretes.js', v='20260930a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/fila-exames.js', v='20261023a') }}" defer></script>
 <script src="{{ url_for('static', filename='js/detalhe-exames.js') }}" defer></script>
 <script src="{{ url_for('static', filename='js/infinite-scroll.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/agendar-mv-exame.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/avulso-exame.js') }}" defer></script>
+{% if _agenda_mapa %}<script src="{{ url_for('static', filename='js/agendar-mv-mapa.js', v='20261009a') }}" defer></script>{% else %}<script src="{{ url_for('static', filename='js/agendar-mv-exame.js') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='js/avulso-exame.js', v='20261023h') }}" defer></script>
 {% endblock %}

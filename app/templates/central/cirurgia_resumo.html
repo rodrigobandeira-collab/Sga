@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resumo da cirurgia · aviso {{ cd_aviso }}</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/maxday-simbolo.png') }}">
+<style>
+  :root { --ink: #1f2933; --ink-2: #52606d; --line: #d9dee4; --bg: #ffffff; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.45 "IBM Plex Sans", system-ui, sans-serif; }
+  .pag { max-width: 820px; margin: 0 auto; padding: 24px 16px 40px; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
+           border-bottom: 2px solid var(--ink); padding-bottom: 10px; margin-bottom: 16px; }
+  h1 { font-size: 18px; margin: 0 0 2px; }
+  .sub { color: var(--ink-2); }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2);
+       margin: 18px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+  dl { display: grid; grid-template-columns: 170px 1fr; gap: 4px 12px; margin: 0; }
+  dt { color: var(--ink-2); }
+  dd { margin: 0; font-weight: 500; }
+  .alertas span { display: inline-block; border: 1px solid var(--ink); border-radius: 999px; padding: 1px 8px; margin: 0 4px 4px 0; font-size: 12px; }
+  .acoes { margin-top: 24px; display: flex; gap: 8px; }
+  button { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  .assin { margin-top: 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+  .assin div { border-top: 1px solid var(--ink); padding-top: 4px; text-align: center; color: var(--ink-2); }
+  @media (max-width: 560px) { dl { grid-template-columns: 1fr; } .assin { grid-template-columns: 1fr; } }
+  @media print { .acoes { display: none; } .pag { padding: 0; } }
+</style>
+</head>
+<body>
+<div class="pag">
+{% if not c %}
+  <h1>Cirurgia não encontrada</h1>
+  <p class="sub">O aviso nº {{ cd_aviso }} não está no mapa deste dia.</p>
+{% else %}
+  <header>
+    <div>
+      <h1>Resumo da cirurgia</h1>
+      <div class="sub">MAX DAY HOSPITAL · aviso nº {{ c.COD }}{% if c.ATENDIMENTO %} · atendimento {{ c.ATENDIMENTO }}{% endif %}</div>
+    </div>
+    <div class="sub">Impresso em {{ agora.strftime('%d/%m/%Y %H:%M') }}</div>
+  </header>
+
+  <h2>Agenda</h2>
+  <dl>
+    <dt>Data</dt><dd>{{ c.DIA.strftime('%d/%m/%Y') }}</dd>
+    <dt>Horário</dt><dd>{{ c.HORA }}–{{ c.FIM }} ({{ c.DURACAO }})</dd>
+    <dt>Sala</dt><dd>{{ c.SALA_NOME }}{% if c.CENTRO_NOME %} · {{ c.CENTRO_NOME|title }}{% endif %}</dd>
+    <dt>Situação no MV</dt><dd>{{ c.SITUACAO_NOME }}</dd>
+    {% if fase %}<dt>Etapa no SGA</dt><dd>{{ fase.status }} (solicitação {{ fase.sid }})</dd>{% endif %}
+    <dt>Caráter</dt><dd>{{ c.NATUREZA_NOME }}</dd>
+    <dt>Regime</dt><dd>{{ 'Ambulatorial' if c.SN_AMBULATORIAL == 'S' else 'Internação / hospital-dia' }}</dd>
+  </dl>
+
+  <h2>Paciente</h2>
+  <dl>
+    <dt>Nome</dt><dd>{{ c.PACIENTE }}</dd>
+    {% if c.NASCIMENTO_TXT %}<dt>Nascimento</dt><dd>{{ c.NASCIMENTO_TXT }}{% if c.IDADE is not none %} ({{ c.IDADE }} anos){% endif %}</dd>{% endif %}
+    {% if c.CD_PACIENTE %}<dt>Prontuário</dt><dd>{{ c.CD_PACIENTE }}</dd>{% endif %}
+    <dt>Convênio</dt><dd>{{ c.CONVENIO or '—' }}</dd>
+  </dl>
+
+  <h2>Cirurgia e equipe</h2>
+  <dl>
+    <dt>Procedimento(s)</dt><dd>{{ c.PROCEDIMENTOS or '—' }}</dd>
+    <dt>Cirurgião</dt><dd>{{ c.CIRURGIAO or '—' }}{% if c.CRM %} · CRM {{ c.CRM }}{% endif %}</dd>
+    <dt>Anestesista</dt><dd>{{ pre.Anestesista or c.ANESTESISTA or '—' }}</dd>
+    {% if pre.Instrumentador %}<dt>Instrumentador</dt><dd>{{ pre.Instrumentador }}</dd>{% endif %}
+    {% if pre.Circulante %}<dt>Circulante</dt><dd>{{ pre.Circulante }}</dd>{% endif %}
+    {% if pre.FornecedorOpme %}<dt>Fornecedor OPME</dt><dd>{{ pre.FornecedorOpme }}</dd>{% endif %}
+    {% if pre.Quarto %}<dt>Quarto</dt><dd>{{ pre.Quarto }}</dd>{% endif %}
+    {% if pre.TipoLeito %}<dt>Tipo de leito</dt><dd>{{ pre.TipoLeito }}</dd>{% endif %}
+  </dl>
+
+  {% if alertas %}
+  <h2>Atenção</h2>
+  <div class="alertas">{% for a in alertas %}<span>{{ a }}</span>{% endfor %}</div>
+  {% endif %}
+
+  {% if c.OBS or pre.Observacoes %}
+  <h2>Observações</h2>
+  {% if c.OBS %}<p>{{ c.OBS }}</p>{% endif %}
+  {% if pre.Observacoes %}<p>{{ pre.Observacoes }}</p>{% endif %}
+  {% endif %}
+
+  <div class="assin"><div>Responsável pelo agendamento</div><div>Centro cirúrgico</div></div>
+  <div class="acoes"><button type="button" onclick="window.print()">Imprimir</button>
+    <button type="button" onclick="window.close()">Fechar</button></div>
+{% endif %}
+</div>
+</body>
+</html>

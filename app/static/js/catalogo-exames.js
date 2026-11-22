@@ -248,7 +248,7 @@
     --------------------------------------------------------------------- */
     raiz.querySelectorAll(".exame-row").forEach(function (row) {
         row.addEventListener("click", function (ev) {
-            if (ev.target.closest(".exame-check")) { return; }   // tem handler próprio
+            if (ev.target.closest(".exame-check, .flx-switch")) { return; }   // têm handler próprio
             abrir(row);
         });
 
@@ -302,5 +302,138 @@
     document.getElementById("conv-concluir").addEventListener("click", fechar);
     document.addEventListener("keydown", function (ev) {
         if (ev.key === "Escape" && !painel.hidden) { fechar(); }
+    });
+})();
+
+/* -----------------------------------------------------------------------------
+   Fluxo: liga/desliga exame e grupo de procedimento
+   Desligado não entra na fila (nem autorização, nem agendar direto). A chave do
+   exame vale para todos os códigos do exame unificado; a do grupo, para o grupo
+   inteiro, inclusive o que o MV trouxer depois — por isso recarrega a tela.
+----------------------------------------------------------------------------- */
+(function () {
+    "use strict";
+
+    async function postar(url, corpo) {
+        var res = await fetch(url, {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(corpo)
+        });
+        var dados = await res.json().catch(function () { return {}; });
+        if (!res.ok) { throw new Error(dados.error || "Não foi possível salvar."); }
+        return dados;
+    }
+
+    document.addEventListener("change", async function (ev) {
+        var chave = ev.target.closest(".fluxo-exame");
+        if (!chave) { return; }
+        var linha = chave.closest("[data-exame]");
+        var ativo = chave.checked;
+        chave.disabled = true;
+        try {
+            var dados = await postar("/exames/catalogo/" + linha.dataset.exame + "/fluxo", { ativo: ativo });
+            (dados.exames || [linha.dataset.exame]).forEach(function (id) {
+                document.querySelectorAll('.exame-row[data-exame="' + id + '"]').forEach(function (r) {
+                    r.classList.toggle("is-fora", !ativo);
+                    var c = r.querySelector(".fluxo-exame");
+                    if (c) { c.checked = ativo; }
+                });
+            });
+            var n = (dados.exames || []).length;
+            window.avisar((ativo ? "Voltou para o fluxo" : "Saiu do fluxo") +
+                          (n > 1 ? " (" + n + " códigos do MV)." : "."));
+        } catch (err) {
+            chave.checked = !ativo;
+            window.avisar(err.message || "Erro de conexão.");
+        } finally {
+            chave.disabled = false;
+        }
+    });
+
+    // Em massa: os exames da lista (filtros atuais) ou os de um grupo.
+    async function examesEmMassa(corpo, ativo, rotulo, botao) {
+        var ok = await window.confirmar({
+            titulo: (ativo ? "Habilitar " : "Desabilitar ") + rotulo + "?",
+            texto: ativo ? "Voltam para o fluxo com as regras de convênio que já tinham."
+                         : "Saem da fila: nem autorização, nem agendar direto. As regras por convênio ficam guardadas.",
+            perigo: !ativo, ok: ativo ? "Habilitar" : "Desabilitar"
+        });
+        if (!ok) { return; }
+        botao.disabled = true;
+        try {
+            corpo.ativo = ativo;
+            var massa = document.getElementById("flx-massa");
+            await postar(massa ? massa.dataset.url : "/exames/catalogo/fluxo/massa", corpo);
+            location.reload();
+        } catch (err) {
+            botao.disabled = false;
+            window.avisar(err.message || "Erro de conexão.");
+        }
+    }
+
+    var barra = document.getElementById("flx-massa");
+    if (barra) {
+        barra.addEventListener("click", function (ev) {
+            var b = ev.target.closest(".flx-massa__btn");
+            if (!b) { return; }
+            var n = +barra.dataset.total;
+            examesEmMassa({ q: barra.dataset.q, tipo: barra.dataset.tipo, grupo: barra.dataset.grupo,
+                            fluxo: barra.dataset.fluxo, marcados: !!barra.dataset.marcados },
+                          b.dataset.ativo === "1",
+                          n + " exame" + (n !== 1 ? "s" : "") + " desta lista", b);
+        });
+    }
+
+    var grupos = document.getElementById("grp-fluxo");
+    if (!grupos) { return; }
+    grupos.addEventListener("click", async function (ev) {
+        var b = ev.target.closest(".grp-exames, .grp-todos");
+        if (!b) { return; }
+        var ativo = b.dataset.ativo === "1";
+        if (b.classList.contains("grp-exames")) {
+            var g = b.closest("[data-grupo]").dataset.grupo;
+            examesEmMassa({ grupo: g }, ativo, "todos os exames do grupo " + g, b);
+            return;
+        }
+        var ok = await window.confirmar({
+            titulo: (ativo ? "Habilitar" : "Desabilitar") + " todos os grupos de procedimento?",
+            texto: ativo ? "Todos os grupos voltam para o fluxo. Exames desligados um a um continuam desligados."
+                         : "Nenhum pedido de exame entra mais na fila até um grupo ser religado.",
+            perigo: !ativo, ok: ativo ? "Habilitar todos" : "Desabilitar todos"
+        });
+        if (!ok) { return; }
+        b.disabled = true;
+        try {
+            await postar(grupos.dataset.url, { todos: true, ativo: ativo });
+            location.reload();
+        } catch (err) {
+            b.disabled = false;
+            window.avisar(err.message || "Erro de conexão.");
+        }
+    });
+    grupos.addEventListener("change", async function (ev) {
+        var chave = ev.target.closest(".fluxo-grupo");
+        if (!chave) { return; }
+        var item = chave.closest("[data-grupo]");
+        var ativo = chave.checked;
+        if (!ativo) {
+            var ok = await window.confirmar({
+                titulo: "Tirar o grupo " + item.dataset.grupo + " do fluxo?",
+                texto: "Nenhum pedido de exame deste grupo entra mais na fila, nem para " +
+                       "autorização nem para agendar. As regras por convênio ficam guardadas.",
+                perigo: true, ok: "Tirar do fluxo"
+            });
+            if (!ok) { chave.checked = true; return; }
+        }
+        chave.disabled = true;
+        try {
+            await postar(grupos.dataset.url, { grupo: item.dataset.grupo, ativo: ativo });
+            location.reload();
+        } catch (err) {
+            chave.checked = !ativo;
+            chave.disabled = false;
+            window.avisar(err.message || "Erro de conexão.");
+        }
     });
 })();

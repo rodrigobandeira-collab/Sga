@@ -1,27 +1,36 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" translate="no">
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate">
 <title>Orçamento {{ o.numero }} — {{ o.paciente }}</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/maxday-simbolo.png') }}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento-print.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento-print.css', v='20260929a') }}">
 </head>
 <body>
 <div class="no-print barra-print">
-  <a class="btn" href="{{ url_for('agenda.agenda') }}">Voltar</a>
+  <a class="btn" href="{{ voltar_url or url_for('orcamento.consulta') }}">Voltar</a>
+  {% if pode_editar %}
+  <a class="btn" href="{{ url_for('orcamento.editar', numero=numero) }}">Editar</a>
+  {% endif %}
   <button class="btn btn--primary" onclick="window.print()">Imprimir / salvar PDF</button>
 </div>
 
 <section class="folha">
+  {# Marca d'água: a logo vertical, clarinha, atrás de todo o conteúdo. Na
+     impressão ela fica fixa e se repete em cada página. #}
+  <img class="folha__marca-dagua" src="{{ url_for('static', filename='img/maxday-logo-vertical.png') }}" alt="" aria-hidden="true">
   <header class="folha__topo">
     <div class="timbre">
-      <img src="{{ url_for('static', filename='img/sga-symbol.png') }}" alt="Max Day" width="40" height="40">
+      <img class="timbre__logo" src="{{ url_for('static', filename='img/maxday-logo-horizontal.png') }}" alt="Max Day Hospital">
       <div>
-        <div class="timbre__nome">Max Day Hospital</div>
         <div class="timbre__linha">Central de Orientação Cirúrgica · CNPJ {{ empresa.cnpj }}</div>
-        <div class="timbre__linha">{{ empresa.endereco }} · {{ empresa.telefone }}</div>
+        {% if empresa.endereco or empresa.telefone %}
+        <div class="timbre__linha">{{ [empresa.endereco, empresa.telefone]|select|join(' · ') }}</div>
+        {% endif %}
       </div>
     </div>
     <div class="folha__id">
@@ -123,8 +132,8 @@
       </div>
     </div>
     <div class="folha__rodape">
-      <span>Orçamento {{ o.numero }} · válido até {{ o.dt_validade }} · valores sujeitos a revisão após a validade</span>
-      <span>Max Day Hospital · Empresa 1</span>
+      <span>Orçamento {{ o.numero }} · válido até {{ o.dt_validade }} · valores sujeitos a revisão após a validade{% if criado_por %} · elaborado por {{ criado_por }}{% endif %}</span>
+      <span>Max Day Hospital</span>
     </div>
   </footer>
 </section>

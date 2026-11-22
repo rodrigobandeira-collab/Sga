@@ -77,7 +77,7 @@ def ler(caminho):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     caminho = Path(args[0]) if args else (
-        BASE / "Tabela de Preços Atualização SETEMBRO 2026.xlsx")
+        BASE / "dados" / "planilhas" / "Tabela de Preços Atualização SETEMBRO 2026.xlsx")
     if not caminho.exists():
         print(f"[ERRO] planilha não encontrada: {caminho}")
         return 1

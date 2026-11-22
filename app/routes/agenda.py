@@ -5,6 +5,9 @@ from flask_login import current_user
 from app.utils.decorators import login_required, perfil_required, bloquear_perfil_sus
 from app.utils.database import get_mysql_connection
 from app.utils.sus import adicionar_filtro_sus_where_clause
+from app.utils import tempos
+from app.services.helpers import (calcular_duracao_etapas_em_lote,
+                                  formatar_espera)
 from app.routes.auditoria import auditar_acao
 
 bp = Blueprint('agenda', __name__)
@@ -181,6 +184,14 @@ def agendar(codigo):
                                 'Agendamento realizado manualmente'
                             ))
 
+                            # Quem atende passa a ser o orientador da
+                            # solicitação, se ela ainda não tinha um.
+                            try:
+                                from app.utils import orientador as _orient
+                                _orient.vincular_se_vazio(cursor, consulta['SolicitacaoID'], orientador_id)
+                            except Exception as e:
+                                print(f"[AGENDA] orientador não vinculado: {e}")
+
                             # 3️⃣ Registrar na auditoria
                             auditar_acao(
                                 modulo="Agenda",
@@ -244,6 +255,7 @@ def agendar(codigo):
 # get_horarios
 # -------------------------
 @bp.route('/get_horarios/<int:orientador_id>/<data>')
+@login_required
 def get_horarios(orientador_id, data):
     conn = get_mysql_connection()
     cursor = conn.cursor(dictionary=True)
@@ -475,6 +487,11 @@ def realizar_encaixe(solicitacao_id):
             'Agendado',
             'Encaixe realizado manualmente'
         ))
+        try:
+            from app.utils import orientador as _orient
+            _orient.vincular_se_vazio(cursor, consulta['SolicitacaoID'], orientador_id)
+        except Exception as e:
+            print(f"[AGENDA] orientador não vinculado: {e}")
 
         # ----------------------------------------------------
         # 🔹 Registrar na auditoria (com nomes legíveis)
@@ -775,7 +792,6 @@ def tv_cirurgias_hoje():
             "Confirmado",
             "Confirmada",
             "Cirurgia Agendada",
-            "Cirurgia Confirmada",
         )
 
         placeholders_marcas = ','.join(['%s'] * len(marcas_permitidas))
@@ -997,6 +1013,11 @@ def reagendar():
             antigo.get('SolicitacaoProcedID'),
             antigo.get('Lateralidade')
         ))
+        try:
+            from app.utils import orientador as _orient
+            _orient.vincular_se_vazio(cursor, consulta_id, novo_orientador)
+        except Exception as e:
+            print(f"[AGENDA] orientador não vinculado: {e}")
 
         novo_id = cursor.lastrowid
 
@@ -1136,15 +1157,88 @@ def _ag_decorar(row):
         "status_tom": AG_TOM.get(status, "muted"),
         "acao_primaria": {"chave": chave, "label": label},
         "confirmado": status not in ("Aguardando",),
+        # Atendimento fechado: o que MUDA o atendimento fica bloqueado. Marcar
+        # "não compareceu" ou reagendar algo que já foi realizado não é uma
+        # correção, é uma contradição — e o histórico fica sem sentido.
+        # Consultar, anexar e registrar contato seguem liberados.
+        "bloqueado": status in ("Concluído", "Reagendado"),
         "duracao": "",
         "negociacao": None,
         # Orçamento gerado a partir deste agendamento (e o crédito dele, se já
         # existir). Preenchido em lote por _ag_orcamentos: uma consulta por card
         # deixaria a agenda com 30 idas ao banco por página.
         "orcamento": None,
+        # Etapa da solicitação (preenchida em lote por _ag_etapas).
+        "etapa": None,
         "anexos": "",
         "historico": [],
     }
+
+
+def _ag_etapas(cards):
+    """Decora os cards com a ETAPA atual da solicitação e há quanto está nela.
+
+    A agenda mostrava o status do ATENDIMENTO (aguardando / em atendimento /
+    concluído), que é sobre a orientação de hoje. Faltava a outra pergunta, a
+    que faz alguém ligar para o paciente: em que ponto do processo essa pessoa
+    está, e parada há quanto tempo.
+
+    Em lote, como o orçamento: uma consulta por card deixaria a agenda com
+    dezenas de idas ao banco por página.
+
+    O limite de alerta é o da ETAPA (Configurações › Tempos e alertas), não um
+    número único — "Documentação" e "Aguardando Autorização - Unimed" não têm o
+    mesmo ritmo.
+    """
+    ids = [c["codigo"] for c in cards if c.get("codigo")]
+    if not ids:
+        return cards
+
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        ph = ",".join(["%s"] * len(ids))
+        # Etapa atual = a de maior Posicao no histórico. É o mesmo critério da
+        # tela de Solicitações; ler de `autorizacao` traria a divergência de
+        # solicitações que só têm histórico.
+        cur.execute(f"""
+            SELECT h.SolicitacaoID, h.StatusID, sa.StatusNome,
+                   (SELECT MAX(s.ConvenioCod) FROM solicitacoes s
+                     WHERE s.SolicitacaoID = h.SolicitacaoID) AS ConvenioCod
+              FROM autorizacaostatushistorico h
+              JOIN (SELECT SolicitacaoID, MAX(Posicao) AS p
+                      FROM autorizacaostatushistorico
+                     WHERE SolicitacaoID IN ({ph})
+                     GROUP BY SolicitacaoID) u
+                ON u.SolicitacaoID = h.SolicitacaoID AND u.p = h.Posicao
+              LEFT JOIN statusautorizacao sa ON sa.StatusID = h.StatusID
+        """, ids)
+        etapa = {r["SolicitacaoID"]: r for r in cur.fetchall()}
+
+        duracoes = calcular_duracao_etapas_em_lote(ids, cur)
+        alertas = tempos.carregar(cur)
+    except Exception as e:
+        print(f"[AGENDA] etapa dos cards: {e}")
+        return cards
+    finally:
+        cur.close()
+        conn.close()
+
+    for c in cards:
+        info = etapa.get(c.get("codigo"))
+        if not info:
+            continue
+        _atual, _total, horas = duracoes.get(c["codigo"], ("-", "-", None))
+        limite = alertas.horas(info.get("StatusID"), info.get("ConvenioCod"))
+        c["etapa"] = {
+            "id": info.get("StatusID"),
+            "nome": info.get("StatusNome") or "Sem etapa",
+            "tempo": formatar_espera(horas * 3600) if horas is not None else "—",
+            "horas": horas,
+            "limite": limite,
+            "alerta": alertas.urgente(horas, info.get("StatusID"), info.get("ConvenioCod")),
+        }
+    return cards
 
 
 def _ag_orcamentos(cards):
@@ -1163,32 +1257,112 @@ def _ag_orcamentos(cards):
             "numero": r["numero"],
             "valor_fmt": _ag_brl(r["valor"]),
             "quantos": r["quantos"],
+            "cancelados": r.get("cancelados") or 0,
             "credito_id": r.get("credito_id"),
             "credito_status": r.get("credito_status"),
             "credito_tom": orcamento_credito.STATUS_TOM.get(r.get("credito_status"), "muted"),
             "credito_valor_fmt": _ag_brl(r["credito_valor"]) if r.get("credito_valor") is not None else None,
+            # Crédito vivo do PACIENTE somado — o que a tesouraria tem a receber
+            # dele, e não só o do último orçamento.
+            "credito_total": r.get("credito_total") or 0,
+            "credito_total_fmt": _ag_brl(r.get("credito_total") or 0),
+            "creditos_quantos": r.get("creditos_quantos") or 0,
+            "creditos_pagos": r.get("creditos_pagos") or 0,
         }
     return cards
 
 
-def _ag_base_where(dia, filtros):
-    """WHERE e params comuns: dia, marcas do usuário, busca, convênio."""
+def _ag_base_where(dia, filtros, com_dia=True):
+    """WHERE e params comuns: dia, marcas do usuário, busca, convênio, orientador.
+
+    com_dia=False deixa a data de fora — é o que o calendário do mês usa, para
+    o mapa de volumes responder aos mesmos filtros da lista em vez de contar o
+    mês inteiro sem filtro nenhum.
+    """
     marcas = [m for m in (session.get("marcas_permitidas") or []) if m]
-    where = ["DATE(a.DataAgendamento) = %s", "a.StatusAgendamento <> 'Cancelado'"]
-    params = [dia.isoformat()]
+    where = ["a.StatusAgendamento <> 'Cancelado'"]
+    params = []
+    if com_dia:
+        where.insert(0, "DATE(a.DataAgendamento) = %s")
+        params.append(dia.isoformat())
     if marcas:
         where.append("s.Marca IN (%s)" % ",".join(["%s"] * len(marcas)))
         params += marcas
     if filtros.get("q"):
-        where.append("(s.PacienteNome LIKE %s OR s.SolicitacaoID LIKE %s)")
-        params += ["%%%s%%" % filtros["q"], "%%%s%%" % filtros["q"]]
+        # O campo se anuncia como "paciente, código ou telefone": o telefone
+        # estava no texto do placeholder e não na consulta.
+        where.append("(s.PacienteNome LIKE %s OR s.SolicitacaoID LIKE %s"
+                     " OR s.PacienteTelefone LIKE %s)")
+        params += ["%%%s%%" % filtros["q"]] * 3
     if filtros.get("convenio"):
-        where.append("s.ConvenioNome = %s")
+        # Por código, não por nome: o <select> da tela sempre mandou o código
+        # (option value="{{ c.codigo }}"), então comparar com ConvenioNome nunca
+        # casava e o filtro devolvia lista vazia.
+        where.append("s.ConvenioCod = %s")
         params.append(filtros["convenio"])
+    if filtros.get("orientador"):
+        where.append("a.OrientadorID = %s")
+        params.append(filtros["orientador"])
     return where, params
 
 
-def _ag_listar(cur, dia, filtros, offset=0, limite=AG_PAGE):
+def _ag_opcoes(cur):
+    """Orientadores e convênios para os dois <select> do topo.
+
+    A rota mandava `orientadores=[]` e `convenios=[]` para o template: as duas
+    listas nasciam só com "Todos", não havia o que escolher, e por isso os
+    filtros "não funcionavam". As opções saem dos agendamentos que existem,
+    dentro das marcas do usuário — um convênio sem nenhuma agenda só ocuparia
+    espaço na lista.
+    """
+    marcas = [m for m in (session.get("marcas_permitidas") or []) if m]
+    onde, params = "", []
+    if marcas:
+        onde = " AND s.Marca IN (%s)" % ",".join(["%s"] * len(marcas))
+        params = marcas
+
+    cur.execute(f"""
+        SELECT DISTINCT o.OrientadorID AS codigo, o.OrientadorNome AS nome
+          FROM agendamentos a
+          JOIN orientadores o ON o.OrientadorID = a.OrientadorID
+          JOIN (SELECT DISTINCT SolicitacaoID, Marca FROM solicitacoes) s
+            ON s.SolicitacaoID = a.SolicitacaoID
+         WHERE o.OrientadorNome IS NOT NULL{onde}
+         ORDER BY o.OrientadorNome
+    """, params)
+    orientadores = cur.fetchall()
+
+    cur.execute(f"""
+        SELECT DISTINCT s.ConvenioCod AS codigo, s.ConvenioNome AS nome
+          FROM agendamentos a
+          JOIN (SELECT DISTINCT SolicitacaoID, ConvenioCod, ConvenioNome, Marca
+                  FROM solicitacoes) s ON s.SolicitacaoID = a.SolicitacaoID
+         WHERE s.ConvenioCod IS NOT NULL AND s.ConvenioCod <> 0
+           AND s.ConvenioNome IS NOT NULL{onde}
+         ORDER BY s.ConvenioNome
+    """, params)
+    convenios = cur.fetchall()
+    return orientadores, convenios
+
+
+# Teto de segurança da consulta do dia. Uma agenda de um dia tem dezenas de
+# linhas; o teto existe só para um filtro mal formado não varrer a tabela.
+AG_MAX_DIA = 2000
+
+
+def _ag_do_dia(cur, dia, filtros):
+    """TODAS as linhas do dia que passam pelos filtros, sem paginar.
+
+    Antes a paginação era feita no SQL (LIMIT 20) e o filtro por aba de status
+    era aplicado em Python DEPOIS. Resultado: escolher "Sem confirmação"
+    filtrava apenas as 20 linhas daquela página — a aba dizia 12 e a tela
+    mostrava 3 — e o "total" contava linhas de outros status.
+
+    O status não dá para calcular direto no SQL sem repetir a regra de
+    _ag_status em dois lugares, que é onde os dois lados começam a divergir.
+    Trazer o dia inteiro resolve os dois problemas de uma vez: contagem,
+    filtro e paginação passam a usar exatamente o mesmo critério.
+    """
     where, params = _ag_base_where(dia, filtros)
     cur.execute(f"""
         SELECT a.AgendamentoID, a.SolicitacaoID, a.OrientadorID, a.DataAgendamento,
@@ -1198,34 +1372,31 @@ def _ag_listar(cur, dia, filtros, offset=0, limite=AG_PAGE):
                o.OrientadorNome
           FROM agendamentos a
           JOIN (SELECT DISTINCT SolicitacaoID, PacienteNome, PacienteID, PacienteTelefone,
-                       ProcedimentoNome, MedicoNome, ConvenioNome, Marca
+                       ProcedimentoNome, MedicoNome, ConvenioCod, ConvenioNome, Marca
                   FROM solicitacoes) s ON s.SolicitacaoID = a.SolicitacaoID
           LEFT JOIN orientadores o ON o.OrientadorID = a.OrientadorID
          WHERE {' AND '.join(where)}
          ORDER BY a.DataAgendamento
-         LIMIT %s OFFSET %s
-    """, params + [limite, offset])
-    linhas = cur.fetchall()
-    cur.execute(f"""
-        SELECT COUNT(*) n FROM agendamentos a
-          JOIN (SELECT DISTINCT SolicitacaoID, PacienteNome, ConvenioNome, Marca
-                  FROM solicitacoes) s ON s.SolicitacaoID = a.SolicitacaoID
-         WHERE {' AND '.join(where)}
-    """, params)
-    total = (cur.fetchone() or {}).get("n", 0)
-    return linhas, total
+         LIMIT %s
+    """, params + [AG_MAX_DIA])
+    return cur.fetchall()
 
 
-def _ag_contagens(cur, dia, filtros):
-    f = dict(filtros); f["q"] = ""; f["convenio"] = filtros.get("convenio", "")
-    linhas, total = _ag_listar(cur, dia, f, offset=0, limite=1000)
+# Aba -> status mostrado no card. A aba "todos" não filtra.
+AG_ABA_STATUS = {"sem_confirmacao": "Aguardando", "em_atendimento": "Em atendimento",
+                 "concluido": "Concluído", "negociacao": "Em negociação"}
+
+
+def _ag_contar(cards):
+    """Contagem das abas a partir dos MESMOS cards que a tela vai mostrar."""
     c = {k: 0 for k, _ in AG_ABAS}
-    c["todos"] = total
+    c["todos"] = len(cards)
     c["aguardando"] = 0
-    for l in linhas:
-        st = _ag_status(l)
+    for a in cards:
+        st = a["status"]
         if st == "Aguardando":
-            c["sem_confirmacao"] += 1; c["aguardando"] += 1
+            c["sem_confirmacao"] += 1
+            c["aguardando"] += 1
         elif st == "Em atendimento":
             c["em_atendimento"] += 1
         elif st == "Concluído":
@@ -1236,14 +1407,18 @@ def _ag_contagens(cur, dia, filtros):
 
 
 def _ag_volumes(cur, ano, mes, filtros):
-    marcas = [m for m in (session.get("marcas_permitidas") or []) if m]
-    where = ["YEAR(a.DataAgendamento)=%s", "MONTH(a.DataAgendamento)=%s",
-             "a.StatusAgendamento <> 'Cancelado'"]
-    params = [ano, mes]
-    if marcas:
-        where.append("s.Marca IN (%s)" % ",".join(["%s"] * len(marcas))); params += marcas
+    """Quantidade por dia no calendário do mês, JÁ com os filtros da tela.
+
+    O parâmetro `filtros` sempre chegou aqui e não era usado: filtrar por um
+    convênio mudava a lista e deixava o calendário pintando o movimento do mês
+    inteiro, o que fazia os dois números se contradizerem na mesma tela.
+    """
+    where, params = _ag_base_where(None, filtros, com_dia=False)
+    where = ["YEAR(a.DataAgendamento)=%s", "MONTH(a.DataAgendamento)=%s"] + where
+    params = [ano, mes] + params
     cur.execute(f"""SELECT DAY(a.DataAgendamento) d, COUNT(*) n FROM agendamentos a
-                     JOIN (SELECT DISTINCT SolicitacaoID, Marca FROM solicitacoes) s
+                     JOIN (SELECT DISTINCT SolicitacaoID, PacienteNome, PacienteTelefone,
+                                  ConvenioCod, Marca FROM solicitacoes) s
                        ON s.SolicitacaoID=a.SolicitacaoID
                     WHERE {' AND '.join(where)} GROUP BY DAY(a.DataAgendamento)""", params)
     return {r["d"]: r["n"] for r in cur.fetchall()}
@@ -1307,10 +1482,15 @@ def _ag_historico(cur, agendamento_id):
 
 
 def _ag_usuario_nome():
+    # Sem o `or session.get("user")` que havia no fim: quando o cadastro não
+    # tem Nome, aquilo devolvia o DICT do usuário inteiro. Escrito num campo de
+    # texto do banco, vira "Python 'dict' cannot be converted to a MySQL type"
+    # — o mesmo erro que derrubava o Novo tratamento da quimio.
     return (session.get("UsuarioNome") or session.get("Nome")
             or session.get("nome_usuario") or session.get("nome")
             or (session.get("user", {}) or {}).get("Nome")
-            or session.get("user") or "Usuário")
+            or (session.get("user", {}) or {}).get("Login")
+            or "Usuário")
 
 
 @bp.route('/agenda')
@@ -1322,22 +1502,51 @@ def agenda():
         dia = datetime.strptime(request.args.get("data", ""), "%Y-%m-%d").date()
     except ValueError:
         dia = hoje
-    filtros = {"status": request.args.get("status", "todos"),
+    # .strip() em todos: o formulário manda "orientador=&convenio=" quando nada
+    # é escolhido, e uma string vazia tem de valer "sem filtro" — não virar
+    # "OrientadorID = ''", que zera a lista.
+    filtros = {"status": request.args.get("status", "todos") or "todos",
                "q": request.args.get("q", "").strip(),
-               "convenio": request.args.get("convenio", "")}
+               "orientador": request.args.get("orientador", "").strip(),
+               "convenio": request.args.get("convenio", "").strip()}
     offset = int(request.args.get("offset", 0) or 0)
+
+    # A busca dinâmica refaz a tela a cada 300ms de digitação. Ela pede a MESMA
+    # URL, e sem esta marca o sincronismo com o MV (Oracle) rodaria a cada
+    # tecla. Sincronizar é coisa de abrir a tela, não de filtrar o que já está
+    # nela.
+    eh_fetch = (request.headers.get("X-Requested-With") == "fetch"
+                or request.headers.get("X-Partial") == "1")
+
+    # Quem realiza ou cancela a cirurgia é o centro cirúrgico, no MV. Antes de
+    # desenhar a agenda, traz de lá o que mudou — só as que estão com cirurgia
+    # agendada, então é uma consulta curta.
+    try:
+        from app.utils import mv_status_cirurgia
+        resumo, erro_cir = ({}, None) if eh_fetch else mv_status_cirurgia.sincronizar()
+        if not erro_cir and resumo and (resumo["realizadas"] or resumo["canceladas"]):
+            flash(f"MV: {resumo['realizadas']} cirurgia(s) realizada(s) e "
+                  f"{resumo['canceladas']} cancelada(s) atualizadas aqui.")
+    except Exception as e:
+        print(f"[AGENDA] sincronismo de cirurgia: {e}")
 
     conn = get_mysql_connection(); cur = conn.cursor(dictionary=True)
     try:
-        linhas, total = _ag_listar(cur, dia, filtros, offset=offset)
-        agendamentos = _ag_orcamentos([_ag_decorar(l) for l in linhas])
-        # filtro por aba (status) — aplicado após decorar
-        aba = filtros["status"]
-        if aba != "todos":
-            alvo = {"sem_confirmacao": "Aguardando", "em_atendimento": "Em atendimento",
-                    "concluido": "Concluído", "negociacao": "Em negociação"}.get(aba)
-            agendamentos = [a for a in agendamentos if a["status"] == alvo]
-        contagens = _ag_contagens(cur, dia, filtros)
+        # Dia inteiro -> conta as abas -> filtra pela aba -> pagina. Nesta ordem:
+        # contar depois de paginar dava números que não batiam com a lista.
+        cards = [_ag_decorar(l) for l in _ag_do_dia(cur, dia, filtros)]
+        contagens = _ag_contar(cards)
+
+        alvo = AG_ABA_STATUS.get(filtros["status"])
+        if alvo:
+            cards = [a for a in cards if a["status"] == alvo]
+
+        total = len(cards)
+        # O orçamento é buscado só da página exibida: em lote, mas ainda assim
+        # uma consulta a mais por card que ninguém vai ver.
+        agendamentos = _ag_etapas(_ag_orcamentos(cards[offset:offset + AG_PAGE]))
+
+        orientadores, convenios = _ag_opcoes(cur)
         cal = _ag_calendario(cur, dia, filtros)
     finally:
         cur.close(); conn.close()
@@ -1378,7 +1587,7 @@ def agenda():
         propostas={"total_fmt": _ag_brl(0), "aceitas": 0, "recusadas": 0, "aguardando": 0},
         data_iso=dia.isoformat(), data_longa=_ag_data_longa(dia), hoje=hoje.isoformat(),
         ontem=(dia - timedelta(days=1)).isoformat(), amanha=(dia + timedelta(days=1)).isoformat(),
-        proximo_livre="", orientadores=[], convenios=[], **cal)
+        proximo_livre="", orientadores=orientadores, convenios=convenios, **cal)
 
 
 @bp.route('/agenda/<int:id>/detalhe')
@@ -1401,6 +1610,7 @@ def detalhe(id):
         if sel:
             sel["historico"] = _ag_historico(cur, id)
             _ag_orcamentos([sel])
+            _ag_etapas([sel])
     finally:
         cur.close(); conn.close()
     return render_template("agenda/_detalhe.html", selecionado=sel)
@@ -1422,6 +1632,16 @@ def acao_agenda(id):
         return redirect(request.referrer or url_for("agenda.agenda"))
     conn = get_mysql_connection(); cur = conn.cursor(dictionary=True)
     try:
+        # O botão bloqueado no card é conveniência; a regra tem de valer aqui.
+        # Um POST direto (ou uma tela aberta desde antes de concluir) passaria
+        # pela tela e reabriria um atendimento encerrado.
+        cur.execute("""SELECT StatusAgendamento, NovoAgendamentoID
+                         FROM agendamentos WHERE AgendamentoID=%s""", (id,))
+        atual = cur.fetchone() or {}
+        if _ag_status(atual) in ("Concluído", "Reagendado"):
+            flash("Atendimento já encerrado: não é possível alterá-lo.", "danger")
+            return redirect(request.referrer or url_for("agenda.agenda"))
+
         cur.execute("UPDATE agendamentos SET StatusAgendamento=%s WHERE AgendamentoID=%s",
                     (novo, id))
         cur.execute("SELECT SolicitacaoID FROM agendamentos WHERE AgendamentoID=%s", (id,))
@@ -1435,6 +1655,17 @@ def acao_agenda(id):
             print("[AGENDA] auditoria acao falhou:", e)
         conn.commit()
         flash(f"Atendimento marcado como {novo}.")
+
+        # O desfecho move a etapa da solicitação na hora: realizado segue para
+        # Documentação, falta volta para a fila. Sem isto, a pessoa só mudaria
+        # de etapa na próxima vez que alguém abrisse Solicitações.
+        try:
+            from app.utils import retorno_agenda
+            quantos, _ = retorno_agenda.aplicar(cur, conn)
+            if quantos:
+                flash("Etapa da solicitação atualizada automaticamente.")
+        except Exception as e:
+            print(f"[AGENDA] desfecho -> etapa: {e}")
     except Exception as e:
         conn.rollback(); flash(f"Erro ao atualizar: {e}", "danger")
     finally:

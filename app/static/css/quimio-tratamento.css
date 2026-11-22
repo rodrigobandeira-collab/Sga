@@ -1,0 +1,119 @@
+/* =============================================================================
+   Quimio ocular — tela do tratamento (templates/quimio/tratamento.html)
+   Classes qt-*. Bolinhas e selos vêm de quimio-lista.css (ql-bola, ql-selo);
+   o card da Autorização vem de sga.css.
+============================================================================= */
+.qt-topo { display: flex; flex-direction: column; gap: 10px; }
+.qt-trilha { font-size: 12.5px; color: var(--ink-3); }
+.qt-trilha a { color: var(--primary); }
+.qt-mono { font-family: var(--mono); }
+.qt-fraco { font-size: 12.5px; color: var(--label); }
+.qt-espaco { flex: 1; }
+.qt-rotulo { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--label); }
+.qt-quem { display: flex; align-items: flex-start; gap: 14px; }
+.qt-ini { width: 48px; height: 48px; border-radius: 50%; background: var(--primary); color: #fff; font-weight: 700; font-size: 16px;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.qt-quem__txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.qt-quem__txt .page-title { margin: 0; font-size: 20px; }
+.qt-meta { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); }
+.qt-etiquetas { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.qt-etq { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--divider); color: var(--ink-2); }
+.qt-olho { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 5px; background: #1c2126; color: #fff; font-family: var(--mono); }
+.qt-quem__acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+
+/* Pedir N aplicações */
+.qt-pedir { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.qt-pedir__rot { font-size: 12.5px; color: var(--ink-2); margin: 0; }
+.qt-pedir__qtd { height: 32px; padding: 0 8px; width: auto; }
+
+/* Régua */
+.qt-regua-caixa { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
+.qt-regua-topo { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.qt-prog { font-size: 22px; font-weight: 600; }
+.qt-prog span { font-size: 14px; font-weight: 400; color: var(--ink-3); }
+.qt-falta { font-size: 13px; font-weight: 600; color: var(--alert-ink); padding: 3px 10px; border-radius: 999px; background: #fff5f2; }
+.qt-previstas { margin: 0; }
+.qt-previstas[hidden] { display: none; }
+.qt-regua { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+.qt-passo { position: relative; }
+.qt-passo + .qt-passo::before { content: ""; position: absolute; top: 21px; right: 50%; width: 100%; height: 2px; background: #d7dbe1; }
+.qt-passo.is-nao_solicitada + .qt-passo::before, .qt-passo + .qt-passo.is-nao_solicitada::before { background: #f0c4bb; }
+.qt-passo__btn { position: relative; z-index: 1; width: 100%; border: 0; background: none; border-radius: 8px; padding: 6px 4px;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font: inherit; cursor: pointer; }
+.qt-passo__btn:hover, .qt-passo__btn.is-foco { background: var(--info-bg); }
+.qt-passo__btn:focus-visible { outline: none; box-shadow: var(--focus); }
+.qt-passo__btn strong { font-size: 12.5px; font-weight: 600; }
+.qt-bola { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; }
+.qt-bola.is-nao_solicitada { color: #af2c1f; background: #fff; }
+.qt-bola.is-em_triagem { color: #3d4a57; }
+.qt-bola.is-cancelada { color: var(--label); }
+
+/* Duas colunas */
+.qt-duas { display: flex; gap: 14px; align-items: flex-start; }
+.qt-aplic { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.qt-guia { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 10px; transition: box-shadow .15s; }
+.qt-guia.is-foco { box-shadow: 0 0 0 2px var(--primary); }
+.qt-guia--falta { border-style: dashed; border-color: #f0c4bb; }
+.qt-guia__topo { display: flex; align-items: center; gap: 12px; }
+.qt-guia__bolas { display: flex; gap: 4px; flex-shrink: 0; }
+.qt-guia__bolas .qt-bola { width: 26px; height: 26px; font-size: 11px; }
+.qt-guia--falta .qt-guia__bolas .ql-bola { width: 16px; height: 16px; }
+.qt-guia__txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.qt-guia__txt strong { font-size: 13.5px; font-weight: 600; }
+.qt-guia__dados { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding-top: 10px;
+  border-top: 1px solid #f2f3f5; font-size: 12.5px; }
+.qt-guia__dados dt { font-size: 11px; color: var(--label); }
+.qt-guia__dados dd { margin: 1px 0 0; font-weight: 600; }
+.qt-guia__nota { margin: 0; }
+.qt-guia__pe { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.qt-agendada { font-size: 12.5px; font-weight: 600; color: #4f2d9e; }
+.qt-cancelar { color: var(--alert-ink); font-size: 12.5px; }
+
+/* O card da Autorização dentro da guia: só etiquetas e botões. */
+.qt-guia__card.cards-grid { display: block; margin: 0; }
+.qt-guia__card .card { border: 0; box-shadow: none; padding: 0; background: none; max-width: none; }
+.qt-guia__card .card__head, .qt-guia__card .card__proc, .qt-guia__card .card__fields { display: none; }
+.qt-guia__card .card__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.qt-guia__card .card__actions .btn { flex: 0 0 auto; width: auto; min-width: 0; height: 32px; padding: 0 12px; }
+
+.qt-canceladas { font-size: 12.5px; color: var(--ink-3); }
+.qt-canceladas summary { cursor: pointer; }
+
+/* Histórico */
+.qt-hist { width: 380px; flex-shrink: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  position: sticky; top: 16px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; overflow: hidden; }
+.qt-hist__topo { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--divider); }
+.qt-hist__topo strong { font-size: 13.5px; font-weight: 600; }
+.qt-hist__vazio { margin: 0; padding: 16px; }
+.qt-linha { margin: 0; padding: 14px 16px; list-style: none; overflow: auto; }
+.qt-ev { position: relative; display: flex; gap: 12px; padding-bottom: 14px; transition: opacity .15s; }
+.qt-ev:not(:last-child)::before { content: ""; position: absolute; left: 4px; top: 14px; bottom: 0; width: 2px; background: var(--divider); }
+.qt-ev.is-apagado { opacity: .3; }
+.qt-ev__ponto { position: relative; z-index: 1; width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; flex-shrink: 0;
+  box-shadow: 0 0 0 3px var(--surface); background: var(--qm-tri, #5b6b7c); }
+.qt-ev.is-ok .qt-ev__ponto { background: #00723b; }
+.qt-ev.is-agd .qt-ev__ponto { background: #6a4bc4; }
+.qt-ev.is-aut .qt-ev__ponto { background: #2a75ba; }
+.qt-ev.is-ag .qt-ev__ponto { background: #c58a1e; }
+.qt-ev.is-alerta .qt-ev__ponto { background: #af2c1f; }
+.qt-ev__txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12.5px; }
+.qt-ev__txt > div { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.qt-ev__txt strong { font-size: 13px; font-weight: 600; }
+.qt-ev__txt time { font-size: 11.5px; color: var(--label); }
+.qt-ev__txt p { margin: 0; color: var(--ink-2); }
+
+@media (max-width: 1100px) {
+  .qt-duas { flex-direction: column; align-items: stretch; }
+  .qt-hist { width: auto; position: static; max-height: none; }
+  .qt-guia__dados { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qt-quem { flex-wrap: wrap; }
+}
+.qt-ciclo { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 5px; background: var(--info-bg); color: var(--info-ink); }
+
+/* Orçamentos da guia e o crédito de cada um */
+.qt-orcs { list-style: none; margin: 10px 0 0; padding: 10px 0 0; border-top: 1px dashed var(--border, #e2e5ea);
+           display: flex; flex-direction: column; gap: 6px; }
+.qt-orc { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+.qt-orc form { margin: 0; }
+.qt-orc.is-cancelado > a, .qt-orc.is-cancelado > span:not(.chip) { text-decoration: line-through; opacity: .6; }

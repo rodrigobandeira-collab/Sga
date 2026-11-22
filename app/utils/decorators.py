@@ -123,19 +123,28 @@ def login_required(f):
 # ======================================================
 # 🔹 Verifica se o perfil tem acesso ao módulo
 # ======================================================
-def perfil_required(modulo):
+def perfil_required(*modulos):
     """
-    Decorator que verifica se o usuário logado possui acesso ao módulo especificado.
+    Decorator que verifica se o usuário logado possui acesso ao módulo.
     Usa cache na sessão para evitar queries repetidas.
-    
+
     Args:
-        modulo: Nome do módulo a ser verificado (ex: "Solicitacao")
-    
+        *modulos: um ou mais módulos. Com mais de um, basta ter QUALQUER um —
+            é o caso das telas que servem os dois modos de trabalho, como
+            Orçamentos e Créditos, que valem tanto para cirurgia quanto para
+            exames. Quem não tem nenhum dos dois não entra.
+
     Exemplo:
         @perfil_required("Solicitacao")
-        def minha_rota():
-            ...
+        @perfil_required("Solicitacao", "Exames")
     """
+    # Compatibilidade: o corpo abaixo foi escrito para um módulo só. `modulo`
+    # segue existindo para as mensagens e para as exceções do perfil SUS, que
+    # olham o nome; `_tem_acesso` é quem decide.
+    modulo = modulos[0] if modulos else ""
+
+    def _tem_acesso(permitidos):
+        return any(m in permitidos for m in modulos)
     # Sentinela: a checagem devolve isto quando o acesso está liberado, em vez
     # de já chamar a rota. Ver o comentário em decorated_function.
     SEGUE = object()
@@ -159,13 +168,17 @@ def perfil_required(modulo):
                     return render_template("sem_perfil.html", usuario=session.get("user"))
 
                 # 3️⃣ Verifica cache na sessão primeiro
-                modulos_permitidos_cache = session.get("modulos_permitidos_cache", {})
+                # Sem cache entre páginas: o cache na sessão fazia mudança de
+                # perfil em Configurações só valer depois de sair e entrar de
+                # novo. A consulta é uma linha por módulo, pela chave do perfil.
+                session.pop("modulos_permitidos_cache", None)
+                modulos_permitidos_cache = {}
                 cache_key = f"perfil_{perfil_id}_modulos"
                 
                 # Se já temos os módulos em cache, usa direto
                 if cache_key in modulos_permitidos_cache:
                     modulos_permitidos = modulos_permitidos_cache[cache_key]
-                    if modulo in modulos_permitidos:
+                    if _tem_acesso(modulos_permitidos):
                         return SEGUE
                     else:
                         # Exceção: Perfil SUS ou Modo Médico pode acessar Histórico mesmo sem módulo atribuído
@@ -203,9 +216,6 @@ def perfil_required(modulo):
                 modulos_permitidos = [m["Modulo"] for m in modulos_db]
                 
                 # Armazena no cache da sessão
-                modulos_permitidos_cache[cache_key] = modulos_permitidos
-                session["modulos_permitidos_cache"] = modulos_permitidos_cache
-                session.modified = True
                 
                 cursor.close()
                 cursor = None
@@ -217,7 +227,7 @@ def perfil_required(modulo):
                 from app.utils.sus import usuario_tem_perfil_sus
                 tem_perfil_sus = usuario_tem_perfil_sus()
                 
-                if modulo not in modulos_permitidos:
+                if not _tem_acesso(modulos_permitidos):
                     from flask import request
                     # Se for perfil SUS e o módulo for Histórico, permite acesso
                     if tem_perfil_sus and modulo == "Historico":

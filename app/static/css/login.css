@@ -26,7 +26,9 @@
     color: var(--nav-ink);
 }
 
-.login-brand-top { display: flex; align-items: center; gap: 10px; }
+.login-brand-top { display: flex; align-items: center; gap: 12px; }
+.login-brand-logo { display: block; height: 36px; width: auto; }
+.login-brand-top .login-brand-name { padding-left: 12px; border-left: 1px solid rgba(255,255,255,.25); }
 
 .login-brand-name {
     color: #fff;
@@ -179,3 +181,8 @@
     .login-brand-title { font-size: 22px; }
     .login-steps { margin-top: 16px; }
 }
+
+/* ---------------------------------------------------------------- completar cadastro */
+.login-falta { margin-left: 6px; font-size: 11px; font-weight: 600; color: var(--alert-ink, #af2c1f); text-transform: none; letter-spacing: 0; }
+.login-field--falta .field { border-color: var(--alert-ink, #af2c1f); background: #fffafa; }
+.login-foot a { color: var(--ink-3, #6b7480); }

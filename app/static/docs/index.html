@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SGA · Sistema de Gestão Assistencial</title>
+<meta name="description" content="Documentação funcional do SGA — Sistema de Gestão Assistencial do Max Day Hospital.">
+<!-- Página pública, sem login. Não indexar: é documentação interna publicada
+     para facilitar o acesso da equipe, não conteúdo para buscador. -->
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/png" href="/static/img/maxday-simbolo.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); color-scheme: light; }
+  img { max-width: 100%; }
+  [hidden] { display: none !important; }
+</style>
+<style>
+  :root {
+    color-scheme: light;
+    --papel:      #f4f6f4;
+    --superficie: #ffffff;
+    --tinta:      #131a20;
+    --tinta-2:    #4d5860;
+    --tinta-3:    #7c868d;
+    --linha:      #dfe4e3;
+    --linha-forte:#c3cbc9;
+    --acento:     #175c8a;
+    --acento-sup: #e7f0f6;
+    --mv:         #0f766e;
+    --mv-sup:     #e3f2ef;
+    --ok:         #2f6b45;
+    --alerta:     #9a5b0c;
+    --alerta-sup: #fbf0dd;
+    --critico:    #a13023;
+
+    --display: 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+    --corpo:   'Source Sans 3', -apple-system, 'Segoe UI', sans-serif;
+    --mono:    'IBM Plex Mono', ui-monospace, 'Courier New', monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --papel:      #10161a;
+      --superficie: #171f24;
+      --tinta:      #e8edef;
+      --tinta-2:    #a7b2b8;
+      --tinta-3:    #7d888e;
+      --linha:      #2a343a;
+      --linha-forte:#3c4850;
+      --acento:     #6bb2dc;
+      --acento-sup: #17303f;
+      --mv:         #5cc4b3;
+      --mv-sup:     #12312c;
+      --ok:         #7fc79b;
+      --alerta:     #d9a352;
+      --alerta-sup: #33270f;
+      --critico:    #e08174;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --papel:      #10161a;
+    --superficie: #171f24;
+    --tinta:      #e8edef;
+    --tinta-2:    #a7b2b8;
+    --tinta-3:    #7d888e;
+    --linha:      #2a343a;
+    --linha-forte:#3c4850;
+    --acento:     #6bb2dc;
+    --acento-sup: #17303f;
+    --mv:         #5cc4b3;
+    --mv-sup:     #12312c;
+    --ok:         #7fc79b;
+    --alerta:     #d9a352;
+    --alerta-sup: #33270f;
+    --critico:    #e08174;
+  }
+
+  body {
+    margin: 0;
+    background: var(--papel);
+    color: var(--tinta);
+    font-family: var(--corpo);
+    font-size: 15.5px;
+    line-height: 1.6;
+  }
+  * { box-sizing: border-box; }
+
+  .envelope {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding-inline: 20px;
+    padding-block: 0 72px;
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 46px;
+    align-items: start;
+  }
+
+  /* ---------------------------------------------------------------- capa */
+  .capa {
+    grid-column: 1 / -1;
+    border-bottom: 2px solid var(--tinta);
+    padding-block: 52px 26px;
+  }
+  .capa__selo {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--mv);
+  }
+  .capa h1 {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: clamp(30px, 6vw, 50px);
+    line-height: 1.04;
+    letter-spacing: -.02em;
+    margin: 12px 0 0;
+    text-wrap: balance;
+  }
+  .capa__linha {
+    font-size: 17.5px;
+    color: var(--tinta-2);
+    max-width: 62ch;
+    margin: 14px 0 0;
+  }
+  .numeros {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+    gap: 1px;
+    margin-top: 30px;
+    background: var(--linha);
+    border: 1px solid var(--linha);
+  }
+  .numero { background: var(--superficie); padding: 13px 15px; }
+  .numero strong {
+    display: block;
+    font-family: var(--display);
+    font-size: 25px;
+    font-weight: 600;
+    letter-spacing: -.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .numero span {
+    font-size: 12px;
+    color: var(--tinta-3);
+    text-transform: uppercase;
+    letter-spacing: .05em;
+  }
+
+  /* --------------------------------------------------------------- índice */
+  .indice { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 22px); }
+  .indice__titulo {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--tinta-3);
+    margin-bottom: 10px;
+  }
+  .indice ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .indice a {
+    display: flex;
+    gap: 9px;
+    padding: 5px 0;
+    color: var(--tinta-2);
+    text-decoration: none;
+    font-size: 13.5px;
+    border-bottom: 1px solid transparent;
+  }
+  .indice a:hover { color: var(--acento); }
+  .indice a span { font-family: var(--mono); color: var(--tinta-3); font-size: 11.5px; }
+
+  /* -------------------------------------------------------------- seções */
+  .corpo { display: grid; gap: 54px; min-width: 0; }
+  section { scroll-margin-top: 24px; }
+  .secao__cabeca { border-top: 1px solid var(--tinta); padding-top: 14px; margin-bottom: 22px; }
+  .secao__n {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--mv);
+    letter-spacing: .1em;
+  }
+  h2 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 25px;
+    letter-spacing: -.015em;
+    margin: 4px 0 0;
+    text-wrap: balance;
+  }
+  .secao__sub { color: var(--tinta-2); margin: 8px 0 0; max-width: 66ch; }
+  h3 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 16.5px;
+    margin: 0 0 4px;
+    letter-spacing: -.005em;
+  }
+  p { margin: 0 0 12px; max-width: 68ch; }
+  p:last-child { margin-bottom: 0; }
+
+  /* --------------------------------------------------------------- cards */
+  .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(258px, 1fr)); gap: 14px; }
+  .modulo {
+    background: var(--superficie);
+    border: 1px solid var(--linha);
+    padding: 16px 17px;
+    display: grid;
+    gap: 6px;
+    align-content: start;
+  }
+  .modulo__topo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .modulo__chave {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--tinta-3);
+  }
+  .modulo p { font-size: 14px; color: var(--tinta-2); margin: 0; }
+  .modulo ul { margin: 4px 0 0; padding-left: 17px; font-size: 13.5px; color: var(--tinta-2); }
+  .modulo li { margin-bottom: 3px; }
+
+  /* -------------------------------------------------------------- tabelas */
+  .rolagem { overflow-x: auto; border: 1px solid var(--linha); background: var(--superficie); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--linha); vertical-align: top; }
+  thead th {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    color: var(--tinta-3);
+    font-weight: 500;
+    border-bottom: 1px solid var(--linha-forte);
+    white-space: nowrap;
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--tinta-3); white-space: nowrap; }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+
+  .marca {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 1px 7px;
+    border: 1px solid currentColor;
+    white-space: nowrap;
+  }
+  .marca--cir { color: var(--acento); }
+  .marca--exa { color: var(--mv); }
+  .marca--dois { color: var(--tinta-3); }
+  .marca--le { color: var(--tinta-2); }
+  .marca--grava { color: var(--critico); }
+
+  /* ---------------------------------------------------------------- nota */
+  .nota {
+    border-left: 3px solid var(--acento);
+    background: var(--acento-sup);
+    padding: 13px 16px;
+    font-size: 14.5px;
+  }
+  .nota--atencao { border-left-color: var(--alerta); background: var(--alerta-sup); }
+  .nota strong { font-family: var(--display); }
+
+  .lista-fluxo { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; background: var(--linha); border: 1px solid var(--linha); }
+  .lista-fluxo li { background: var(--superficie); padding: 13px 16px; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 14px; }
+  .lista-fluxo b { font-family: var(--mono); font-size: 12.5px; color: var(--mv); }
+  .lista-fluxo h3 { margin-bottom: 2px; }
+  .lista-fluxo p { font-size: 14px; color: var(--tinta-2); margin: 0; }
+
+  footer {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--linha-forte);
+    margin-top: 12px;
+    padding-top: 18px;
+    font-size: 13px;
+    color: var(--tinta-3);
+  }
+
+  @media (max-width: 860px) {
+    .envelope { grid-template-columns: minmax(0, 1fr); gap: 30px; }
+    .indice { position: static; border-bottom: 1px solid var(--linha); padding-bottom: 14px; }
+    .indice ol { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); display: grid; }
+  }
+</style>
+</head>
+<body>
+<div class="envelope">
+
+  <header class="capa">
+    <div class="capa__selo">Max Day Hospital · documentação funcional</div>
+    <h1>SGA — Sistema de Gestão Assistencial</h1>
+    <p class="capa__linha">
+      O SGA conduz o paciente do pedido médico até a cirurgia ou o exame realizado,
+      e conversa com o MV em cada passo em que o hospital precisa de registro oficial.
+      Este documento descreve tudo que o sistema faz hoje.
+    </p>
+    <div class="numeros">
+      <div class="numero"><strong>13</strong><span>módulos</span></div>
+      <div class="numero"><strong>2</strong><span>fluxos</span></div>
+      <div class="numero"><strong>36</strong><span>etapas</span></div>
+      <div class="numero"><strong>119</strong><span>regras de transição</span></div>
+      <div class="numero"><strong>238</strong><span>funções web</span></div>
+      <div class="numero"><strong>9</strong><span>integrações MV</span></div>
+    </div>
+  </header>
+
+  <nav class="indice" aria-label="Seções">
+    <div class="indice__titulo">Neste documento</div>
+    <ol>
+      <li><a href="#organizacao"><span>01</span> Como se organiza</a></li>
+      <li><a href="#modulos"><span>02</span> Os 13 módulos</a></li>
+      <li><a href="#caminho"><span>03</span> O caminho do paciente</a></li>
+      <li><a href="#etapas"><span>04</span> As 36 etapas</a></li>
+      <li><a href="#mv"><span>05</span> Integração com o MV</a></li>
+      <li><a href="#automacoes"><span>06</span> O que roda sozinho</a></li>
+      <li><a href="#controles"><span>07</span> Controle e segurança</a></li>
+    </ol>
+  </nav>
+
+  <main class="corpo">
+
+    <!-- ============================================================ 01 -->
+    <section id="organizacao">
+      <div class="secao__cabeca">
+        <div class="secao__n">01</div>
+        <h2>Como o sistema se organiza</h2>
+        <p class="secao__sub">
+          Duas operações diferentes convivem no mesmo sistema sem se misturar.
+        </p>
+      </div>
+
+      <div class="grade">
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Fluxo de Cirurgias</h3><span class="marca marca--cir">cirurgia</span></div>
+          <p>
+            Do pedido do médico à cirurgia realizada: documentação, autorização do convênio,
+            orçamento, crédito na tesouraria, agenda de orientação e aviso de cirurgia no MV.
+          </p>
+        </article>
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Fluxo de Exames</h3><span class="marca marca--exa">exames</span></div>
+          <p>
+            Fila de pedidos, catálogo de 376 exames, agendamento nas agendas do MV por
+            ordem de chegada e acompanhamento até o exame realizado.
+          </p>
+        </article>
+      </div>
+
+      <p style="margin-top:18px">
+        Cada pessoa vê apenas o fluxo do seu trabalho. O menu troca de categoria no topo,
+        e quem tem acesso a um só dos dois nunca vê o alternador. A separação não é apenas
+        visual: as etapas, as transições permitidas e as telas de configuração são
+        independentes entre os dois lados.
+      </p>
+    </section>
+
+    <!-- ============================================================ 02 -->
+    <section id="modulos">
+      <div class="secao__cabeca">
+        <div class="secao__n">02</div>
+        <h2>Os 13 módulos</h2>
+        <p class="secao__sub">
+          Cada módulo é liberado por perfil. Um perfil sem o módulo não vê o item no menu
+          nem consegue abrir a tela por link direto.
+        </p>
+      </div>
+
+      <div class="grade">
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Painel</h3><span class="modulo__chave">Painel</span></div>
+          <p>Visão do dia e do período, com indicadores e funil por etapa.</p>
+          <ul>
+            <li>Painel geral: cirurgias ou exames do dia, convênios, série histórica</li>
+            <li>Painel por etapa: quanto há parado em cada ponto e há quanto tempo</li>
+            <li>Modo TV em tela cheia, com atualização automática a cada minuto</li>
+            <li>Exportação em CSV</li>
+          </ul>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Solicitações</h3><span class="modulo__chave">Solicitacao</span></div>
+          <p>A fila de entrada. É onde o pedido chega e começa a andar.</p>
+          <ul>
+            <li>Cards ou tabela, com busca por paciente, prontuário ou nº da solicitação</li>
+            <li>Filtros por empresa, médico, marca e convênio</li>
+            <li>Inclusão manual de paciente externo e de pedido SUS</li>
+            <li>Alerta de tempo parado, configurável por etapa</li>
+            <li>Devolução automática da agenda, em vermelho e no topo</li>
+          </ul>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Autorização</h3><span class="modulo__chave">Autorizacao</span></div>
+          <p>O trâmite com o convênio, da documentação à liberação.</p>
+          <ul>
+            <li>Abas por etapa, montadas pela configuração de cada tela</li>
+            <li>Mover etapa com validação das transições permitidas</li>
+            <li>Anexos obrigatórios por tipo e por convênio</li>
+            <li>Comentários, pendências e tratativas</li>
+            <li>Trilha completa em auditoria</li>
+          </ul>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Autorização Orientador</h3><span class="modulo__chave">AutorizacaoOrientador</span></div>
+          <p>A mesma guia, na visão de quem orienta o paciente — com as etapas que interessam a ele.</p>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Agenda</h3><span class="modulo__chave">Agenda</span></div>
+          <p>A agenda de orientação: quem vem hoje, em que horário e em que ponto do processo está.</p>
+          <ul>
+            <li>Linha do tempo do dia, com calendário do mês ao lado</li>
+            <li>Busca e filtros dinâmicos, sem recarregar a página</li>
+            <li>Etapa da solicitação e tempo parado em cada card</li>
+            <li>Registro de contato, anexos, reagendamento e falta</li>
+            <li>Orçamentos do atendimento e crédito do paciente</li>
+            <li>Atendimento concluído fica bloqueado para edição</li>
+          </ul>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Mapa cirúrgico</h3><span class="modulo__chave">MapaCirurgico</span></div>
+          <p>O centro cirúrgico como ele está no MV: salas, horários e sobreposições, lado a lado.</p>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Orçamentos</h3><span class="modulo__chave">Orcamentos</span></div>
+          <p>Orçamento particular do paciente, gravado no MV e vinculado ao agendamento.</p>
+          <ul>
+            <li>Itens por tipo: pacote, procedimento, honorário e OPME</li>
+            <li>Tabela de preços própria; OPME vem do cadastro do MV</li>
+            <li>Consulta, reimpressão e cancelamento</li>
+            <li>Separado por fluxo: orçamento de cirurgia não aparece em exames</li>
+          </ul>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Créditos (tesouraria)</h3><span class="modulo__chave">Creditos</span></div>
+          <p>A ordem de pagamento gerada a partir do orçamento, para o paciente quitar na tesouraria.</p>
+          <ul>
+            <li>Gera contrato de adiantamento e conta a receber no MV</li>
+            <li>Traz o número do contas a receber para identificação</li>
+            <li>A baixa é feita na tesouraria, pelo MV; o status volta para o SGA</li>
+            <li>Cancelamento com registro de motivo</li>
+          </ul>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Exames</h3><span class="modulo__chave">Exames</span></div>
+          <p>Fila, agendamento e catálogo dos exames.</p>
+          <ul>
+            <li>Fila de liberados e fila de "para agendar"</li>
+            <li>Agendamento no MV com dia e turno únicos para todos os exames do pedido</li>
+            <li>Opção de separar o agendamento em dias diferentes</li>
+            <li>Catálogo com 376 exames e a demanda completa</li>
+          </ul>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Central de Agendamento</h3><span class="modulo__chave">Central</span></div>
+          <p>As escalas e o mapa de agenda do MV, como a central de agendamento os enxerga.</p>
+          <ul>
+            <li>Escalas por recurso, setor e prestador</li>
+            <li>Mapa por recurso ou por médico, com filtro encadeado</li>
+            <li>Mapa cirúrgico em visão de período</li>
+          </ul>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Histórico</h3><span class="modulo__chave">Historico</span></div>
+          <p>Toda a vida da solicitação: cada etapa, quando entrou, quanto ficou e quem moveu.</p>
+          <ul>
+            <li>Busca dinâmica conforme se digita</li>
+            <li>Cabeçalho e colunas fixos; só a lista rola</li>
+            <li>Gaveta lateral com etapas, comentários e anexos</li>
+          </ul>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Relatórios</h3><span class="modulo__chave">Relatorios</span></div>
+          <p>Relatórios prontos, com exportação em Excel e PDF.</p>
+          <ul>
+            <li>Funil por etapa</li>
+            <li>Taxa de aprovação por convênio</li>
+            <li>Exigências em aberto</li>
+            <li>Paradas há mais de X dias</li>
+          </ul>
+        </article>
+
+        <article class="modulo">
+          <div class="modulo__topo"><h3>Configurações</h3><span class="modulo__chave">Configuracoes</span></div>
+          <p>Onde a operação ajusta o sistema sem depender de TI.</p>
+          <ul>
+            <li>Usuários, perfis e acesso a Cirurgias / Exames</li>
+            <li>Vínculo com orientador, médico, autorizador e matrícula do MV</li>
+            <li>Status, transições e etapas por tela</li>
+            <li>Convênios que trazem solicitações</li>
+            <li>Tipos de anexo e obrigatoriedade</li>
+            <li>Tempos e alertas</li>
+          </ul>
+        </article>
+
+      </div>
+    </section>
+
+    <!-- ============================================================ 03 -->
+    <section id="caminho">
+      <div class="secao__cabeca">
+        <div class="secao__n">03</div>
+        <h2>O caminho do paciente</h2>
+        <p class="secao__sub">
+          A sequência abaixo é a do fluxo de cirurgias. O de exames é mais curto e
+          termina no exame realizado.
+        </p>
+      </div>
+
+      <ol class="lista-fluxo">
+        <li>
+          <b>1</b>
+          <div>
+            <h3>O pedido chega</h3>
+            <p>Vem do MV pela sincronização, ou é lançado à mão na tela de Solicitações.
+               Nasce em <span class="mono">Solicitação Recebida</span>.</p>
+          </div>
+        </li>
+        <li>
+          <b>2</b>
+          <div>
+            <h3>Documentação</h3>
+            <p>Anexos obrigatórios conforme o tipo e o convênio. A guia não avança
+               enquanto faltar documento exigido.</p>
+          </div>
+        </li>
+        <li>
+          <b>3</b>
+          <div>
+            <h3>Autorização</h3>
+            <p>Pré-autorização, análise, exigência, negada ou autorizada. Cada movimento
+               respeita as transições configuradas e fica registrado em auditoria.</p>
+          </div>
+        </li>
+        <li>
+          <b>4</b>
+          <div>
+            <h3>Orçamento e crédito</h3>
+            <p>Para o particular: orçamento gravado no MV, crédito gerado como contrato de
+               adiantamento, pagamento na tesouraria e baixa refletida de volta no SGA.</p>
+          </div>
+        </li>
+        <li>
+          <b>5</b>
+          <div>
+            <h3>Agenda de orientação</h3>
+            <p>O paciente é atendido, orientado e confirmado. Quem não comparece volta
+               para a fila; quem é atendido segue para Documentação automaticamente.</p>
+          </div>
+        </li>
+        <li>
+          <b>6</b>
+          <div>
+            <h3>Liberada e aviso de cirurgia</h3>
+            <p>Na etapa Liberada o SGA cria o <span class="mono">aviso de cirurgia</span> e o
+               agendamento no centro cirúrgico do MV, com sala, equipe e horário.</p>
+          </div>
+        </li>
+        <li>
+          <b>7</b>
+          <div>
+            <h3>Realizada ou cancelada</h3>
+            <p>O centro cirúrgico dá o desfecho no MV. O SGA lê a situação e move o card
+               para <span class="mono">Cirurgia Realizada</span> ou
+               <span class="mono">Cirurgia Cancelada</span> sozinho.</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <!-- ============================================================ 04 -->
+    <section id="etapas">
+      <div class="secao__cabeca">
+        <div class="secao__n">04</div>
+        <h2>As 36 etapas</h2>
+        <p class="secao__sub">
+          As etapas não são fixas no código: a operação cria, renomeia e define para onde
+          cada uma pode seguir. Doze servem aos dois fluxos.
+        </p>
+      </div>
+
+      <div class="rolagem">
+        <table>
+          <thead>
+            <tr><th>#</th><th>Etapa</th><th>Vale para</th><th>#</th><th>Etapa</th><th>Vale para</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="num">1</td><td>Solicitação Recebida</td><td><span class="marca marca--dois">dos dois</span></td>
+                <td class="num">19</td><td>Revalidado</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">2</td><td>Solicitação Agendada</td><td><span class="marca marca--exa">exames</span></td>
+                <td class="num">20</td><td>Cirurgia Confirmada</td><td><span class="marca marca--dois">dos dois</span></td></tr>
+            <tr><td class="num">3</td><td>Consulta Realizada</td><td><span class="marca marca--dois">dos dois</span></td>
+                <td class="num">21</td><td>Pendência Resolvida</td><td><span class="marca marca--dois">dos dois</span></td></tr>
+            <tr><td class="num">4</td><td>Documentação</td><td><span class="marca marca--dois">dos dois</span></td>
+                <td class="num">22</td><td>Aguardando Autorização — Unimed</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">5</td><td>Pré Autorização</td><td><span class="marca marca--dois">dos dois</span></td>
+                <td class="num">23</td><td>Aguardando Pagamento — Particular</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">6</td><td>Em Análise</td><td><span class="marca marca--dois">dos dois</span></td>
+                <td class="num">24</td><td>Desistência</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">7</td><td>Pendente</td><td><span class="marca marca--dois">dos dois</span></td>
+                <td class="num">25</td><td>Aguardando Exames</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">8</td><td>Exigência</td><td><span class="marca marca--cir">cirurgia</span></td>
+                <td class="num">26</td><td>Fila de Espera</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">9</td><td>Autorizada</td><td><span class="marca marca--dois">dos dois</span></td>
+                <td class="num">27</td><td>Exame Realizado</td><td><span class="marca marca--exa">exames</span></td></tr>
+            <tr><td class="num">10</td><td>Autorizada Parcialmente</td><td><span class="marca marca--cir">cirurgia</span></td>
+                <td class="num">28</td><td>Em cotação</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">11</td><td>Negada</td><td><span class="marca marca--dois">dos dois</span></td>
+                <td class="num">29</td><td>Cotação finalizada</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">12</td><td>Liberada</td><td><span class="marca marca--dois">dos dois</span></td>
+                <td class="num">30</td><td>Validação OPME</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">13</td><td>Revalidação</td><td><span class="marca marca--cir">cirurgia</span></td>
+                <td class="num">31</td><td>Na operadora (Oftalmo)</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">14</td><td>Cirurgia Agendada</td><td><span class="marca marca--cir">cirurgia</span></td>
+                <td class="num">32</td><td>Autorizado (Oftalmo)</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">15</td><td>Cirurgia Realizada</td><td><span class="marca marca--cir">cirurgia</span></td>
+                <td class="num">33</td><td>Orçamentos Oftalmo</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">16</td><td>Cirurgia Cancelada</td><td><span class="marca marca--cir">cirurgia</span></td>
+                <td class="num">34</td><td>Orçamentos lentes Oftalmo</td><td><span class="marca marca--cir">cirurgia</span></td></tr>
+            <tr><td class="num">17</td><td>Não Realizará</td><td><span class="marca marca--cir">cirurgia</span></td>
+                <td class="num">35</td><td>Para Agendar</td><td><span class="marca marca--exa">exames</span></td></tr>
+            <tr><td class="num">18</td><td>Faltou</td><td><span class="marca marca--dois">dos dois</span></td>
+                <td class="num">36</td><td>Exame Não Realizado</td><td><span class="marca marca--exa">exames</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="nota" style="margin-top:18px">
+        <strong>119 regras de transição</strong> controlam para onde cada etapa pode seguir,
+        separadas por fluxo: 70 em Cirurgias e 49 em Exames. Nenhuma etapa fica sem saída —
+        o sistema verifica isso a cada mudança de configuração.
+      </div>
+    </section>
+
+    <!-- ============================================================ 05 -->
+    <section id="mv">
+      <div class="secao__cabeca">
+        <div class="secao__n">05</div>
+        <h2>Integração com o MV</h2>
+        <p class="secao__sub">
+          O SGA não substitui o MV: ele conduz o processo e grava no MV o que é registro
+          oficial do hospital. Cada gravação tem uma trava própria, ligada separadamente.
+        </p>
+      </div>
+
+      <div class="rolagem">
+        <table>
+          <thead>
+            <tr><th>O que</th><th>Direção</th><th>Onde, no MV</th><th>Para quê</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Aviso de cirurgia</strong></td>
+              <td><span class="marca marca--grava">grava</span></td>
+              <td class="mono">AVISO_CIRURGIA<br>CIRURGIA_AVISO<br>PRESTADOR_AVISO</td>
+              <td>Cria o aviso e o agendamento no centro cirúrgico a partir da etapa Liberada</td>
+            </tr>
+            <tr>
+              <td><strong>Situação da cirurgia</strong></td>
+              <td><span class="marca marca--le">lê</span></td>
+              <td class="mono">AVISO_CIRURGIA</td>
+              <td>Realizada ou cancelada no MV vira status no SGA, sem ninguém digitar</td>
+            </tr>
+            <tr>
+              <td><strong>Orçamento</strong></td>
+              <td><span class="marca marca--grava">grava</span></td>
+              <td class="mono">VAL_PROC_ORCAMENTO<br>ITVAL_PROC_ORCAMENTO</td>
+              <td>Orçamento particular com número oficial do MV</td>
+            </tr>
+            <tr>
+              <td><strong>Crédito do paciente</strong></td>
+              <td><span class="marca marca--grava">grava</span></td>
+              <td class="mono">CONTRATO_ADIANTAMENTO<br>CON_REC · ITCON_REC<br>RAT_CONREC</td>
+              <td>Contrato de adiantamento e conta a receber para a tesouraria baixar</td>
+            </tr>
+            <tr>
+              <td><strong>Baixa do crédito</strong></td>
+              <td><span class="marca marca--le">lê</span></td>
+              <td class="mono">CONTRATO_ADIANTAMENTO</td>
+              <td>Pagamento feito na tesouraria atualiza o status no SGA</td>
+            </tr>
+            <tr>
+              <td><strong>Agendamento de exame</strong></td>
+              <td><span class="marca marca--grava">grava</span></td>
+              <td class="mono">AGENDA_CENTRAL<br>IT_AGENDA_CENTRAL</td>
+              <td>Ocupa a vaga do turno pela API oficial do portal de agendamento</td>
+            </tr>
+            <tr>
+              <td><strong>Escalas e mapa</strong></td>
+              <td><span class="marca marca--le">lê</span></td>
+              <td class="mono">ESCALA_CENTRAL<br>RECURSO_CENTRAL</td>
+              <td>Central de Agendamento e mapa cirúrgico</td>
+            </tr>
+            <tr>
+              <td><strong>Cadastro de paciente</strong></td>
+              <td><span class="marca marca--grava">grava</span></td>
+              <td class="mono">PACIENTE</td>
+              <td>Paciente externo lançado no SGA nasce com prontuário do MV</td>
+            </tr>
+            <tr>
+              <td><strong>Usuário do MV</strong></td>
+              <td><span class="marca marca--le">lê</span></td>
+              <td class="mono">DBASGU.USUARIOS</td>
+              <td>Cada registro criado no MV sai assinado por quem fez, e não por um usuário genérico</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 style="margin-top:24px">Como as agendas de exame funcionam</h3>
+      <p>
+        As agendas de exame do MV são <strong>por ordem de chegada</strong>, não por hora marcada.
+        Cada turno tem um número de vagas — 24 pela manhã, 24 à tarde, conforme o equipamento —
+        e quem chega primeiro é atendido primeiro. O SGA agenda o paciente na próxima vaga do
+        turno e mostra a posição na fila, em vez de prometer um horário que ninguém cumpre.
+      </p>
+      <p>
+        Quando o pedido tem vários exames, o sistema oferece apenas os dias em que
+        <strong>todos</strong> cabem, para o paciente vir uma vez só. Quando não é possível,
+        ou quando a operação prefere, há a opção de separar o agendamento em dias diferentes.
+      </p>
+    </section>
+
+    <!-- ============================================================ 06 -->
+    <section id="automacoes">
+      <div class="secao__cabeca">
+        <div class="secao__n">06</div>
+        <h2>O que o sistema faz sozinho</h2>
+        <p class="secao__sub">
+          Rotinas que dispensam alguém lembrar de fazer.
+        </p>
+      </div>
+
+      <div class="grade">
+        <article class="modulo">
+          <h3>Devolução da agenda</h3>
+          <p>Paciente que não compareceu, ou atendimento que ficou sem desfecho após o prazo
+             configurado, volta para a fila de entrada — em vermelho e no topo. Atendimento
+             realizado segue para Documentação. Tudo registrado na auditoria como ação
+             automática do sistema.</p>
+        </article>
+        <article class="modulo">
+          <h3>Situação da cirurgia</h3>
+          <p>O que o centro cirúrgico registra no MV chega ao SGA sem ninguém digitar duas vezes.</p>
+        </article>
+        <article class="modulo">
+          <h3>Baixa de crédito</h3>
+          <p>Pagamento quitado na tesouraria pelo MV atualiza o status do crédito no SGA.</p>
+        </article>
+        <article class="modulo">
+          <h3>Sincronização de pedidos</h3>
+          <p>Demanda de exames a cada 30 minutos e catálogo diário, direto do MV.</p>
+        </article>
+        <article class="modulo">
+          <h3>Alerta de tempo</h3>
+          <p>Card parado além do limite da etapa muda de cor e entra na contagem de atrasados.
+             O limite é configurável por etapa.</p>
+        </article>
+        <article class="modulo">
+          <h3>Lembretes</h3>
+          <p>Lembrete marcado no card avisa quem o criou, em qualquer tela, e leva direto até
+             ele. Só sai quando for desligado ou reagendado.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============================================================ 07 -->
+    <section id="controles">
+      <div class="secao__cabeca">
+        <div class="secao__n">07</div>
+        <h2>Controle e segurança</h2>
+      </div>
+
+      <div class="grade">
+        <article class="modulo">
+          <h3>Acesso por perfil</h3>
+          <p>Cada um dos 13 módulos é liberado por perfil, e o acesso a Cirurgias e a Exames
+             é independente: alguém pode ter um e não ter o outro. Há 5 perfis configurados.</p>
+        </article>
+        <article class="modulo">
+          <h3>Login</h3>
+          <p>Senha local ou a mesma credencial do MV. Cada usuário pode ser vinculado à sua
+             matrícula do MV.</p>
+        </article>
+        <article class="modulo">
+          <h3>Auditoria</h3>
+          <p>Toda mudança fica registrada com usuário, data, valores antes e depois. O que o
+             sistema faz sozinho é gravado com origem SISTEMA, separado do que uma pessoa fez.</p>
+        </article>
+        <article class="modulo">
+          <h3>Travas de gravação</h3>
+          <p>Cada integração que grava no MV tem uma chave própria, ligada separadamente.
+             Com a chave desligada o sistema valida tudo e não grava nada.</p>
+        </article>
+        <article class="modulo">
+          <h3>Modo treinamento</h3>
+          <p>Liga a conversa com o MV de homologação, por pessoa. Nada do que se faz nesse modo
+             chega ao hospital. Uma faixa no topo de toda tela deixa isso claro, e o sistema
+             recusa entrar no modo se o ambiente de teste não responder.</p>
+        </article>
+        <article class="modulo">
+          <h3>Publicação</h3>
+          <p>Servido em <span class="mono">agendamento.maxdayhospital.com</span> sobre HTTPS,
+             atrás de proxy reverso, junto da API de integração.</p>
+        </article>
+      </div>
+
+      <div class="nota nota--atencao" style="margin-top:18px">
+        <strong>Sobre os números deste documento.</strong>
+        Foram medidos no sistema em produção em 24 de setembro de 2026. Etapas, transições,
+        perfis e convênios são configuráveis pela operação e mudam conforme o hospital ajusta
+        o processo.
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    Max Day Hospital · SGA — Sistema de Gestão Assistencial · documentação funcional ·
+    setembro de 2026
+  </footer>
+
+</div>
+
+</body>
+</html>

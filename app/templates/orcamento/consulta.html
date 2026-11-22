@@ -1,10 +1,36 @@
 {% extends "base_sga.html" %}
 {% set active = 'orcamentos' %}
-{% block title %}Orçamentos · SGA{% endblock %}
+{% block title %}Orçamentos · SGA Max Day{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+<style>
+  .link-sol { background: none; border: 0; padding: 0; font: inherit; font-size: 12.5px; color: var(--primary-ink);
+              text-decoration: underline; cursor: pointer; }
+  .link-sol:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 3px; }
+  .sol-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .sol-modal[hidden] { display: none; }
+  .sol-modal__fundo { position: absolute; inset: 0; background: rgba(15, 23, 42, .45); }
+  .sol-modal__caixa { position: relative; width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto;
+                      background: var(--surface); border-radius: 12px; box-shadow: 0 20px 50px rgba(0, 0, 0, .25); }
+  .sol-modal__topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+                     padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  .sol-modal__topo h2 { margin: 2px 0 0; font-size: 16px; }
+  .sol-modal__id { font-size: 12px; color: var(--ink-3); }
+  .sol-modal__x { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--ink-3); }
+  .sol-modal__corpo { padding: 14px 18px 18px; }
+  .sol-etapa { margin: 0 0 12px; }
+  .sol-dados { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; margin: 0; font-size: 13px; }
+  .sol-dados dt { color: var(--ink-3); }
+  .sol-dados dd { margin: 0; }
+  .sol-sub { margin: 16px 0 6px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; color: var(--ink-3); }
+  .sol-lista { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; }
+  .sol-lista li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px;
+                  border-bottom: 1px solid var(--divider); font-size: 13px; }
+  .sol-lista li:last-child { border-bottom: 0; }
+  @media (max-width: 520px) { .sol-dados { grid-template-columns: 1fr; } }
+</style>
 {% endblock %}
 
 {% block header %}
@@ -12,7 +38,10 @@
   <div class="page-header__top">
     <div class="page-header__id">
       <h1 class="page-title">Orçamentos</h1>
-      <p class="page-sub">Emitidos no SGC e na tela do MV</p>
+      {# Cada modo de trabalho vê os seus: cirurgia e exames não se misturam. #}
+      <p class="page-sub">
+        {{ 'Exames' if origem == 'exames' else 'Cirurgias' }} ·
+        emitidos no SGA e na tela do MV</p>
     </div>
     <div class="page-actions">
       <a class="btn btn--primary" href="{{ url_for('orcamento.novo') }}">Novo orçamento</a>
@@ -45,15 +74,20 @@
 {% else %}
 <table class="dtl-tabela tabela-agendas">
   <thead>
-    <tr><th>Nº</th><th>Paciente</th><th>Emitido</th><th>Validade</th><th>Tipo</th>
+    <tr><th>Nº</th><th>Paciente</th><th>Solicitação</th><th>Lateralidade</th><th>Emitido</th><th>Validade</th><th>Tipo</th>
         <th>Itens</th><th>Total</th><th>Situação</th><th>Crédito</th><th>Ações</th></tr>
   </thead>
   <tbody>
     {% for o in orcamentos %}
     <tr>
       <td class="mono">{{ o.numero }}</td>
-      <td>{{ o.paciente }}{% if o.telefone %}<br><span class="muted">{{ o.telefone }}</span>{% endif %}</td>
-      <td>{{ o.data }}</td>
+      <td>{{ o.paciente }}{% if o.telefone %}<br><span class="muted">{{ o.telefone }}</span>{% endif %}
+      </td>
+      <td>{% if o.solicitacao %}<button type="button" class="link-sol mono" data-sol="{{ o.solicitacao }}"
+              title="Ver a solicitação {{ o.solicitacao }}">{{ o.solicitacao }}</button>
+          {% else %}<span class="muted mini">—</span>{% endif %}</td>
+      <td>{% if o.lateralidade %}<span class="chip">{{ o.lateralidade }}</span>{% else %}<span class="muted mini">—</span>{% endif %}</td>
+      <td>{{ o.data }}{% if o.criado_por %}<br><span class="muted mini">por {{ o.criado_por }}</span>{% endif %}</td>
       <td>{{ o.validade or '—' }}</td>
       <td>{{ o.tipo }}</td>
       <td class="mono">{{ o.itens }}</td>
@@ -84,19 +118,33 @@
           {# imprimir=1 abre a caixa de impressão direto, para reimpressão. #}
           <a class="btn btn--sm" target="_blank"
              href="/orcamento/{{ o.numero }}/impressao?imprimir=1">Reimprimir</a>
+          {# A solicitação de onde o orçamento saiu: abre o card num modal. #}
+          {% if o.solicitacao %}
+          <button type="button" class="btn btn--sm" data-sol="{{ o.solicitacao }}"
+                  title="Ver a solicitação {{ o.solicitacao }}">Ver solicitação</button>
+          {% endif %}
           {% if not o.cancelado %}
+            {# Editar/cancelar: só quem criou o orçamento. Editar também some com
+               crédito PAGO; com crédito aguardando, salvar com outro total
+               cancela o crédito e gera outro com o valor novo. #}
+            {% if o.meu and (not o.credito or o.credito.Status != 'Pago') %}
+            <a class="btn btn--sm" href="/orcamento/{{ o.numero }}/editar"
+               {% if o.credito %}title="O crédito #{{ o.credito.CreditoID }} será refeito se o total mudar"{% endif %}>Editar</a>
+            {% endif %}
             {% if not o.credito %}
             <form method="post" action="/orcamento/{{ o.numero }}/credito">
               <button class="btn btn--sm btn--ok" type="submit">Gerar crédito</button>
             </form>
             {% endif %}
-            {# Cancelar leva o crédito junto; se ele já foi pago, o servidor
-               recusa e explica que o estorno é no MV. #}
+            {# Cancelar leva o crédito junto; com crédito pago não aparece (o
+               estorno é no MV). #}
+            {% if o.meu and (not o.credito or o.credito.Status != 'Pago') %}
             <form method="post" action="/orcamento/{{ o.numero }}/cancelar"
-                  onsubmit="return confirm('Cancelar o orçamento {{ o.numero }}{% if o.credito %} e o crédito #{{ o.credito.CreditoID }}{% endif %}?');">
+                  data-confirmar="Cancelar o orçamento {{ o.numero }}{% if o.credito %} e o crédito #{{ o.credito.CreditoID }}{% endif %}?">
               <input type="hidden" name="motivo" value="Cancelado na consulta de orçamentos">
               <button class="btn btn--sm btn--danger" type="submit">Cancelar</button>
             </form>
+            {% endif %}
           {% endif %}
         </div>
       </td>
@@ -105,4 +153,66 @@
   </tbody>
 </table>
 {% endif %}
+
+{# Card da solicitação em modal: ver sem sair da consulta de orçamentos. #}
+<div class="sol-modal" id="solModal" hidden>
+  <div class="sol-modal__fundo" data-fechar></div>
+  <div class="sol-modal__caixa" role="dialog" aria-modal="true" aria-labelledby="solTit">
+    <header class="sol-modal__topo">
+      <div><span class="sol-modal__id mono" id="solId"></span><h2 id="solTit">Solicitação</h2></div>
+      <button type="button" class="sol-modal__x" data-fechar aria-label="Fechar">&times;</button>
+    </header>
+    <div class="sol-modal__corpo" id="solCorpo"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var modal = document.getElementById("solModal"), corpo = document.getElementById("solCorpo");
+  if (!modal) return;
+  var ESC = function (t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) {
+    return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]; }); };
+  function linha(rot, val) { return "<dt>" + rot + "</dt><dd>" + (val ? ESC(val) : "—") + "</dd>"; }
+  var origem = null;
+  function abrir(sid, botao) {
+    origem = botao;
+    document.getElementById("solId").textContent = sid;
+    document.getElementById("solTit").textContent = "Solicitação";
+    corpo.innerHTML = '<p class="muted">Carregando…</p>';
+    modal.hidden = false;
+    modal.querySelector(".sol-modal__x").focus();
+    fetch("/orcamento/solicitacao/" + encodeURIComponent(sid) + "/card", {headers: {"Accept": "application/json"}})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.erro) { corpo.innerHTML = "<p>" + ESC(d.erro) + "</p>"; return; }
+        document.getElementById("solTit").textContent = d.paciente;
+        corpo.innerHTML =
+          (d.etapa ? '<p class="sol-etapa"><span class="chip">' + ESC(d.etapa) + "</span>" +
+                     (d.etapa_desde ? ' <span class="muted mini">desde ' + ESC(d.etapa_desde) + "</span>" : "") + "</p>" : "") +
+          '<dl class="sol-dados">' + linha("Prontuário", d.prontuario) + linha("Telefone", d.telefone) +
+          linha("Médico", d.medico) + linha("Convênio", d.convenio) + linha("Empresa", d.empresa) +
+          linha("Solicitada em", d.data) + linha("Agendamento", d.agendamento) + "</dl>" +
+          '<h3 class="sol-sub">Procedimentos</h3><ul class="sol-lista">' + d.procedimentos.map(function (p) {
+            return "<li><span>" + ESC(p.nome) + ' <span class="muted mini mono">' + ESC(p.cod) + "</span></span>" +
+                   (p.lado ? '<span class="chip">' + ESC(p.lado) + "</span>" : "") + "</li>";
+          }).join("") + "</ul>" +
+          (d.orcamentos.length ? '<h3 class="sol-sub">Orçamentos</h3><ul class="sol-lista">' + d.orcamentos.map(function (o) {
+            return "<li><span>Nº " + ESC(o.numero) + " · " + ESC(o.valor) +
+                   (o.status !== "Ativo" ? ' <span class="muted mini">' + ESC(o.status.toLowerCase()) + "</span>" : "") +
+                   '</span><a class="btn btn--sm" target="_blank" href="/orcamento/' + encodeURIComponent(o.numero) + '/impressao">Abrir</a></li>';
+          }).join("") + "</ul>" : "");
+      })
+      .catch(function () { corpo.innerHTML = "<p>Não foi possível carregar a solicitação.</p>"; });
+  }
+  function fechar() { modal.hidden = true; corpo.innerHTML = ""; if (origem) origem.focus(); }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-sol]");
+    if (b) { abrir(b.dataset.sol, b); return; }
+    if (ev.target.closest("#solModal [data-fechar]")) fechar();
+  });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !modal.hidden) fechar(); });
+})();
+</script>
 {% endblock %}

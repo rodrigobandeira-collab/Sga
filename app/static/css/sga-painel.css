@@ -139,7 +139,11 @@
 .bucket--d20{background:oklch(0.95 0.04 85);color:oklch(0.44 0.11 70)}
 .bucket--d20p{background:#fdeceb;color:#a52f21}
 .bucket--d20p{background:oklch(0.95 0.05 30);color:oklch(0.48 0.16 30)}
-.bucket.is-empty{background:#fbfbfc;border-color:var(--divider);color:#b3bac2}
+/* Faixa zerada NAO perde a cor. O verde/azul/amarelo/vermelho identifica a
+   faixa de tempo, nao a existencia de numero: pintar de cinza fazia o card
+   trocar de aparencia a cada filtro e obrigava a ler o rotulo para saber qual
+   faixa era qual. So o zero perde peso visual. */
+.bucket.is-empty .bucket__n{opacity:.45}
 .bucket__n{display:block;font-size:15px;font-weight:600;line-height:1.1}
 .bucket__label{display:block;font-size:10px;margin-top:3px;letter-spacing:.02em}
 
@@ -162,7 +166,26 @@ body.is-fullpanel .content{padding:0}
 body.is-fullpanel .etapas{position:fixed;inset:0;z-index:80;background:var(--bg);
   padding:18px 20px;overflow-y:auto}
 body.is-fullpanel .etapas__fsbar{display:flex;grid-column:1/-1;align-items:center;gap:12px;flex-wrap:wrap}
-body.is-fullpanel .etapas__fsbar .btn{margin-left:auto}
+/* O margin-left:auto passou do botao para o grupo: o botao agora divide a
+   direita da barra com o indicador de atualizacao. */
+body.is-fullpanel .etapas__fsacoes{margin-left:auto;display:flex;align-items:center;gap:12px}
+
+/* Indicador de vida. Numa TV nao ha como distinguir "nada mudou" de "a tela
+   travou": o ponto pisca a cada atualizacao e a hora diz quando foi a ultima. */
+.etapas__live{display:none;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-3);
+  font-family:'IBM Plex Mono',monospace}
+body.is-fullpanel .etapas__live{display:inline-flex}
+.etapas__live[hidden]{display:none}
+.etapas__livedot{width:7px;height:7px;border-radius:50%;background:#3fa06a;display:block}
+.etapas__live.is-batendo .etapas__livedot{animation:etapas-bate 1.2s ease-out}
+@keyframes etapas-bate{
+  0%{box-shadow:0 0 0 0 rgba(63,160,106,.55)}
+  100%{box-shadow:0 0 0 9px rgba(63,160,106,0)}
+}
+/* Quem pediu menos animacao nao precisa de um ponto pulsando a noite toda. */
+@media (prefers-reduced-motion: reduce){
+  .etapas__live.is-batendo .etapas__livedot{animation:none}
+}
 .etapas__fstitle{font-size:17px;font-weight:600;letter-spacing:-.01em}
 .etapas__fssub{font-size:12px;color:var(--ink-3);margin-top:2px}
 
@@ -237,4 +260,17 @@ body.is-fullpanel .etapas__fsbar .btn{margin-left:auto}
 @media (max-width: 700px) {
     .periodo-atalhos { flex-wrap: wrap; }
     .periodo-atalhos__label { width: 100%; padding: 4px 6px 2px; }
+}
+
+/* Celular: nenhuma coluna da grade pede mais que a largura da tela. */
+@media (max-width: 640px) {
+    .dash__row { grid-template-columns: minmax(0, 1fr); }
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .kpi { min-width: 0; }
+    .kpi__value { font-size: 23px; }
+    .etapas { grid-template-columns: minmax(0, 1fr); }
+    .filtros-card__grid { grid-template-columns: minmax(0, 1fr); }
+    .panel__head { flex-wrap: wrap; }
+    .panel__note { margin-left: 0; }
+    .periodo-atalhos__btn { min-height: 38px; flex: 1 1 auto; }
 }

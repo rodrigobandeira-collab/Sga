@@ -16,12 +16,21 @@ Por isso escolher um PCT preenche o valor unitário E o porte/honorário de uma
 vez: é assim que o preço é composto. Dez linhas ainda estão com o honorário
 marcado "criar" na planilha — elas entram com o valor e sem código, e a busca
 avisa, em vez de sumirem da lista.
+
+Há mais de uma tabela na mesma lista, separadas pela coluna Tabela: a GERAL
+(planilha da diretoria) e as tabelas particulares de médico, como a do
+DR. RUBEM LIMA (scripts/importar_tabela_medico.py). Recarregar uma não mexe nas
+outras — antes a carga apagava a lista inteira.
 """
 from datetime import datetime
 
 from app.utils.database import get_mysql_connection
 
 _TABELA_PRONTA = False
+TABELA_GERAL = "GERAL"
+# Taxas de sala para médico/paciente externo (particular): tipo de item próprio
+# no orçamento ("Taxa de sala"), fora da busca de pacote/procedimento.
+TABELA_TAXA_SALA = "TAXA DE SALA - MÉDICO EXTERNO"
 
 
 def garantir_tabela():
@@ -45,12 +54,18 @@ def garantir_tabela():
                 Observacao        VARCHAR(120) NULL,
                 Ativo             TINYINT(1) NOT NULL DEFAULT 1,
                 Origem            VARCHAR(120) NULL,
+                Tabela            VARCHAR(60) NOT NULL DEFAULT 'GERAL',
                 AtualizadoEm      DATETIME NOT NULL,
                 UNIQUE KEY uq_codigo_mv (CodigoMV),
                 INDEX idx_descricao (Descricao),
                 INDEX idx_honorario (CodigoHonorarioMV)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         """)
+        cur.execute("SHOW COLUMNS FROM orcamento_precos LIKE 'Tabela'")
+        if not cur.fetchall():
+            cur.execute("ALTER TABLE orcamento_precos "
+                        "ADD COLUMN Tabela VARCHAR(60) NOT NULL DEFAULT 'GERAL' AFTER Origem, "
+                        "ADD INDEX idx_tabela (Tabela)")
         conn.commit()
         _TABELA_PRONTA = True
     except Exception as e:
@@ -61,28 +76,41 @@ def garantir_tabela():
         conn.close()
 
 
-def substituir(linhas, origem=None):
-    """Recarrega a tabela inteira a partir da planilha. (gravadas, erro).
+def substituir(linhas, origem=None, tabela=TABELA_GERAL):
+    """Recarrega UMA tabela (GERAL ou a de um médico) a partir da planilha.
+    (gravadas, erro).
 
     Substitui em vez de acrescentar: a planilha é a versão vigente, e preço
     antigo que sobrasse voltaria a ser oferecido no orçamento. O que sai de
     circulação some da busca; o que já foi orçado continua gravado no MV.
+    As outras tabelas ficam como estão.
     """
     garantir_tabela()
     conn = get_mysql_connection()
     cur = conn.cursor()
     agora = datetime.now()
     try:
-        cur.execute("DELETE FROM orcamento_precos")
+        cur.execute("DELETE FROM orcamento_precos WHERE Tabela = %s", (tabela,))
+        # O código do MV é único na lista toda: se ele já está em OUTRA tabela,
+        # gravar daria erro no meio — melhor recusar dizendo qual.
+        codigos = [l["codigo"] for l in linhas]
+        if codigos:
+            cur.execute(f"""SELECT CodigoMV, Tabela FROM orcamento_precos
+                             WHERE CodigoMV IN ({', '.join(['%s'] * len(codigos))})""", codigos)
+            repetidos = cur.fetchall()
+            if repetidos:
+                conn.rollback()
+                return 0, ("Código já está em outra tabela: "
+                           + ", ".join(f"{c} ({t})" for c, t in repetidos))
         cur.executemany("""
             INSERT INTO orcamento_precos
                 (CodigoMV, Tuss, Descricao, DescricaoTuss, ValorHospital,
                  CodigoHonorarioMV, ValorHonorario, ValorTotal, Observacao,
-                 Ativo, Origem, AtualizadoEm)
+                 Ativo, Origem, Tabela, AtualizadoEm)
             VALUES (%(codigo)s, %(tuss)s, %(descricao)s, %(descricao_tuss)s,
                     %(valor_hospital)s, %(codigo_honorario)s, %(valor_honorario)s,
-                    %(valor_total)s, %(observacao)s, 1, %(origem)s, %(quando)s)
-        """, [dict(l, origem=origem, quando=agora) for l in linhas])
+                    %(valor_total)s, %(observacao)s, 1, %(origem)s, %(tabela)s, %(quando)s)
+        """, [dict(l, origem=origem, tabela=tabela, quando=agora) for l in linhas])
         conn.commit()
         return cur.rowcount, None
     except Exception as e:
@@ -128,6 +156,12 @@ def buscar(termo, tipo="pacote", limite=20):
 
     onde = ["Ativo = 1"]
     params = []
+    if tipo == "taxa":
+        onde.append("Tabela = %s")
+        params.append(TABELA_TAXA_SALA)
+    else:
+        onde.append("Tabela <> %s")
+        params.append(TABELA_TAXA_SALA)
     if tipo == "honorario":
         onde.append("CodigoHonorarioMV IS NOT NULL AND CodigoHonorarioMV <> ''")
 

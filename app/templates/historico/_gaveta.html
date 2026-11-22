@@ -1,0 +1,95 @@
+{# Detalhe de uma solicitação: gaveta da lista do Histórico (pagina vazio) ou
+   página inteira em /historico/<id> (pagina = id). Mesma marcação e mesmo
+   historico-lista.js nos dois. #}
+{# ------------------------------------------------------------ Gaveta
+   Abre por cima da lista ao clicar numa solicitação. Resumo, etapas e
+   comentários vêm de /historico/<id>/painel; a aba Auditoria usa o mesmo
+   #modal-auditoria e o mesmo auditoria.js das telas de Autorização — aqui ele
+   só é desenhado dentro da aba em vez de num modal. #}
+{% set _leitura = somente_leitura is defined and somente_leitura %}
+{% if not pagina %}<div class="hs-fundo" id="hsFundo" hidden></div>{% endif %}
+{% if pagina %}<section class="hs-gaveta hs-gaveta--pagina" id="hsGaveta" aria-labelledby="hsNome" data-pagina="{{ pagina }}" data-leitura="{{ '1' if _leitura else '0' }}">
+{% else %}<section class="hs-gaveta" id="hsGaveta" role="dialog" aria-modal="true" aria-labelledby="hsNome" data-leitura="{{ '1' if _leitura else '0' }}" hidden>{% endif %}
+  <header class="hs-gaveta__topo">
+    <div class="hs-gaveta__id">
+      <span class="hs-mono hs-sub" id="hsIdent"></span>
+      <h2 id="hsNome"></h2>
+      <span class="hs-sub" id="hsQuem"></span>
+    </div>
+    <div class="hs-gaveta__acoes">
+      {% if not pagina %}
+      <button type="button" class="hs-fechar" id="hsFechar" aria-label="Fechar">&times;</button>
+      {% endif %}
+    </div>
+  </header>
+  <div class="hs-numeros">
+    <div><span>Etapa atual</span><strong id="hsEtapa"></strong></div>
+    <div><span>Nesta etapa</span><strong id="hsDurAtual"></strong></div>
+    <div><span>Tempo total</span><strong id="hsTotal"></strong></div>
+  </div>
+  <nav class="hs-abas" role="tablist" aria-label="Seções">
+    <button type="button" role="tab" data-aba="resumo" aria-selected="false">Resumo</button>
+    <button type="button" role="tab" data-aba="etapas" aria-selected="true">Etapas <span class="hs-qt" id="hsQtEtapas"></span></button>
+    <button type="button" role="tab" data-aba="comentarios" aria-selected="false">Comentários <span class="hs-qt" id="hsQtComs"></span></button>
+    <button type="button" role="tab" data-aba="anexos" aria-selected="false">Anexos <span class="hs-qt" id="hsQtAnexos"></span></button>
+    <button type="button" role="tab" data-aba="auditoria" aria-selected="false">Auditoria</button>
+  </nav>
+
+  <div class="hs-corpo">
+    <p class="hs-carregando" id="hsCarregando">Carregando…</p>
+
+    <div class="hs-painel" data-painel="resumo" hidden>
+      <dl class="hs-dados">
+        <dt>Solicitada em</dt><dd id="hsData"></dd>
+        <dt>Telefone</dt><dd class="hs-mono" id="hsFone"></dd>
+        <dt>Empresa</dt><dd id="hsEmpresa"></dd>
+        <dt>Olho</dt><dd id="hsLado"></dd>
+        <dt>Cirurgia (MV)</dt><dd id="hsCirurgia"></dd>
+        <dt>Agendamento</dt><dd id="hsAgenda"></dd>
+      </dl>
+      <span class="hs-rotulo">Procedimentos</span>
+      <ul class="hs-procs" id="hsProcs"></ul>
+      <div id="hsOrcsCaixa" hidden>
+        <span class="hs-rotulo">Orçamentos</span>
+        <ul class="hs-procs hs-orcs" id="hsOrcs"></ul>
+      </div>
+    </div>
+
+    <div class="hs-painel" data-painel="etapas">
+      <ol class="hs-linha-tempo" id="hsEtapas"></ol>
+    </div>
+
+    <div class="hs-painel hs-painel--coms" data-painel="comentarios" hidden>
+      <label class="hs-rotulo">Etapa
+        <select class="field" id="hsFiltroCom" aria-label="Filtrar comentários por etapa">
+          <option value="">Todas as etapas</option>
+        </select></label>
+      <div class="hs-coms" id="hsComs"></div>
+      <form class="hs-comentar" id="hsComentar">
+        <textarea class="field" name="comentario_texto" id="hsTexto" rows="3" required
+                  placeholder="Escreva um comentário para a etapa atual" aria-label="Novo comentário"></textarea>
+        <div class="hs-comentar__pe">
+          <small>Vai para a etapa <strong id="hsEtapaCom"></strong></small>
+          <button type="submit" class="btn btn--primary">Comentar</button>
+        </div>
+        <small class="hs-erro" id="hsErroCom" hidden></small>
+      </form>
+    </div>
+
+    {# Anexos: a lista vem de /listar_anexos/<id>; anexar, trocar o tipo ou
+       remover é no mesmo modal das telas de Autorização (modal_anexos.js). #}
+    <div class="hs-painel" data-painel="anexos" hidden>
+      <div class="hs-anx-cab">
+        <span class="hs-sub" id="hsAnxResumo"></span>
+        {% if not _leitura %}
+        <button type="button" class="btn btn--primary hs-anx-novo" id="hsAnxNovo"><i class="fa-solid fa-plus" aria-hidden="true"></i> Anexar documentos</button>
+        {% endif %}
+      </div>
+      <ul class="hs-anexos" id="hsAnexos"></ul>
+    </div>
+
+    <div class="hs-painel hs-painel--aud" data-painel="auditoria" hidden>
+      <div id="modal-auditoria" class="modal-auditoria hs-aud" style="display:none;"></div>
+    </div>
+  </div>
+</section>

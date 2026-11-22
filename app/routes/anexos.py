@@ -31,9 +31,22 @@ bp = Blueprint("anexos", __name__)
 
 
 # ======================================================
-# 🔧 CONFIGURAÇÕES — UNC raiz pré-definido (ajustado)
+# 🔧 CONFIGURAÇÕES — a raiz que vai gravada no banco
 # ======================================================
-ANEXOS_UNC_ROOT = PureWindowsPath(r"\\najaapp-sv01\Naja\anexos_sgc")
+# O caminho guardado em anexossolicitacao.CaminhoAnexo começava com
+# \\najaapp-sv01\Naja\anexos_sgc — um servidor que NÃO EXISTE. Em Linux isso
+# nunca quebrou, porque caminho_local() joga fora tudo até "anexos_sgc" e lê o
+# arquivo em SGC_ANEXOS_ROOT; mas o banco ficava apontando para uma máquina
+# imaginária, e quem lesse o caminho iria procurá-la.
+#
+# Agora a raiz é só "anexos_sgc", e o disco de verdade é quem manda: a pasta do
+# projeto, ou SGC_ANEXOS_ROOT quando os arquivos moram noutro lugar (um ponto de
+# montagem CIFS, por exemplo).
+#
+# SGC_ANEXOS_UNC volta a pôr um prefixo de rede, para o dia em que houver um
+# compartilhamento de verdade — e aí o valor é o caminho dele, não um palpite.
+ANEXOS_UNC_ROOT = PureWindowsPath(
+    (os.getenv("SGC_ANEXOS_UNC", "").strip() or "anexos_sgc"))
 
 SMB_USER = os.getenv("SGC_SMB_USER", "").strip()
 SMB_PASS = os.getenv("SGC_SMB_PASS", "").strip()
@@ -179,6 +192,14 @@ def resolve_storage_path(stored_path: str) -> PureWindowsPath:
         else:
             return ANEXOS_UNC_ROOT / PureWindowsPath(os.path.basename(path_str))
 
+    # Caminho relativo que JÁ começa pela raiz ("anexos_sgc\\22044\\E00008\\x.pdf"
+    # é como o salvar_anexos grava desde que a raiz virou relativa). Prefixar de
+    # novo dava "anexos_sgc\\anexos_sgc\\..." — o arquivo "não existia", e baixar,
+    # remover para a lixeira e copiar para a guia seguinte falhavam.
+    raiz = str(ANEXOS_UNC_ROOT).rstrip("\\").lower()
+    if path_str.lower() == raiz or path_str.lower().startswith(raiz + "\\"):
+        return PureWindowsPath(path_str)
+
     return ANEXOS_UNC_ROOT / PureWindowsPath(path_str.lstrip("\\"))
 
 
@@ -190,8 +211,10 @@ def _connect_unc_if_needed() -> None:
     """Conecta ao compartilhamento UNC se necessário, com timeout"""
     if not SMB_USER or not SMB_PASS:
         return
-    import subprocess, shlex
     share = str(ANEXOS_UNC_ROOT)
+    if not share.startswith("\\\\"):
+        return          # raiz local: não há compartilhamento a montar
+    import subprocess, shlex
     user = SMB_USER if not SMB_DOMAIN else f"{SMB_DOMAIN}\\{SMB_USER}"
     cmd = f'net use "{share}" /user:"{user}" "{SMB_PASS}"'
     try:
@@ -659,7 +682,11 @@ def remover_anexo(anexo_id):
 # 👁️ 5️⃣ VISUALIZAR ANEXO (exibir no iframe)
 #     → aceita ?p=... (URL-encoded) OU <path:subpath>
 # ======================================================
-ANEXOS_UNC_ROOT = PureWindowsPath(r"\\najaapp-sv01\Naja\anexos_sgc")
+# A raiz é definida UMA vez, lá em cima (SGC_ANEXOS_UNC, ou "anexos_sgc"). Havia
+# uma segunda atribuição aqui, com \\najaapp-sv01 fixo — e como ela vinha depois,
+# era ela que valia: a correção do topo não tinha efeito nenhum em tempo de
+# execução. Um módulo com a mesma constante definida duas vezes é uma armadilha
+# silenciosa; quem lê o topo acredita no que está lá.
 
 def _abs_unc(paciente_id: str, solicitacao_id: str, nome: str) -> PureWindowsPath:
     return ANEXOS_UNC_ROOT / str(paciente_id).strip() / str(solicitacao_id).strip() / str(nome).strip()
@@ -854,13 +881,30 @@ def pdf_info():
         return jsonify({"ok": False, "mensagem": "Arquivo não enviado."}), 400
     if not arquivo.filename.lower().endswith(".pdf"):
         return jsonify({"ok": False, "mensagem": "O arquivo não é PDF."}), 400
-    try:
+    # Contar páginas tem teto de tempo: PDF com tabela de referências quebrada
+    # faz o pypdf varrer o arquivo inteiro para reconstruí-la, e a tela ficava
+    # parada em "Verificando páginas…". Passou do teto, a tela segue sem a
+    # opção de separar (o arquivo ainda pode ser anexado inteiro).
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as _Timeout
+    from io import BytesIO
+    dados = arquivo.read()
+
+    def _contar():
         from pypdf import PdfReader
-        reader = PdfReader(arquivo.stream)
-        return jsonify({"ok": True, "paginas": len(reader.pages), "nome": arquivo.filename})
+        return len(PdfReader(BytesIO(dados)).pages)
+
+    exe = ThreadPoolExecutor(max_workers=1)
+    try:
+        paginas = exe.submit(_contar).result(timeout=10)
+        return jsonify({"ok": True, "paginas": paginas, "nome": arquivo.filename})
+    except _Timeout:
+        print(f"[PDF_INFO] Tempo esgotado contando páginas de {arquivo.filename!r} ({len(dados)} bytes)")
+        return jsonify({"ok": False, "mensagem": "PDF demorou demais para ser lido."}), 200
     except Exception as e:
         print(f"[PDF_INFO] Falha ao ler PDF: {e}")
         return jsonify({"ok": False, "mensagem": "Não foi possível ler o PDF."}), 400
+    finally:
+        exe.shutdown(wait=False)
 
 
 @bp.route("/dividir_anexo_pdf", methods=["POST"])
@@ -872,8 +916,9 @@ def dividir_anexo_pdf():
     Espera:
       solicitacao_id, paciente_id
       arquivo               (o PDF)
-      paginas               JSON: lista de TipoAnexoID por página, 1..N
-                            (índice 0 = página 1). Toda página precisa de tipo.
+      paginas               JSON: por página (índice 0 = página 1), o TipoAnexoID
+                            ou {"nome": "..."} quando a pessoa digitou o nome
+                            ("Outro"). Toda página precisa de um dos dois.
     """
     import json as _json
     from io import BytesIO
@@ -904,17 +949,25 @@ def dividir_anexo_pdf():
                         "mensagem": f"O PDF tem {total_paginas} página(s), mas foram informadas "
                                     f"{len(por_pagina)}."}), 400
 
-    # Toda página precisa de um tipo.
-    faltando = [i + 1 for i, t in enumerate(por_pagina) if not str(t or "").isdigit()]
+    # Cada página tem um tipo (TipoAnexoID) ou um nome digitado ("Outro"),
+    # que chega como {"nome": "..."} e vira anexo sem tipo com esse nome.
+    def _chave(t):
+        if isinstance(t, dict):
+            nome = str(t.get("nome") or "").strip()[:150]
+            return ("nome", nome) if nome else None
+        return ("tipo", int(t)) if str(t or "").isdigit() else None
+
+    chaves = [_chave(t) for t in por_pagina]
+    faltando = [i + 1 for i, c in enumerate(chaves) if c is None]
     if faltando:
         return jsonify({"status": "erro",
                         "mensagem": "Informe o tipo de cada página. Sem tipo: "
                                     + ", ".join(f"pág. {n}" for n in faltando)}), 400
 
-    # Agrupa as páginas por tipo, preservando a ordem.
+    # Agrupa as páginas por tipo (ou nome digitado), preservando a ordem.
     grupos = {}
-    for idx, tipo in enumerate(por_pagina):
-        grupos.setdefault(int(tipo), []).append(idx)
+    for idx, chave in enumerate(chaves):
+        grupos.setdefault(chave, []).append(idx)
 
     conn = None
     try:
@@ -933,12 +986,14 @@ def dividir_anexo_pdf():
         base = secure_filename(arquivo.filename.rsplit(".", 1)[0]) or "documento"
         salvos = []
         j = 0
-        for tipo_id, paginas in grupos.items():
+        for (especie, valor), paginas in grupos.items():
+            tipo_id = valor if especie == "tipo" else None
+            nome_tipo = nomes_tipo.get(tipo_id, f"tipo{tipo_id}") if tipo_id else valor
             writer = PdfWriter()
             for idx in paginas:
                 writer.add_page(reader.pages[idx])
 
-            rotulo_tipo = secure_filename(nomes_tipo.get(tipo_id, f"tipo{tipo_id}"))[:40] or "anexo"
+            rotulo_tipo = secure_filename(nome_tipo)[:40] or "anexo"
             faixa = "-".join(str(p + 1) for p in paginas) if len(paginas) <= 4 \
                 else f"{paginas[0]+1}a{paginas[-1]+1}"
             nome_seguro = f"{base}_{rotulo_tipo}_p{faixa}.pdf"
@@ -951,7 +1006,7 @@ def dividir_anexo_pdf():
                 fh.write(buf.read())
 
             anexo_id = f"{solicitacao_id}-{int(datetime.now().timestamp())}-{j}"
-            nome_exib = f"{nomes_tipo.get(tipo_id, 'Anexo')} (pág. {', '.join(str(p+1) for p in paginas)})"
+            nome_exib = f"{nome_tipo or 'Anexo'} (pág. {', '.join(str(p+1) for p in paginas)})"
             cur.execute("""
                 INSERT INTO anexossolicitacao
                     (AnexoSolicitacaoID, AnexoNome, TipoAnexoID, CaminhoAnexo, DataAnexo)

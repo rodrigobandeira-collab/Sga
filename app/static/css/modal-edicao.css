@@ -1,195 +1,118 @@
-/* ===========================
-   MODAL DE EDIÇÃO PADRÃO
-=========================== */
+/* =============================================================================
+   Ajustar dados do paciente (modal-edicao.html)
+   Tudo escopado em #modal-edicao. As regras genéricas de .lista-opcoes, no
+   fim, continuam aqui porque o modal de inserir SUS também as usa.
+============================================================================= */
+#modal-edicao {
+  position: fixed; inset: 0; z-index: 2000;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(20, 28, 38, .45);
+  font-family: var(--font, 'IBM Plex Sans', system-ui, sans-serif);
+}
+#modal-edicao[hidden] { display: none !important; }
+#modal-edicao .me-caixa {
+  width: min(480px, 100%); max-height: calc(100vh - 32px); overflow: auto;
+  background: var(--surface, #fff); border-radius: 12px;
+  box-shadow: 0 20px 48px rgba(20, 28, 38, .28); display: flex; flex-direction: column;
+  animation: me-entra .18s ease-out;
+}
+@keyframes me-entra { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+#modal-edicao .me-topo {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 18px 20px 14px; border-bottom: 1px solid var(--divider, #eef0f3);
+}
+#modal-edicao .me-topo h3 { margin: 0; font-size: 17px; font-weight: 600; color: var(--ink, #1c2126); }
+#modal-edicao .me-sub { margin: 3px 0 0; font-size: 12.5px; color: var(--ink-3, #6b7480); }
+#modal-edicao .me-mono { font-family: var(--mono, 'IBM Plex Mono', monospace); }
+#modal-edicao .me-fechar {
+  width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent;
+  font-size: 22px; line-height: 1; color: var(--ink-3, #6b7480); cursor: pointer;
+}
+#modal-edicao .me-fechar:hover { background: var(--surface-2, #f7f8fa); color: var(--ink, #1c2126); }
 
-.modal-edicao {
-  display: none;
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.45);
-  justify-content: center;
-  align-items: center;
-  z-index: 2000;
-  font-family: "Segoe UI", Arial, sans-serif;
+#modal-edicao .me-corpo { padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+#modal-edicao .me-campo { display: flex; flex-direction: column; gap: 6px; }
+#modal-edicao .me-campo[hidden] { display: none; }
+#modal-edicao label, #modal-edicao .me-rotulo { font-size: 12px; font-weight: 600; color: var(--ink-2, #4a535e); }
+#modal-edicao input[type="text"], #modal-edicao input[type="tel"], #modal-edicao select.me-select {
+  width: 100%; height: 38px; box-sizing: border-box; padding: 0 12px;
+  border: 1px solid var(--border-field, #d7dbe1); border-radius: 8px;
+  font: inherit; font-size: 13.5px; color: var(--ink, #1c2126); background: var(--surface, #fff);
+}
+#modal-edicao select.me-select:focus,
+#modal-edicao input:focus { outline: none; border-color: var(--primary-light, #418ad1); box-shadow: var(--focus, 0 0 0 3px rgba(42,117,186,.14)); }
+#modal-edicao input.is-erro { border-color: var(--alert-ink, #af2c1f); }
+#modal-edicao .me-dica { font-size: 11.5px; color: var(--label, #8e969f); }
+#modal-edicao .me-dica.is-erro { color: var(--alert-ink, #af2c1f); font-weight: 600; }
+#modal-edicao .me-oculto { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* Convênio: busca com lista embaixo. */
+#modal-edicao .me-combo { position: relative; }
+#modal-edicao .me-combo input { padding-left: 32px; padding-right: 36px; }
+#modal-edicao .me-combo__lupa { position: absolute; left: 11px; top: 12px; font-size: 12px; color: var(--label, #8e969f); pointer-events: none; }
+#modal-edicao .me-combo__limpar {
+  position: absolute; right: 6px; top: 5px; width: 28px; height: 28px; display: none;
+  border: 0; border-radius: 6px; background: transparent; font-size: 18px; line-height: 1;
+  color: var(--label, #8e969f); cursor: pointer;
+}
+#modal-edicao .me-combo__limpar.visivel { display: block; }
+#modal-edicao .me-combo__limpar:hover { background: var(--surface-2, #f7f8fa); color: var(--ink, #1c2126); }
+#modal-edicao .me-combo__lista {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5;
+  display: none; margin: 0; padding: 4px; list-style: none; max-height: 240px; overflow-y: auto;
+  background: var(--surface, #fff); border: 1px solid var(--border, #e2e5ea); border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(20, 28, 38, .14);
+}
+#modal-edicao .me-combo__lista li {
+  padding: 8px 10px; border-radius: 6px; font-size: 13px; color: var(--ink, #1c2126); cursor: pointer;
+  border: 0; background: none;
+}
+#modal-edicao .me-combo__lista li .me-mono { color: var(--ink-3, #6b7480); font-size: 12px; margin-right: 4px; }
+#modal-edicao .me-combo__lista li:hover, #modal-edicao .me-combo__lista li.is-ativo { background: var(--info-bg, #e0f1ff); }
+#modal-edicao .me-combo__lista li.me-combo__vazio { cursor: default; color: var(--ink-3, #6b7480); background: none; }
+
+/* Lateralidade: três botões. */
+#modal-edicao .me-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+#modal-edicao .me-seg button {
+  min-height: 40px; padding: 6px 8px; border: 1px solid var(--border-field, #d7dbe1); border-radius: 8px;
+  background: var(--surface, #fff); font: inherit; font-size: 12.5px; color: var(--ink-2, #4a535e); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+#modal-edicao .me-seg button strong { font-size: 13px; color: var(--ink, #1c2126); }
+#modal-edicao .me-seg button[hidden] { display: none; }
+#modal-edicao .me-seg button:hover { background: var(--surface-2, #f7f8fa); }
+#modal-edicao .me-seg button[aria-checked="true"] {
+  border-color: var(--primary, #2a75ba); background: #f2f8fe; color: var(--info-ink, #004f8b);
+  box-shadow: inset 0 0 0 1px var(--primary, #2a75ba);
+}
+#modal-edicao .me-seg button[aria-checked="true"] strong { color: var(--info-ink, #004f8b); }
+#modal-edicao .me-seg button:focus-visible, #modal-edicao .me-btn:focus-visible, #modal-edicao .me-fechar:focus-visible {
+  outline: none; box-shadow: var(--focus, 0 0 0 3px rgba(42,117,186,.2));
 }
 
-.modal-content-edicao {
-  background: #fff;
-  padding: 25px;
-  border-radius: 10px;
-  width: 400px;
-  max-width: 90%;
-  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.3);
-  animation: aparecer 0.25s ease;
+#modal-edicao .me-mudancas {
+  margin: 0; padding: 8px 12px; border-radius: 8px; font-size: 12.5px;
+  background: var(--warn-bg, #fbedd1); color: var(--warn-ink, #7b4800);
 }
+#modal-edicao .me-mudancas[hidden] { display: none; }
 
-@keyframes aparecer {
-  from {
-    opacity: 0;
-    transform: scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
+#modal-edicao .me-pe {
+  display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px;
+  background: var(--surface-2, #f7f8fa); border-top: 1px solid var(--divider, #eef0f3);
 }
-
-.modal-content-edicao h3 {
-  margin-bottom: 15px;
-  font-size: 18px;
-  color: #2c3e50;
-  border-bottom: 1px solid #eee;
-  padding-bottom: 8px;
+#modal-edicao .me-btn {
+  height: 36px; padding: 0 14px; border: 1px solid var(--border-field, #d7dbe1); border-radius: 8px;
+  background: var(--surface, #fff); font: inherit; font-size: 13px; font-weight: 500; color: var(--ink, #1c2126); cursor: pointer;
 }
+#modal-edicao .me-btn:hover { background: var(--surface-2, #f7f8fa); }
+#modal-edicao .me-btn--primario { border: 0; background: var(--primary, #2a75ba); color: #fff; font-weight: 600; }
+#modal-edicao .me-btn--primario:hover { background: var(--primary-hover, #0c60a3); }
+#modal-edicao .me-btn--primario:disabled { opacity: .7; cursor: default; }
 
-.modal-content-edicao label {
-  display: block;
-  margin: 10px 0 4px;
-  font-weight: 600;
-  color: #34495e;
-}
+@media (prefers-reduced-motion: reduce) { #modal-edicao .me-caixa { animation: none; } }
 
-.modal-content-edicao input {
-  width: 100%;
-  padding: 8px;
-  border: 1px solid #ccc;
-  border-radius: 6px;
-  transition: border-color 0.2s, box-shadow 0.2s;
-  font-size: 14px;
-}
-
-.modal-content-edicao input:focus {
-  border-color: #3498db;
-  box-shadow: 0 0 3px rgba(52, 152, 219, 0.4);
-  outline: none;
-}
-
-/* Campo de lateralidade - mesmo estilo dos inputs, mas com tamanho mais compacto */
-#lateralidade {
-  width: 100%;
-  padding: 7px 8px;             /* 🔹 antes 10px — agora mais equilibrado */
-  border: 1px solid #ccc;
-  border-radius: 6px;
-  background-color: #fff;
-  font-size: 14px;              /* 🔹 antes 15px — reduzido para combinar com inputs */
-  color: #333;
-  margin-bottom: 12px;          /* 🔹 espaçamento ajustado */
-  transition: border-color 0.2s ease-in-out, box-shadow 0.2s;
-}
-
-#lateralidade:focus {
-  border-color: #3498db;        /* 🔹 cor padronizada com os outros campos */
-  box-shadow: 0 0 3px rgba(52, 152, 219, 0.35);
-  outline: none;
-}
-
-#lateralidade option {
-  padding: 6px 8px;
-  font-size: 14px;
-}
-
-
-.botoes-edicao {
-  text-align: right;
-  margin-top: 15px;
-}
-
-.btn-cancelar-edicao,
-.btn-salvar-edicao {
-  padding: 8px 14px;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
-  transition: background 0.2s ease;
-}
-
-.btn-cancelar-edicao {
-  background: #e74c3c;
-  color: #fff;
-  margin-right: 10px;
-}
-.btn-cancelar-edicao:hover {
-  background: #c0392b;
-}
-
-.btn-salvar-edicao {
-  background: #28a745;
-  color: #fff;
-}
-.btn-salvar-edicao:hover {
-  background: #1e7e34;
-}
-
-/* ===========================
-   CAMPO DE CONVÊNIO (AUTOCOMPLETE)
-=========================== */
-
-.campo-busca-convenio {
-  position: relative;
-  width: 100%;
-}
-
-#convenio_busca {
-  width: 100%;
-  padding: 8px 34px 8px 32px; /* espaço para ícone e botão X */
-  border: 1px solid #ccc;
-  border-radius: 6px;
-  font-size: 14px;
-  transition: border-color 0.2s;
-}
-
-#convenio_busca:focus {
-  border-color: #3498db;
-  outline: none;
-}
-
-/* 🔍 Ícone de lupa à esquerda */
-.campo-busca-convenio::before {
-  content: "🔍";
-  position: absolute;
-  left: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 16px;
-  color: #999;
-  pointer-events: none;
-}
-
-/* ❌ Botão de limpar (com fade-in/out) */
-#btn-limpar-convenio {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  background: transparent;
-  border: none;
-  color: #888;
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0;
-  visibility: hidden;
-  z-index: 10;
-  transition: opacity 0.25s ease, visibility 0.25s ease, color 0.2s ease;
-}
-
-#btn-limpar-convenio.visivel {
-  opacity: 1;
-  visibility: visible;
-}
-
-#btn-limpar-convenio:hover {
-  color: #e74c3c;
-}
-
-/* ===========================
-   LISTA DE OPÇÕES DE CONVÊNIO
-=========================== */
-.lista-opcoes {
+/* ---- Regras genéricas de .lista-opcoes (modal de inserir SUS) ---- */
+/* =========================== LISTA DE OPÇÕES DE CONVÊNIO =========================== */ .lista-opcoes {
   position: absolute;
   top: 40px;
   left: 0;
@@ -203,7 +126,6 @@
   z-index: 3000;
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.1);
 }
-
 .lista-opcoes li {
   padding: 8px 10px;
   cursor: pointer;
@@ -211,38 +133,51 @@
   color: #2c3e50;
   transition: background 0.2s, color 0.2s;
 }
-
 .lista-opcoes li:hover {
   background: #f2f6fa;
   color: #007bff;
 }
 
-/* ===========================
-   ANIMAÇÃO DO BOTÃO "❌"
-=========================== */
-#btn-limpar-convenio {
-  opacity: 0;
-  visibility: hidden;
-}
-#btn-limpar-convenio.visivel {
-  opacity: 1;
-  visibility: visible;
-}
+/* Dividir por olho (guia com 2+ procedimentos). */
+.me-dividir { border: 1px dashed #d7dbe1; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.me-dividir[hidden] { display: none; }
+.me-dividir__topo { display: flex; flex-direction: column; gap: 2px; }
+.me-linhas { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.me-linha { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.me-linha__txt { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
+.me-linha__nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-linha__cod { font-size: 11.5px; color: #8e969f; }
+.me-seg--mini { flex-shrink: 0; }
+.me-seg--mini button { padding: 4px 12px; min-width: 0; }
+.me-dividir__pe { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.me-dividir__pe .me-btn:disabled { opacity: .5; cursor: not-allowed; }
+#modal-edicao .me-seg--mini { display: inline-grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: auto; }
+#modal-edicao .me-btn[hidden] { display: none; }
+#modal-edicao .me-seg--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#modal-edicao .me-modo { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 10px; }
+#modal-edicao .me-modo[hidden], #modal-edicao .me-sessoes-olho[hidden], #modal-edicao .me-linhas[hidden] { display: none; }
+#modal-edicao .me-sessoes-olho { display: flex; flex-direction: column; gap: 6px; }
 
-/* ===========================
-   RESPONSIVIDADE
-=========================== */
-@media (max-width: 480px) {
-  .modal-content-edicao {
-    width: 90%;
-    padding: 20px;
-  }
+/* Procedimentos da guia (adicionar até a Documentação). */
+.me-procs { display: flex; flex-direction: column; gap: 8px; }
+#modal-edicao .me-procs[hidden], #modal-edicao .me-procs__add[hidden] { display: none; }
+.me-procs__topo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.me-procs__lista { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border, #e3e6ea); border-radius: 8px; overflow: hidden; }
+.me-proc { display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; font-size: 13px; border-bottom: 1px solid var(--divider, #eef0f3); }
+.me-proc:last-child { border-bottom: 0; }
+.me-proc.is-novo { background: #eef7f1; }
+.me-procs__add { display: flex; gap: 8px; align-items: flex-start; }
+.me-procs__add .me-combo { flex: 1; min-width: 0; position: relative; }
+.me-procs__add .me-btn { flex-shrink: 0; }
+#me-proc-opcoes { display: none; }
+#me-proc-opcoes li { padding: 8px 12px; font-size: 13px; cursor: pointer; }
+#me-proc-opcoes li:hover { background: var(--surface-2, #f7f8fa); }
+#me-proc-opcoes .me-proc-vazio { color: var(--ink-3, #6b7480); cursor: default; }
 
-  .modal-content-edicao h3 {
-    font-size: 16px;
-  }
-
-  #convenio_busca {
-    padding: 8px 30px;
-  }
-}
+/* Duplicar card (só no SGA). */
+.me-dup { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border: 1px dashed var(--border, #d5d9df); border-radius: 8px; }
+#modal-edicao .me-dup[hidden] { display: none; }
+.me-dup__txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.me-dup .me-btn { flex-shrink: 0; white-space: nowrap; }
+.me-dup .me-btn i { margin-right: 4px; }

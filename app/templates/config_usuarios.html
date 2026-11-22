@@ -1,6 +1,6 @@
 {% extends "base_sga.html" %}
 {% set active = 'configuracoes' %}
-{% block title %}Configurações · SGA{% endblock %}
+{% block title %}Configurações · SGA Max Day{% endblock %}
 
 {# Estava na casca antiga (base.html), com fonte e cores próprias. Agora usa a
    do SGA; config_usuarios.css segue desenhando os componentes que só existem
@@ -36,38 +36,8 @@
       {% endfor %}
     </div>
   </div>
-  <div class="tabs" role="tablist" aria-label="Configurações">
-    <button class="tab active" id="tab-usuarios" role="tab" aria-selected="true" aria-controls="usuarios" type="button" onclick="abrirAba('usuarios')">
-      <i class="fa-solid fa-users"></i> Usuários <span class="cfg-tab-qt">{{ usuarios|length }}</span>
-    </button>
-    <button class="tab" id="tab-orientadores" role="tab" aria-selected="false" aria-controls="orientadores" type="button" onclick="abrirAba('orientadores')">
-      <i class="fa-solid fa-user-doctor"></i> Orientadores <span class="cfg-tab-qt">{{ orientadores|length }}</span>
-    </button>
-    <button class="tab" id="tab-autorizadores" role="tab" aria-selected="false" aria-controls="autorizadores" type="button" onclick="abrirAba('autorizadores')">
-      <i class="fa-solid fa-user-check"></i> Autorizadores
-    </button>
-    <button class="tab" id="tab-medicos" role="tab" aria-selected="false" aria-controls="medicos" type="button" onclick="abrirAba('medicos')">
-      <i class="fa-solid fa-user-nurse"></i> Médicos
-    </button>
-    <button class="tab" id="tab-vinculos" role="tab" aria-selected="false" aria-controls="vinculos" type="button" onclick="abrirAba('vinculos')">
-      <i class="fa-solid fa-link"></i> Vínculos
-    </button>
-    <button class="tab" id="tab-perfis" role="tab" aria-selected="false" aria-controls="perfis" type="button" onclick="abrirAba('perfis')">
-      <i class="fa-solid fa-user-tag"></i> Perfis
-    </button>
-    <button class="tab" id="tab-fluxo-status" role="tab" aria-selected="false" aria-controls="fluxo-status" type="button" onclick="abrirAba('fluxo-status')">
-      <i class="fa-solid fa-diagram-project"></i> Fluxo de status
-    </button>
-    <button class="tab" id="tab-etapas" role="tab" aria-selected="false" aria-controls="etapas" type="button" onclick="abrirAba('etapas')">
-      <i class="fa-solid fa-list-ol"></i> Etapas
-    </button>
-    <button class="tab" id="tab-telas" role="tab" aria-selected="false" aria-controls="telas" type="button" onclick="abrirAba('telas')">
-      <i class="fa-solid fa-display"></i> Telas
-    </button>
-    <button class="tab" id="tab-menu-etapa" role="tab" aria-selected="false" aria-controls="menu-etapa" type="button" onclick="abrirAba('menu-etapa')">
-      <i class="fa-solid fa-layer-group"></i> Menus de etapa
-    </button>
-  </div>
+  {% set aba_ativa = request.args.get("aba") or "usuarios" %}
+  {% include "partials/tabs_configuracoes.html" %}
 </header>
 {% endblock %}
 
@@ -136,6 +106,9 @@
             {% if u.OrientadorNome %}{% set _ = _vinc.append('Orientador: ' ~ u.OrientadorNome) %}{% endif %}
             {% if u.AutorizadorNome %}{% set _ = _vinc.append('Autorizador: ' ~ u.AutorizadorNome) %}{% endif %}
             {% if u.MedicoNome %}{% set _ = _vinc.append('Médico: ' ~ u.MedicoNome) %}{% endif %}
+            {# A matrícula do MV é o que assina o aviso de cirurgia e o crédito
+               lá dentro; fica junto dos outros vínculos. #}
+            {% if u.UsuarioMV %}{% set _ = _vinc.append('MV: ' ~ u.UsuarioMV) %}{% endif %}
             <tr data-id="{{ u.UsuarioID }}" data-marcas="{{ u.Marcas or '' }}" data-perfil="{{ u.PerfilNome or '' }}">
               <td>
                 <span class="cfg-person">
@@ -430,6 +403,49 @@
           </div>
         </form>
       </div>
+
+      {# Secretária de médico: um usuário, vários médicos. Cada médico marcado é
+         uma linha em usuario_medico; ela vê (só consulta) as solicitações de
+         todos eles no menu Solicitações. Precisa também do perfil Secretária. #}
+      <div class="card">
+        <h3><i class="fa-solid fa-user-nurse" aria-hidden="true"></i> Secretária de médico</h3>
+        <p class="card-desc">De quais médicos a secretária acompanha as solicitações (um ou mais).</p>
+        <form id="formVinculoSecretaria" class="form-vinculo" onsubmit="salvarVinculoSecretaria(event)">
+          <div class="form-group">
+            <label for="usuarioSecretaria">Usuário</label>
+            <select id="usuarioSecretaria" required>
+              <option value="">Selecione o usuário</option>
+              {% for u in usuarios %}
+              {% set _sec = (u.PerfilNome or '')|lower|replace('á', 'a') == 'secretaria' %}
+              <option value="{{ u.UsuarioID }}" data-medicos="{{ (u.MedicosCods or [])|join(',') }}"{% if _sec %} data-secretaria="1"{% endif %}>
+                {{ u.Nome }}{% if _sec %} · Secretária{% endif %}{% if u.MedicoNome %} ({{ u.MedicoNome }}){% endif %}
+              </option>
+              {% endfor %}
+              {% if not usuarios %}<option value="" disabled>Nenhum usuário. Cadastre na aba Usuários.</option>{% endif %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="secretariaBuscaMedico">Médicos <small id="secretariaQtd" class="cfg-vazio" aria-live="polite"></small></label>
+            <input type="search" id="secretariaBuscaMedico" class="config-search-input" placeholder="Filtrar médicos"
+                   autocomplete="off" oninput="filtrarMedicosSecretaria(this.value)">
+            <div id="secretariaMedicos" class="secretaria-medicos" role="group" aria-label="Médicos da secretária"
+                 style="max-height:220px;overflow:auto;border:1px solid var(--border, #d9dee5);border-radius:8px;padding:6px 8px;margin-top:6px">
+              {% for m in medicos %}
+              <label style="display:flex;gap:8px;align-items:center;padding:3px 0;font-weight:400" data-nome="{{ (m.MedicoNome or '')|lower }}">
+                <input type="checkbox" value="{{ m.MedicoCod }}" onchange="contarMedicosSecretaria()">
+                <span>{{ m.MedicoNome }} <small class="cfg-mono">({{ m.MedicoCod }})</small></span>
+              </label>
+              {% else %}
+              <span class="cfg-vazio">Nenhum médico. Cadastre na aba Médicos.</span>
+              {% endfor %}
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn-secondary" onclick="limparVinculoSecretaria()" {% if not usuarios %}disabled{% endif %}>Remover todos</button>
+            <button type="submit" class="btn-primary" {% if not usuarios or not medicos %}disabled{% endif %}>Salvar médicos</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -487,7 +503,16 @@
   <!-- ABA: FLUXO DE STATUS -->
   <!-- ====================== -->
   <div id="fluxo-status" class="aba" role="tabpanel" tabindex="0" aria-labelledby="tab-fluxo-status">
+    {# O fluxo é separado por modo: as mesmas etapas podem seguir caminhos
+       diferentes em Cirurgias e em Exames (ver app/utils/fluxo.py). Sem
+       escolher um lado, configurar um módulo mexia no outro sem querer. #}
     <div class="cfg-barra">
+      <div class="fluxo-modo" role="group" aria-label="Módulo do fluxo">
+        <button type="button" class="fluxo-modo__btn is-active" data-modo="cirurgia">
+          <i class="fa-solid fa-hospital"></i> Cirurgias</button>
+        <button type="button" class="fluxo-modo__btn" data-modo="exames">
+          <i class="fa-solid fa-vials"></i> Exames</button>
+      </div>
       <input type="search" id="searchFluxoStatus" class="config-search-input cfg-barra__busca"
              placeholder="Buscar status" aria-label="Buscar status" autocomplete="off"
              oninput="filtrarPorTexto('fluxoStatusCards','searchFluxoStatus')">
@@ -582,10 +607,39 @@
             {% endfor %}
           </select>
         </div>
+        {# Acesso às duas categorias do menu. É atributo do PERFIL, não deste
+           usuário (o menu lê perfil_modulo — ver app/utils/modo.py), e por isso
+           o aviso de quantas pessoas usam o mesmo perfil fica bem à vista:
+           desmarcar aqui tira a categoria de todas elas. #}
+        <div class="form-group full" id="grupoAcessoUsuario" hidden>
+          <label>Acesso do perfil</label>
+          <div class="acesso-opcoes">
+            <label class="acesso-op">
+              <input type="checkbox" id="acessoCirurgias">
+              <span><i class="fa-solid fa-hospital"></i> Cirurgias</span>
+            </label>
+            <label class="acesso-op">
+              <input type="checkbox" id="acessoExames">
+              <span><i class="fa-solid fa-vials"></i> Exames</span>
+            </label>
+          </div>
+          <p class="form-hint" id="hintAcessoUsuario">Escolha um perfil para ver o acesso.</p>
+        </div>
         <div class="form-group" id="grupoLoginUsuario">
           <label for="loginUsuario">Login</label>
           <input type="text" id="loginUsuario" required placeholder="joao.silva" autocomplete="username">
           <p class="form-hint" id="hintLoginUsuario">Nome de usuário único no SGA.</p>
+        </div>
+        {# Matrícula do MV: é ela que assina o aviso de cirurgia e o
+           cancelamento do crédito lá dentro. Sem vínculo, o registro sai com o
+           usuário de integração. #}
+        <div class="form-group" id="grupoUsuarioMV">
+          <label for="usuarioMV">Usuário do MV</label>
+          <input type="text" id="usuarioMV" list="listaUsuariosMV"
+                 placeholder="matrícula, ex.: RB000269" autocomplete="off">
+          <datalist id="listaUsuariosMV"></datalist>
+          <p class="form-hint">Assina no MV o aviso de cirurgia e o crédito.
+            Em branco, usa o usuário de integração.</p>
         </div>
         <div class="form-group" id="grupoSenhaUsuario">
           <label for="senhaUsuario">Senha</label>
@@ -802,7 +856,7 @@
   </div>
 </div>
 
-<script defer src="{{ url_for('static', filename='js/config_usuarios.js') }}"></script>
+<script defer src="{{ url_for('static', filename='js/config_usuarios.js', v='20261110b') }}"></script>
 <script defer src="{{ url_for('static', filename='js/config_fluxo_status.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/config_tela.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/config_menu_etapa.js') }}"></script>

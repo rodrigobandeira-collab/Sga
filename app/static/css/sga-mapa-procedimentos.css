@@ -1,0 +1,190 @@
+/* =============================================================================
+   Mapa de procedimentos (relatorio_mapa_procedimentos.html): tela e impressão.
+============================================================================= */
+.mp-filtros { display: flex; flex-direction: column; gap: 10px; padding: 12px 0 14px; }
+.mp-linha { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.mp-linha--fina { align-items: center; }
+.mp-datas { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+.mp-datas[hidden] { display: none; }
+.mp-busca { position: relative; display: flex; align-items: center; flex: 1 1 280px; max-width: 420px; margin-left: auto; }
+.mp-busca i { position: absolute; left: 11px; font-size: 12px; color: var(--label); pointer-events: none; }
+.mp-busca input {
+  width: 100%; height: 36px; box-sizing: border-box; padding: 0 12px 0 32px;
+  border: 1px solid var(--border-field); border-radius: 8px; font: inherit; font-size: 13px; background: var(--surface);
+}
+.mp-busca input:focus { outline: none; border-color: var(--primary-light); box-shadow: var(--focus); }
+.mp-campo { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mp-campo > span { font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--label); }
+.mp-campo select { max-width: 230px; height: 34px; padding: 0 8px; }
+.mp-sits { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; border: 0; margin: 0; padding: 0; }
+.mp-sits legend { float: left; margin-right: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--label); }
+.mp-chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px;
+  border: 1px solid var(--border-field); border-radius: 999px; background: var(--surface);
+  font-size: 12.5px; color: var(--ink-2); cursor: pointer;
+}
+.mp-chip:has(input:checked) { border-color: var(--primary-light); background: var(--info-bg); color: var(--ink); }
+.mp-limpar { font-size: 12.5px; color: var(--primary-ink); }
+
+.mp-kpis { margin-bottom: 16px; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mp-kpi--atencao.is-on { background: var(--warn-bg); border-color: #f3dcae; }
+.mp-kpi--atencao.is-on strong { color: var(--warn-ink); }
+
+.mp-dia { margin-bottom: 22px; }
+.mp-dia__titulo { margin: 0 0 10px; font-size: 16px; font-weight: 600; color: var(--ink); }
+.mp-dia__titulo small { margin-left: 8px; font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
+
+.mp-grupo { margin-bottom: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.mp-grupo__topo {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 9px 14px;
+  background: var(--surface-2); border-bottom: 1px solid var(--border);
+}
+.mp-grupo__topo strong { font-size: 13.5px; }
+.mp-grupo__topo > span { font-size: 12.5px; color: var(--ink-2); }
+
+.mp-tabela { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: fixed; }
+.mp-tabela th {
+  padding: 7px 10px; text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .03em;
+  text-transform: uppercase; color: var(--label); border-bottom: 1px solid var(--border);
+}
+.mp-tabela td { padding: 8px 10px; vertical-align: top; border-bottom: 1px solid var(--divider); line-height: 1.35; overflow-wrap: anywhere; }
+.mp-tabela tbody tr:last-child td { border-bottom: 0; }
+.mp-tabela tbody tr:hover { background: var(--row-hover); }
+.mp-tabela td small { display: block; color: var(--ink-3); font-size: 11.5px; }
+.mp-c-hora { width: 72px; }
+.mp-c-hora strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+.mp-c-sala { width: 100px; }
+.mp-c-pac { width: 20%; }
+.mp-c-proc { width: 25%; }
+.mp-c-eq { width: 15%; }
+.mp-c-conv { width: 9%; }
+.mp-c-reg { width: 9%; }
+.mp-c-rec { width: 10%; }
+.mp-c-obs { width: 12%; }
+.mp-sem-hora { font-weight: 600; color: var(--warn-ink); }
+
+.mp-proc { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.mp-proc + .mp-proc { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--divider); }
+.mp-proc code { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+.mp-lado { font-style: normal; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 999px; background: var(--divider); color: var(--ink-2); }
+.mp-lado--d { background: #e6f0fb; color: #1f4e79; }
+.mp-lado--e { background: #f3eafc; color: #5b2a91; }
+.mp-lado--b { background: #e9f6ef; color: #17633d; }
+
+.mp-falta { color: var(--warn-ink); }
+.mp-vazio { color: var(--label); }
+.mp-rec {
+  display: inline-flex; align-items: center; gap: 4px; margin: 0 4px 3px 0; padding: 1px 6px;
+  border-radius: 6px; background: var(--info-bg); color: var(--info-ink); font-size: 11px;
+}
+.mp-rec b { font-weight: 600; }
+.mp-equip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+.mp-selo { display: inline-block; margin: 0 4px 3px 0; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--divider); color: var(--ink-2); }
+.mp-sit-selo--G { background: #e6f0fb; color: #1f4e79; }
+.mp-sit-selo--R { background: oklch(0.95 0.04 155); color: var(--success-hover); }
+.mp-sit-selo--P, .mp-sit-selo--S { background: var(--warn-bg); color: var(--warn-ink); }
+.mp-sit-selo--C { background: var(--alert-bg); color: var(--alert-ink); }
+.mp-selo--alerta { background: var(--warn-bg); color: var(--warn-ink); }
+.mp-fase { display: block; margin-top: 2px; padding-left: 7px; border-left: 3px solid var(--cor, #64748b); font-size: 11.5px; color: var(--ink-2); }
+tr.mp-sit--C td, tr.mp-sit--S td { color: var(--ink-3); }
+tr.mp-sit--C .mp-c-pac strong { text-decoration: line-through; }
+tr.is-sobrepoe .mp-c-hora { box-shadow: inset 3px 0 0 var(--warn-ink); }
+
+.mp-rodape { font-size: 12px; color: var(--ink-3); }
+.mp-impressao-topo { display: none; }
+
+@media (max-width: 1100px) {
+  .mp-tabela { table-layout: auto; }
+  .mp-grupo { overflow-x: auto; }
+  .mp-busca { margin-left: 0; max-width: none; }
+}
+
+/* Impressão: só o mapa, em paisagem, com cabeçalho próprio. */
+@media print {
+  @page { size: A4 landscape; margin: 8mm; }
+  body { background: #fff !important; }
+  .sidebar, .mp-topo, .rl-kpis, .mp-rodape { display: none !important; }
+  .content { padding: 0 !important; }
+  .mp-impressao-topo {
+    display: flex; align-items: center; gap: 16px; padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1.5px solid #000;
+  }
+  .mp-impressao-topo img { height: 26px; }
+  .mp-impressao-topo div { flex: 1; display: flex; flex-direction: column; text-align: center; }
+  .mp-impressao-topo strong { font-size: 13pt; }
+  .mp-impressao-topo span, .mp-impressao-topo small { font-size: 8pt; }
+  .mp-dia { break-before: page; }
+  .mp-dia:first-of-type { break-before: auto; }
+  .mp-dia__titulo { font-size: 11pt; margin-bottom: 4px; }
+  .mp-grupo { border-radius: 0; border-color: #000; overflow: visible; margin-bottom: 8px; }
+  .mp-grupo__topo { background: #e1eaf4 !important; border-color: #000; padding: 4px 8px; break-after: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .mp-tabela { font-size: 8pt; }
+  .mp-tabela thead { display: table-header-group; }
+  .mp-tabela th { color: #000; border-bottom: 1px solid #000; padding: 3px 5px; font-size: 7pt; }
+  .mp-tabela td { padding: 3px 5px; border-bottom: 1px solid #999; }
+  .mp-tabela td small { font-size: 7pt; color: #333; }
+  .mp-tabela tr { break-inside: avoid; }
+  .mp-c-hora strong { font-size: 9pt; }
+  .mp-equip { display: block; -webkit-line-clamp: unset; }
+  .mp-rec, .mp-selo, .mp-lado { border: 1px solid #999; background: none !important; color: #000 !important; }
+  .mp-fase { border-left-color: #000; }
+}
+
+/* Menu dos botões Imprimir / PDF (como está, uma página por médico/especialidade). */
+.mp-menu { position: relative; }
+.mp-menu > summary { list-style: none; cursor: pointer; }
+.mp-menu > summary::-webkit-details-marker { display: none; }
+.mp-menu__seta { font-size: 10px; margin-left: 2px; }
+.mp-menu__lista {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 240px; padding: 5px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 9px; box-shadow: var(--shadow-card);
+  display: flex; flex-direction: column;
+}
+.mp-menu__lista a, .mp-menu__lista button {
+  display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 0; border-radius: 6px; background: none;
+  font: inherit; font-size: 13px; color: var(--ink); text-align: left; text-decoration: none; cursor: pointer;
+}
+.mp-menu__lista a:hover, .mp-menu__lista button:hover { background: var(--surface-2); text-decoration: none; }
+.mp-menu__lista i { width: 16px; color: var(--ink-3); }
+
+/* Uma página por médico/especialidade. */
+.mp-pagina { margin-bottom: 30px; padding-top: 6px; }
+.mp-pagina + .mp-pagina { padding-top: 22px; border-top: 2px dashed var(--border-field); }
+.mp-pagina__titulo { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
+.mp-pagina__titulo span { display: block; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--label); }
+.mp-pagina__titulo small { margin-left: 8px; font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
+
+@media print {
+  .mp-pagina { margin: 0; padding: 0 !important; border: 0 !important; break-before: page; }
+  .mp-pagina:first-of-type { break-before: auto; }
+  .mp-pagina .mp-dia { break-before: auto; }
+  .mp-pagina__titulo { font-size: 13pt; margin-bottom: 6px; }
+}
+
+/* Filtros de várias escolhas (sala, cirurgião, especialidade, convênio, anestesista). */
+.mp-multi { position: relative; }
+.mp-multi > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px;
+  width: 190px; height: 34px; box-sizing: border-box; padding: 0 10px;
+}
+.mp-multi > summary::-webkit-details-marker { display: none; }
+.mp-multi > summary i { margin-left: auto; font-size: 10px; color: var(--ink-3); }
+.mp-multi__txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-multi__n { flex: none; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: #fff; font-size: 11px; text-align: center; }
+.mp-multi[open] > summary { border-color: var(--primary-light); box-shadow: var(--focus); }
+.mp-multi__painel {
+  position: absolute; left: 0; top: calc(100% + 4px); z-index: 30; width: 300px; max-width: 86vw; padding: 8px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 9px; box-shadow: var(--shadow-card);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.mp-multi__busca { height: 32px; padding: 0 10px; }
+.mp-multi__acoes { display: flex; gap: 10px; }
+.mp-multi__acoes button { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--primary-ink); cursor: pointer; }
+.mp-multi__lista { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; }
+.mp-multi__lista label { display: flex; align-items: flex-start; gap: 8px; padding: 5px 6px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.mp-multi__lista label[hidden] { display: none; }
+.mp-multi__lista label:hover { background: var(--surface-2); }
+.mp-multi__lista input { margin-top: 2px; }
+.mp-multi__vazio { margin: 4px 6px; font-size: 12.5px; color: var(--ink-3); }
+.mp-multi__aplicar { align-self: flex-end; height: 30px; padding: 0 14px; }
+.mp-obs { white-space: pre-line; color: var(--ink) !important; margin-top: 3px; }

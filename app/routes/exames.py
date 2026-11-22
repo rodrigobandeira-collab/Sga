@@ -9,6 +9,7 @@ O catálogo é espelho do MV (código, nome, quantas vezes foi pedido); a única
 que o SGC escreve é RequerAutorizacao. É essa marcação que decide o que o
 sincronizador traz — sem ela, seriam ~11 mil itens por ano.
 """
+import json
 from datetime import date, datetime, timedelta
 
 from flask import (Blueprint, render_template, request, jsonify, session,
@@ -21,13 +22,15 @@ from app.services.helpers import formatar_espera
 from app.utils import mv_agenda_exame
 
 # Etapas em que o exame pode ser agendado no MV, e para onde vai depois.
-# Duas rotinas: exame que exige autorização chega em "Liberada" (12); exame que
+# Duas rotinas: exame que exige autorização chega em "Autorizada" (9); exame que
 # NÃO exige entra na fila de agendamento em "Para Agendar" (35). Nas duas, o botão
 # "Agendar no MV" aparece e, ao agendar, move para "Agendada" (2).
-STATUS_LIBERADA = 12          # "Liberada" (fim do fluxo de autorização)
+# Até 28/10/2026 havia "Liberada" (12) depois de "Autorizada"; o hospital tirou
+# a etapa da fila de exames — autorizado já é agendável.
+STATUS_AUTORIZADA = 9         # "Autorizada" (fim do fluxo de autorização)
 STATUS_PARA_AGENDAR = 35      # "Para Agendar" (fila de agendamento, sem autorização)
 STATUS_AGENDADA = 2           # "Solicitação Agendada"
-STATUS_AGENDAVEIS = (STATUS_LIBERADA, STATUS_PARA_AGENDAR)
+STATUS_AGENDAVEIS = (STATUS_AUTORIZADA, STATUS_PARA_AGENDAR)
 
 bp = Blueprint("exames", __name__)
 
@@ -117,20 +120,29 @@ def _etapas(cur, tela="exames"):
           FROM status_etapas_tela e
           JOIN statusautorizacao s ON s.StatusID = e.StatusID
          WHERE e.Tela = %s
+           AND (s.Ativo = 1 OR s.Ativo IS NULL)
          ORDER BY e.Ordem
     """, (tela,))
     return cur.fetchall()
 
 
 def _transicoes(cur):
-    """Para onde cada etapa pode enviar, conforme status_transicao."""
+    """Para onde cada etapa pode enviar, conforme status_transicao.
+
+    Só as regras do modo EXAMES: o fluxo é separado por modo (ver
+    app/utils/fluxo.py). Sem o filtro, a fila de exames oferecia destinos do
+    fluxo cirúrgico — "Validação OPME" num pedido de exame.
+    """
+    from app.utils import fluxo
     cur.execute("""
         SELECT t.StatusOrigemID, t.StatusDestinoID, s.StatusNome
           FROM status_transicao t
           JOIN statusautorizacao s ON s.StatusID = t.StatusDestinoID
-         WHERE t.StatusOrigemID IN (SELECT StatusID FROM status_etapas_tela WHERE Tela = 'exames')
+         WHERE t.Modo = %s
+           AND (s.Ativo = 1 OR s.Ativo IS NULL)
+           AND t.StatusOrigemID IN (SELECT StatusID FROM status_etapas_tela WHERE Tela = 'exames')
          ORDER BY t.StatusOrigemID, s.StatusNome
-    """)
+    """, (fluxo.EXAMES,))
     destinos = {}
     for r in cur.fetchall():
         destinos.setdefault(r["StatusOrigemID"], []).append(
@@ -244,6 +256,12 @@ def _fila(tela, endpoint, titulo, lead):
         if chaves:
             cond = " OR ".join(["(se.TipoExame = %s AND se.PedidoID = %s)"] * len(chaves))
             achatado = [v for par in chaves for v in par]
+            # O card é o pedido NESTA etapa: um pedido com exames que exigem
+            # autorização e outros que não exigem mostrava os cinco na fila de
+            # autorização, inclusive os que já estavam em "Para Agendar".
+            if status_id:
+                cond = f"({cond}) AND se.StatusID = %s"
+                achatado.append(status_id)
             cur.execute(f"""
                 SELECT se.*, sa.StatusNome
                   FROM solicitacoes_exames se
@@ -274,7 +292,25 @@ def _fila(tela, endpoint, titulo, lead):
                     "NomeExame": it["NomeExame"],
                     "Lateralidade": it["Lateralidade"],
                     "Realizado": it["Realizado"],
+                    "StatusID": it["StatusID"],
+                    "StatusNome": it.get("StatusNome"),
                 })
+            # Pedido com exames em etapas diferentes (parte agendada, parte que
+            # ficou pendente): o card desta aba fala da etapa da aba. Sem isso o
+            # card na fila "Para Agendar" vinha com a etapa do primeiro exame
+            # (já agendado) e o botão Agendar saía desligado.
+            if status_id:
+                try:
+                    sid = int(status_id)
+                except ValueError:
+                    sid = None
+                for card in pedidos:
+                    if sid is not None and card.get("StatusID") != sid:
+                        alvo = next((e for e in card["Exames"] if e["StatusID"] == sid), None)
+                        if alvo:
+                            card["StatusID"] = sid
+                            card["StatusNome"] = alvo.get("StatusNome")
+                            card["Destinos"] = transicoes.get(sid, [])
             # A ordem do GROUP BY é a que vale; o dicionário só agrupa.
             ordem = {c: i for i, c in enumerate(chaves)}
             pedidos.sort(key=lambda c: ordem.get((c["TipoExame"], c["PedidoID"]), 0))
@@ -370,7 +406,7 @@ def _fila(tela, endpoint, titulo, lead):
 bp.add_url_rule("/exames/fila", endpoint="exames", view_func=fila)
 
 
-def _filtro_catalogo(busca, tipo, apenas_marcados, grupo=None):
+def _filtro_catalogo(busca, tipo, apenas_marcados, grupo=None, fluxo=None, grupos_fora=()):
     """WHERE e parâmetros do catálogo — usado pela tela e pela ação em massa.
 
     Uma função só para os dois: se a tela filtrasse de um jeito e o "marcar
@@ -395,6 +431,15 @@ def _filtro_catalogo(busca, tipo, apenas_marcados, grupo=None):
         else:
             where.append("GrupoNome = %s")
             params.append(grupo)
+    # Situação no fluxo: o exame está fora se ele mesmo ou o grupo dele foi
+    # desligado (app/utils/exames_fluxo.py).
+    if fluxo in ("ativos", "fora"):
+        fora = ["NoFluxo = 0"]
+        if grupos_fora:
+            fora.append(f"GrupoNome IN ({','.join(['%s'] * len(grupos_fora))})")
+            params += sorted(grupos_fora)
+        cond = "(" + " OR ".join(fora) + ")"
+        where.append(cond if fluxo == "fora" else f"NOT {cond}")
     return " AND ".join(where), params
 
 
@@ -414,16 +459,18 @@ def catalogo():
     tipo = request.args.get("tipo") or ""
     apenas_marcados = request.args.get("marcados") == "1"
     grupo = request.args.get("grupo") or ""
+    fluxo = request.args.get("fluxo") or ""
     try:
         convenio_sel = int(request.args.get("convenio") or 0) or None
     except (TypeError, ValueError):
         convenio_sel = None
 
-    filtro, params = _filtro_catalogo(busca, tipo, apenas_marcados, grupo)
-
+    from app.utils import exames_fluxo
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
+        fora_grupos = exames_fluxo.grupos_fora(cur)
+        filtro, params = _filtro_catalogo(busca, tipo, apenas_marcados, grupo, fluxo, fora_grupos)
         cur.execute(f"""
             SELECT * FROM exames_catalogo
              WHERE {filtro}
@@ -481,22 +528,64 @@ def catalogo():
 
         # Quantas regras (exame × convênio) existem ao todo, e quantos convênios
         # há para escolher — a coluna "Todos os convênios" depende do segundo.
-        cur.execute("""SELECT GrupoNome, COUNT(*) AS N FROM exames_catalogo
+        cur.execute("""SELECT GrupoNome, COUNT(*) AS N, SUM(NoFluxo = 0) AS Desligados,
+                              SUM(RequerAutorizacao = 1) AS Autoriza,
+                              SUM(QtdSolicitacoes) AS Pedidos
+                         FROM exames_catalogo
                         WHERE GrupoNome IS NOT NULL AND GrupoNome <> ''
                         GROUP BY GrupoNome ORDER BY GrupoNome""")
         grupos = cur.fetchall()
+        for g in grupos:
+            g["Fora"] = g["GrupoNome"] in fora_grupos
+            g["Desligados"] = int(g["Desligados"] or 0)
+            g["Pedidos"] = int(g["Pedidos"] or 0)
+
+        cur.execute("""SELECT COUNT(*) AS N FROM exames_catalogo
+                        WHERE NoFluxo = 0 OR GrupoNome IN (SELECT GrupoNome FROM exames_grupos_fluxo
+                                                            WHERE NoFluxo = 0)""")
+        totais["ForaFluxo"] = (cur.fetchone() or {}).get("N", 0)
 
         cur.execute("SELECT COUNT(*) AS N FROM exames_catalogo_convenio")
         totais["Regras"] = (cur.fetchone() or {}).get("N", 0)
         totais["TotalConvenios"] = len(convenios)
+
+        # Exames unificados (mesmo exame com nomes diferentes no MV): nos grupos já
+        # tratados, cadastro sem destino vira pendência de ajuste.
+        from app.utils import exames_unificados
+        tratados = exames_unificados.grupos_tratados(cur)
+        vinc = exames_unificados.vinculos(cur, ids)
+        opcoes_unificar = exames_unificados.exames_por_grupo(
+            cur, tratados & {e.get("GrupoNome") for e in exames_lista})
+        conn.commit()
     finally:
         cur.close()
         conn.close()
 
     for e in exames_lista:
         e["TipoSlug"] = _tipo_slug(e.get("TipoExame"))
+        e["ForaPorGrupo"] = e.get("GrupoNome") in fora_grupos
+        e["ForaDoFluxo"] = e["ForaPorGrupo"] or not e.get("NoFluxo", 1)
         e["NoConvenio"] = (convenio_sel is not None and
                            any(v["ConvenioCod"] == convenio_sel for v in e["Convenios"]))
+
+    # Por exame: os cadastros do mesmo exame unificado ficam juntos, sob o nome
+    # dele, na posição do primeiro (a ordem da tela continua a de antes);
+    # pendências de ajuste vão para o topo.
+    blocos, pendentes, vistos = [], [], set()
+    for e in exames_lista:
+        e["Unificado"] = vinc.get(e["ExameCatalogoID"])
+        e["Pendente"] = not e["Unificado"] and e.get("GrupoNome") in tratados
+    for e in exames_lista:
+        u = e["Unificado"]
+        if e["Pendente"]:
+            pendentes.append(e)
+        elif not u:
+            blocos.append({"nome": None, "itens": [e]})
+        elif u["id"] not in vistos:
+            vistos.add(u["id"])
+            itens = [x for x in exames_lista if x["Unificado"] and x["Unificado"]["id"] == u["id"]]
+            blocos.append({"nome": u["nome"], "itens": itens,
+                           "pedidos": sum(x.get("QtdSolicitacoes") or 0 for x in itens)})
 
     convenio_nome = next((c["ConvenioNome"] for c in convenios
                           if c["ConvenioCod"] == convenio_sel), None) if convenio_sel else None
@@ -511,8 +600,156 @@ def catalogo():
         convenio_sel=convenio_sel,
         convenio_nome=convenio_nome,
         grupos=grupos,
-        filtros={"q": busca, "tipo": tipo, "marcados": apenas_marcados, "grupo": grupo},
+        filtros={"q": busca, "tipo": tipo, "marcados": apenas_marcados, "grupo": grupo,
+                 "fluxo": fluxo},
+        blocos=blocos, pendentes=pendentes, opcoes_unificar=opcoes_unificar,
     )
+
+
+@bp.route("/exames/catalogo/<int:exame_id>/fluxo", methods=["POST"])
+@login_required
+@perfil_required("Exames")
+def fluxo_exame(exame_id):
+    """Liga/desliga o exame no fluxo (todos os códigos do exame unificado)."""
+    from app.utils import exames_fluxo
+    no_fluxo = bool((request.get_json(silent=True) or {}).get("ativo"))
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT ExameCatalogoID, NomeExame FROM exames_catalogo WHERE ExameCatalogoID = %s",
+                    (exame_id,))
+        exame = cur.fetchone()
+        if not exame:
+            return jsonify({"error": "Exame não encontrado."}), 404
+        alvos = exames_fluxo.definir_exame(cur, exame_id, no_fluxo)
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"[EXAMES] Erro ao alterar fluxo do exame {exame_id}: {e}")
+        return jsonify({"error": "Não foi possível salvar."}), 500
+    finally:
+        cur.close()
+        conn.close()
+    _auditar_fluxo(f'Exame "{exame["NomeExame"]}"', no_fluxo, {"ExameCatalogoID": alvos})
+    return jsonify({"ok": True, "ativo": no_fluxo, "exames": alvos})
+
+
+@bp.route("/exames/catalogo/grupo/fluxo", methods=["POST"])
+@login_required
+@perfil_required("Exames")
+def fluxo_grupo():
+    """Liga/desliga um grupo de procedimento inteiro no fluxo."""
+    from app.utils import exames_fluxo
+    dados = request.get_json(silent=True) or {}
+    grupo = (dados.get("grupo") or "").strip()
+    todos = bool(dados.get("todos"))
+    no_fluxo = bool(dados.get("ativo"))
+    if not grupo and not todos:
+        return jsonify({"error": "Grupo não informado."}), 400
+    usuario = (session.get("user") or {}).get("Nome") or session.get("usuario_id")
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        if todos:
+            # Todos os grupos de procedimento do catálogo de uma vez.
+            cur.execute("""SELECT DISTINCT GrupoNome FROM exames_catalogo
+                            WHERE GrupoNome IS NOT NULL AND GrupoNome <> ''""")
+            nomes = [r["GrupoNome"] for r in cur.fetchall()]
+        else:
+            cur.execute("SELECT COUNT(*) AS N FROM exames_catalogo WHERE GrupoNome = %s", (grupo,))
+            if not (cur.fetchone() or {}).get("N"):
+                return jsonify({"error": "Grupo não encontrado no catálogo."}), 404
+            nomes = [grupo]
+        for g in nomes:
+            exames_fluxo.definir_grupo(cur, g, no_fluxo, usuario)
+        grupo = grupo or "todos os grupos"
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"[EXAMES] Erro ao alterar fluxo do grupo {grupo}: {e}")
+        return jsonify({"error": "Não foi possível salvar."}), 500
+    finally:
+        cur.close()
+        conn.close()
+    _auditar_fluxo(f'Grupo "{grupo}"', no_fluxo, {"GrupoNome": grupo})
+    return jsonify({"ok": True, "ativo": no_fluxo})
+
+
+@bp.route("/exames/catalogo/fluxo/massa", methods=["POST"])
+@login_required
+@perfil_required("Exames")
+def fluxo_massa():
+    """Liga/desliga todos os exames do filtro atual — o mesmo conjunto da tela
+    (busca, tipo, grupo, situação). O cartão do grupo manda só {grupo}."""
+    from app.utils import exames_fluxo
+    dados = request.get_json(silent=True) or {}
+    no_fluxo = bool(dados.get("ativo"))
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        filtro, params = _filtro_catalogo(
+            (dados.get("q") or "").strip(),
+            dados.get("tipo") or "",
+            bool(dados.get("marcados")),
+            dados.get("grupo") or "",
+            dados.get("fluxo") or "",
+            exames_fluxo.grupos_fora(cur),
+        )
+        cur.execute(f"SELECT ExameCatalogoID FROM exames_catalogo WHERE {filtro}", params)
+        ids = [r["ExameCatalogoID"] for r in cur.fetchall()]
+        afetados = exames_fluxo.definir_exames(cur, ids, no_fluxo)
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"[EXAMES] Erro ao alterar fluxo em massa: {e}")
+        return jsonify({"error": "Não foi possível aplicar."}), 500
+    finally:
+        cur.close()
+        conn.close()
+    _auditar_fluxo(f"{afetados} exame(s)" + (f' do grupo "{dados["grupo"]}"' if dados.get("grupo") else ""),
+                   no_fluxo, {"Filtro": {k: dados.get(k) for k in ("q", "tipo", "grupo", "fluxo", "marcados")}})
+    return jsonify({"ok": True, "afetados": afetados})
+
+
+def _auditar_fluxo(alvo, no_fluxo, campos):
+    try:
+        from app.routes.auditoria import registrar_auditoria
+        registrar_auditoria(
+            usuario_id=session.get("usuario_id"), modulo="ExameRegra", acao="ATUALIZAR",
+            descricao=f"{alvo} {'voltou para o' if no_fluxo else 'saiu do'} fluxo de exames",
+            campos={**campos, "NoFluxo": no_fluxo})
+    except Exception as e:
+        print(f"[EXAMES] Falha ao auditar fluxo: {e}")
+
+
+@bp.route("/exames/catalogo/<int:exame_id>/unificar", methods=["POST"])
+@login_required
+@perfil_required("Exames")
+def unificar_exame(exame_id):
+    """Direciona um cadastro do MV para um exame unificado existente ou novo."""
+    from app.utils import exames_unificados
+    dados = request.get_json(silent=True) or {}
+    novo = (dados.get("novo_nome") or "").strip()
+    try:
+        destino = int(dados.get("exame_unificado_id") or 0) or None
+    except (TypeError, ValueError):
+        destino = None
+    if not novo and not destino:
+        return jsonify({"error": "Escolha um exame ou informe o nome do novo."}), 400
+    autor = (session.get("user") or {}).get("Nome") or "Usuário"
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        uid, erro = exames_unificados.direcionar(cur, exame_id, autor, exame_unificado_id=destino,
+                                                 novo_nome=novo or None)
+        if erro:
+            conn.rollback()
+            return jsonify({"error": erro}), 400
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+    return jsonify({"ok": True, "exame_unificado_id": uid})
 
 
 @bp.route("/exames/<int:exame_id>/convenios", methods=["GET", "POST"])
@@ -552,17 +789,20 @@ def convenios_exame(exame_id):
             usuario = (session.get("user") or {}).get("Nome") or session.get("usuario_id")
             antes = _convenios_do_exame(cur, exame_id)
 
-            cur.execute("DELETE FROM exames_catalogo_convenio WHERE ExameCatalogoID = %s",
-                        (exame_id,))
+            # Exame unificado: a regra vale para todos os códigos dele no MV.
+            from app.utils import exames_unificados
+            alvos = exames_unificados.irmaos(cur, [exame_id])
+            ph = ",".join(["%s"] * len(alvos))
+            cur.execute(f"DELETE FROM exames_catalogo_convenio WHERE ExameCatalogoID IN ({ph})", alvos)
             if escolhidos:
                 cur.executemany(
                     """INSERT INTO exames_catalogo_convenio
                            (ExameCatalogoID, ConvenioCod, NomeUsuario)
                        VALUES (%s, %s, %s)""",
-                    [(exame_id, c, str(usuario)[:100] if usuario else None) for c in escolhidos])
+                    [(i, c, str(usuario)[:100] if usuario else None) for i in alvos for c in escolhidos])
 
-            cur.execute("UPDATE exames_catalogo SET RequerAutorizacao = %s WHERE ExameCatalogoID = %s",
-                        (1 if escolhidos else 0, exame_id))
+            cur.execute(f"UPDATE exames_catalogo SET RequerAutorizacao = %s WHERE ExameCatalogoID IN ({ph})",
+                        [1 if escolhidos else 0, *alvos])
             conn.commit()
 
             _auditar_regra(exame, antes, escolhidos)
@@ -651,17 +891,20 @@ def aplicar_convenio(convenio_cod):
     if acao not in ("marcar", "limpar"):
         return jsonify({"error": "Ação inválida."}), 400
 
-    filtro, params = _filtro_catalogo(
-        (dados.get("q") or "").strip(),
-        dados.get("tipo") or "",
-        bool(dados.get("marcados")),
-        dados.get("grupo") or "",
-    )
     usuario = (session.get("user") or {}).get("Nome") or session.get("usuario_id")
 
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
+        from app.utils import exames_fluxo
+        filtro, params = _filtro_catalogo(
+            (dados.get("q") or "").strip(),
+            dados.get("tipo") or "",
+            bool(dados.get("marcados")),
+            dados.get("grupo") or "",
+            dados.get("fluxo") or "",
+            exames_fluxo.grupos_fora(cur),
+        )
         cur.execute("SELECT ConvenioNome FROM convenios WHERE ConvenioCod = %s", (convenio_cod,))
         convenio = cur.fetchone()
         if not convenio:
@@ -671,6 +914,10 @@ def aplicar_convenio(convenio_cod):
         ids = [r["ExameCatalogoID"] for r in cur.fetchall()]
         if not ids:
             return jsonify({"ok": True, "afetados": 0})
+        # A busca pode achar só um dos códigos de um exame unificado; a regra
+        # vale para o exame, então os outros códigos dele entram junto.
+        from app.utils import exames_unificados
+        ids = exames_unificados.irmaos(cur, ids)
 
         ph = ",".join(["%s"] * len(ids))
         if acao == "marcar":
@@ -722,21 +969,25 @@ def alternar_convenio(exame_id, convenio_cod):
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
+        # Exame unificado: liga/desliga em todos os códigos dele no MV.
+        from app.utils import exames_unificados
+        alvos = exames_unificados.irmaos(cur, [exame_id])
+        ph = ",".join(["%s"] * len(alvos))
         if marcar:
-            cur.execute("""INSERT IGNORE INTO exames_catalogo_convenio
-                               (ExameCatalogoID, ConvenioCod, NomeUsuario)
-                           VALUES (%s, %s, %s)""",
-                        (exame_id, convenio_cod, str(usuario)[:100] if usuario else None))
+            cur.executemany("""INSERT IGNORE INTO exames_catalogo_convenio
+                                   (ExameCatalogoID, ConvenioCod, NomeUsuario)
+                               VALUES (%s, %s, %s)""",
+                            [(i, convenio_cod, str(usuario)[:100] if usuario else None) for i in alvos])
         else:
-            cur.execute("""DELETE FROM exames_catalogo_convenio
-                            WHERE ExameCatalogoID = %s AND ConvenioCod = %s""",
-                        (exame_id, convenio_cod))
+            cur.execute(f"""DELETE FROM exames_catalogo_convenio
+                             WHERE ConvenioCod = %s AND ExameCatalogoID IN ({ph})""",
+                        [convenio_cod, *alvos])
 
         cur.execute("""SELECT COUNT(*) AS N FROM exames_catalogo_convenio
                         WHERE ExameCatalogoID = %s""", (exame_id,))
         restantes = (cur.fetchone() or {}).get("N", 0)
-        cur.execute("UPDATE exames_catalogo SET RequerAutorizacao = %s WHERE ExameCatalogoID = %s",
-                    (1 if restantes else 0, exame_id))
+        cur.execute(f"UPDATE exames_catalogo SET RequerAutorizacao = %s WHERE ExameCatalogoID IN ({ph})",
+                    [1 if restantes else 0, *alvos])
         conn.commit()
         return jsonify({"ok": True, "convenios": restantes})
     except Exception as e:
@@ -759,7 +1010,7 @@ def _situacao_pedido(card):
     etapas = {e["StatusNome"] for e in exames if e["NaFila"]}
     if card["QtdFora"] == 0 and len(etapas) == 1:
         return {"classe": "ok", "texto": etapas.pop() or "Na fila",
-                "detalhe": "Todos os exames do pedido chegaram ao SGC"}
+                "detalhe": "Todos os exames do pedido chegaram ao SGA"}
     if card["QtdNaFila"] == 0:
         return {"classe": "fora", "texto": "Fora da fila",
                 "detalhe": "Exame ou convênio não marcado no catálogo"}
@@ -824,6 +1075,9 @@ def demanda():
     medico = request.args.get("medico") or ""
     # "" = tudo; fila = já importado pelo SGC; fora = não importado.
     situacao = request.args.get("situacao") or ""
+    # "" = tudo; prescricao = nasceu de uma prescrição do médico no PEP;
+    # direto = lançado direto no pedido, pela recepção. Ver queries/mv/05.
+    origem_pedido = request.args.get("origem") or ""
     de = (request.args.get("de") or "").strip()
     ate = (request.args.get("ate") or "").strip()
     view = _view_escolhida(COOKIE_VIEW_DEMANDA)
@@ -862,6 +1116,16 @@ def demanda():
         where.append("se.SolicitacaoExameID IS NOT NULL")
     elif situacao == "fora":
         where.append("se.SolicitacaoExameID IS NULL")
+    if origem_pedido == "prescricao_pep":
+        where.append("d.OrigemPedido = 'prescricao_pep'")
+    elif origem_pedido == "prescricao":
+        # Nasceu de prescrição — inclui o que já virou pedido e o que ainda não.
+        where.append("d.OrigemPedido IN ('prescricao', 'prescricao_pep')")
+    elif origem_pedido == "direto":
+        # Inclui o que ainda não foi reclassificado: item sem origem é anterior
+        # à separação, e todos eles são lançamento direto (a prescrição sempre
+        # deixou rastro em CD_ITPRE_MED).
+        where.append("(d.OrigemPedido = 'direto' OR d.OrigemPedido IS NULL)")
 
     # Os dois JOINs são fixos: o grupo do exame e a situação na fila são
     # colunas da tela, não só filtros, então já vêm na mesma varredura.
@@ -945,7 +1209,17 @@ def demanda():
                     "Realizado": it["Realizado"],
                     "SenhaAutorizacao": it["SenhaAutorizacao"],
                     "NaFila": it["StatusID"] is not None,
+                    "StatusID": it["StatusID"],
                     "StatusNome": it["StatusNome"],
+                    # Item nascido de uma prescrição do médico no PEP. Sem
+                    # origem gravada é item anterior à separação, e todos eles
+                    # são lançamento direto.
+                    "DoMedico": (it.get("OrigemPedido") or "").startswith("prescricao"),
+                    # Está só na prescrição: ainda NÃO é pedido no MV, e por
+                    # isso não pode ser tratado como se estivesse na fila do
+                    # setor. É o que a marca no card avisa.
+                    "SoPrescricao": (it.get("OrigemPedido") or "") == "prescricao_pep",
+                    "EstadoPrescricao": it.get("EstadoPrescricao"),
                 })
             for card in pedidos:
                 card["QtdNaFila"] = sum(1 for e in card["Exames"] if e["NaFila"])
@@ -962,6 +1236,17 @@ def demanda():
                 # O botão de agendar age sobre os itens que existem na fila: um
                 # pedido pode ter parte importada e parte fora.
                 card["ExamesNaFila"] = [e for e in card["Exames"] if e["NaFila"]]
+                # Só o que ainda está para agendar: num pedido em que parte já
+                # foi agendada e parte ficou pendente, o botão age no que falta.
+                card["ExamesAgendaveis"] = [e for e in card["ExamesNaFila"]
+                                            if e["StatusID"] in STATUS_AGENDAVEIS]
+                # Um pedido pode misturar: o médico pediu dois exames e a
+                # recepção acrescentou um terceiro. O card diz qual é o caso.
+                card["QtdDoMedico"] = sum(1 for e in card["Exames"] if e["DoMedico"])
+                card["QtdSoPrescricao"] = sum(1 for e in card["Exames"] if e["SoPrescricao"])
+                card["EstadoPrescricao"] = next(
+                    (e["EstadoPrescricao"] for e in card["Exames"] if e["EstadoPrescricao"]), None)
+                card["QtdDireto"] = len(card["Exames"]) - card["QtdDoMedico"]
             ordem = {c: i for i, c in enumerate(chaves)}
             pedidos.sort(key=lambda c: ordem.get((c["TipoExame"], c["PedidoID"]), 0))
 
@@ -991,7 +1276,7 @@ def demanda():
         conn.close()
 
     filtros = {"q": busca, "tipo": tipo, "grupo": grupo, "situacao": situacao,
-               "medico": medico, "de": de, "ate": ate}
+               "origem": origem_pedido, "medico": medico, "de": de, "ate": ate}
     query = {k: v for k, v in filtros.items() if v}
     carregados = (page - 1) * PAGE_SIZE + len(pedidos)
     proxima = None
@@ -1311,6 +1596,13 @@ def alterar_status():
     dados = request.get_json(silent=True) or {}
     solicitacao_id = dados.get("id")
     status_id = dados.get("status_id")
+    # Exames escolhidos no modal. Sem a lista, move o pedido inteiro na etapa.
+    try:
+        ids = [int(i) for i in (dados.get("ids") or [])]
+    except (TypeError, ValueError):
+        return jsonify({"error": "Exames inválidos."}), 400
+    if ids and not solicitacao_id:
+        solicitacao_id = ids[0]
 
     if not solicitacao_id or not status_id:
         return jsonify({"error": "Solicitação e status são obrigatórios."}), 400
@@ -1326,22 +1618,34 @@ def alterar_status():
         if not atual:
             return jsonify({"error": "Solicitação não encontrada."}), 404
 
-        cur.execute("SELECT 1 FROM status_transicao WHERE StatusOrigemID = %s AND StatusDestinoID = %s",
-                    (atual["StatusID"], status_id))
+        from app.utils import fluxo
+        cur.execute("""SELECT 1 FROM status_transicao
+                        WHERE StatusOrigemID = %s AND StatusDestinoID = %s AND Modo = %s""",
+                    (atual["StatusID"], status_id, fluxo.EXAMES))
         if not cur.fetchone():
             return jsonify({"error": "Essa etapa não pode enviar para o destino escolhido."}), 400
+        _nome_inativo = fluxo.status_inativo(cur, status_id)
+        if _nome_inativo:
+            return jsonify({"error": fluxo.msg_inativo(_nome_inativo)}), 400
 
         # Deixa o trigger de auditoria saber quem fez a mudança.
         cur.execute("SET @usuario_id = %s", (session.get("usuario_id") or 0,))
-        # O card é o pedido inteiro, então a etapa move todos os exames dele.
-        cur.execute("""UPDATE solicitacoes_exames SET StatusID = %s
-                        WHERE TipoExame = %s AND PedidoID = %s""",
-                    (status_id, atual["TipoExame"], atual["PedidoID"]))
+        # O card é o pedido naquela etapa: move os exames dele que estão nela.
+        # Os que o convênio não exige autorização seguem em "Para Agendar".
+        # Com `ids`, só os exames escolhidos mudam — um autorizado e outro
+        # negado, por exemplo — e o card se divide: cada parte fica na sua aba.
+        filtro_ids = ""
+        if ids:
+            filtro_ids = f" AND SolicitacaoExameID IN ({', '.join(['%s'] * len(ids))})"
+        cur.execute(f"""UPDATE solicitacoes_exames SET StatusID = %s
+                         WHERE TipoExame = %s AND PedidoID = %s AND StatusID = %s{filtro_ids}""",
+                    [status_id, atual["TipoExame"], atual["PedidoID"], atual["StatusID"]] + ids)
+        movidos = cur.rowcount
         conn.commit()
-        if not cur.rowcount:
+        if not movidos:
             return jsonify({"error": "Solicitação não encontrada."}), 404
 
-        _auditar_movimentacao(atual, status_id)
+        _auditar_movimentacao(atual, status_id, itens=ids or None)
         return jsonify({"ok": True})
     except Exception as e:
         conn.rollback()
@@ -1353,7 +1657,7 @@ def alterar_status():
 
 
 # ==========================================================================
-# Agendar exame no MV (AGENDA_CENTRAL) — a partir da etapa "Liberada"
+# Agendar exame no MV (AGENDA_CENTRAL) — a partir da etapa "Autorizada"
 # ==========================================================================
 @bp.route("/exames/agendar_mv/horarios")
 @login_required
@@ -1367,12 +1671,143 @@ def agendar_mv_horarios():
     return jsonify(mv_agenda_exame.agendas_livres(tipo, codigo))
 
 
+@bp.route("/exames/lancar_mv", methods=["POST"])
+@login_required
+@perfil_required("Exames")
+def lancar_mv():
+    """Lança no MV as solicitações que só existem na prescrição do médico.
+
+    O médico prescreve o exame no PEP e, enquanto aquilo não vira PEDIDO
+    (PED_RX), o exame não existe para o setor: não entra na lista de execução,
+    não recebe laudo, não é faturado. Hoje são 1.443 exames de ambulatório
+    nessa situação, alguns desde agosto.
+
+    Até agora isso só acontecia ao agendar. Mas há exame que precisa ser
+    lançado ANTES — para o convênio autorizar, para o setor saber que existe —
+    e esperar o agendamento para existir é o que produziu a fila invisível.
+
+    Corpo JSON: {pedido_id, tipo_exame} ou {solicitacao_exame_ids: [...]}
+    """
+    dados = request.get_json(silent=True) or {}
+    ids = dados.get("solicitacao_exame_ids") or []
+    pedido_id = dados.get("pedido_id")
+    tipo_exame = dados.get("tipo_exame")
+
+    if not ids and not (pedido_id and tipo_exame):
+        return jsonify({"error": "Informe o pedido ou os itens a lançar."}), 400
+
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        if not ids:
+            cur.execute("""SELECT SolicitacaoExameID FROM solicitacoes_exames
+                            WHERE TipoExame = %s AND PedidoID = %s
+                              AND PedidoItemID LIKE 'PM-%%'""",
+                        (tipo_exame, pedido_id))
+            ids = [r["SolicitacaoExameID"] for r in cur.fetchall()]
+    finally:
+        cur.close(); conn.close()
+
+    if not ids:
+        return jsonify({"ok": True, "lancados": [], "resultados": [],
+                        "erro": "Este pedido já está lançado no MV."})
+
+    resultados = _lancar_no_mv(ids)
+    lancados = [r for r in resultados if r["ok"]]
+    falhas = [r for r in resultados if not r["ok"]]
+    return jsonify({
+        "ok": not falhas,
+        "lancados": lancados,
+        "resultados": resultados,
+        # Um pedido por exame: o setor executor mora no cabeçalho do PED_RX, e
+        # exames de setores diferentes não cabem no mesmo pedido.
+        "erro": (falhas[0]["msg"] if falhas else None),
+    })
+
+
+def _lancar_no_mv(solicitacao_ids):
+    """Gera o pedido no MV para cada item que só existe na prescrição.
+
+    Cada item é independente: um que falhe não impede os outros. É o contrário
+    do agendamento, que é tudo-ou-nada — ali o paciente sai com todas as vagas
+    ou nenhuma; aqui, cada exame que passa a existir para o setor já é ganho,
+    e deixar os outros parados por causa de um não ajuda ninguém.
+    """
+    from app.utils import mv_pedido_exame
+
+    resultados = []
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("SET @usuario_id = %s", (session.get("usuario_id") or 0,))
+        marcas = ", ".join(["%s"] * len(solicitacao_ids))
+        cur.execute(f"""SELECT SolicitacaoExameID, PedidoItemID, NomeExame
+                          FROM solicitacoes_exames
+                         WHERE SolicitacaoExameID IN ({marcas})""", solicitacao_ids)
+        for linha in cur.fetchall():
+            item = linha["PedidoItemID"] or ""
+            nome = linha["NomeExame"] or item
+            if not item.startswith("PM-"):
+                resultados.append({"solicitacao_exame_id": linha["SolicitacaoExameID"],
+                                   "nome": nome, "ok": True,
+                                   "msg": "Já estava lançado no MV."})
+                continue
+            try:
+                cd_itpre_med = int(item[3:])
+            except ValueError:
+                resultados.append({"solicitacao_exame_id": linha["SolicitacaoExameID"],
+                                   "nome": nome, "ok": False,
+                                   "msg": "Item de prescrição não reconhecido."})
+                continue
+
+            ok, msg, dados = mv_pedido_exame.gerar(cd_itpre_med)
+            if ok and dados and dados.get("cd_itped_rx"):
+                try:
+                    cur.execute("""UPDATE solicitacoes_exames
+                                      SET PedidoID = COALESCE(%s, PedidoID),
+                                          PedidoItemID = %s,
+                                          OrigemPedido = 'prescricao',
+                                          EstadoPrescricao = 'finalizada'
+                                    WHERE SolicitacaoExameID = %s""",
+                                (str(dados["cd_ped_rx"]) if dados.get("cd_ped_rx") else None,
+                                 str(dados["cd_itped_rx"]), linha["SolicitacaoExameID"]))
+                    conn.commit()
+                except Exception as e:
+                    conn.rollback()
+                    # O pedido existe no MV; só a referência aqui não gravou. A
+                    # sincronização seguinte reencontra o item pelo CD_ITPRE_MED.
+                    print(f"[EXAMES] lançou {dados.get('cd_ped_rx')}, "
+                          f"referência não gravou: {e}")
+            resultados.append({"solicitacao_exame_id": linha["SolicitacaoExameID"],
+                               "nome": nome, "ok": ok, "msg": msg,
+                               "cd_ped_rx": (dados or {}).get("cd_ped_rx")})
+    finally:
+        cur.close(); conn.close()
+    return resultados
+
+
+@bp.route("/exames/agendar_mv/paciente_agenda")
+@login_required
+@perfil_required("Exames")
+def agendar_mv_paciente_agenda():
+    """O que este paciente já tem marcado no hospital, na mesma janela.
+
+    Quem agenda exame não enxerga a agenda do resto do hospital, e é assim que
+    nasce a viagem a mais: o paciente tem consulta no dia 3 e os exames vão para
+    o dia 7 porque ninguém sabia da consulta.
+    """
+    cd_paciente = (request.args.get("cd_paciente") or "").strip()
+    if not cd_paciente:
+        return jsonify({"error": "Paciente é obrigatório."}), 400
+    return jsonify(mv_agenda_exame.agendamentos_do_paciente(cd_paciente))
+
+
 @bp.route("/exames/agendar_mv", methods=["POST"])
 @login_required
 @perfil_required("Exames")
 def agendar_mv():
     """Agenda no MV os exames escolhidos de um pedido e, se todos entrarem,
-    move o pedido de 'Liberada' para 'Agendada'.
+    move o pedido de 'Autorizada' (ou 'Para Agendar') para 'Agendada'.
 
     Corpo JSON: {pedido_id, tipo_exame, cd_paciente,
                  agendamentos:[{solicitacao_exame_id, codigo, cd_item_agendamento,
@@ -1398,20 +1833,28 @@ def agendar_mv():
     except Exception:
         medico_solicitante = None
 
-    resultados = []
-    todos_ok = True
-    for it in itens:
-        ok, msg = mv_agenda_exame.agendar(
-            cd_paciente=cd_paciente,
-            cd_item_agendamento=it.get("cd_item_agendamento"),
-            tp_item=it.get("tp_item"),
-            cd_agenda_central=it.get("agenda_central"),
-            slot_id=it.get("slot_id"),
-            cd_prestador_solicitante=medico_solicitante,
-        )
-        todos_ok = todos_ok and ok
-        resultados.append({"solicitacao_exame_id": it.get("solicitacao_exame_id"),
-                           "codigo": it.get("codigo"), "ok": ok, "msg": msg})
+    # O pedido é agendado como uma coisa só: ou todos os exames entram, ou
+    # nenhum. Era aqui que ficava um laço agendando um a um — e um pedido que
+    # falhasse no terceiro exame deixava os dois primeiros marcados no MV, sem
+    # que a tela dissesse isso. Ver agendar_pedido em mv_agenda_exame.py.
+    saida = mv_agenda_exame.agendar_pedido(
+        cd_paciente=cd_paciente,
+        itens=itens,
+        cd_prestador_solicitante=medico_solicitante,
+    )
+    resultados = saida["resultados"]
+    todos_ok = saida["ok"]
+    if saida.get("desfeitos"):
+        print(f"[EXAMES] pedido {pedido_id}: desfeitas as vagas "
+              f"{saida['desfeitos']} porque outro exame falhou.")
+
+    # A conversão vem ANTES de mover o status porque ela troca o PedidoID da
+    # linha, e é o PedidoID final que tem de ir para a auditoria: o relógio da
+    # etapa procura a movimentação por ele.
+    # Só converte se o pedido inteiro entrou. Nada foi agendado, nada de pedido
+    # no MV: gerar PED_RX para um agendamento que não existe deixaria o setor com
+    # exame na lista e o paciente sem hora.
+    conversoes = _converter_prescricoes(tipo_exame, resultados) if todos_ok else []
 
     moveu = False
     if todos_ok:
@@ -1419,19 +1862,217 @@ def agendar_mv():
         cur = conn.cursor(dictionary=True)
         try:
             cur.execute("SET @usuario_id = %s", (session.get("usuario_id") or 0,))
-            cur.execute("""UPDATE solicitacoes_exames SET StatusID = %s
-                            WHERE TipoExame = %s AND PedidoID = %s AND StatusID IN (%s, %s)""",
-                        (STATUS_AGENDADA, tipo_exame, pedido_id,
-                         STATUS_LIBERADA, STATUS_PARA_AGENDAR))
-            conn.commit()
-            moveu = cur.rowcount > 0
+            # Por SolicitacaoExameID, e não por PedidoID: os itens que acabaram
+            # de virar pedido ganharam um PedidoID novo cada um (um PED_RX por
+            # exame), e um UPDATE pelo PedidoID antigo deixaria justamente eles
+            # para trás — agendados no MV e parados na etapa anterior aqui.
+            ids = [r["solicitacao_exame_id"] for r in resultados
+                   if r.get("ok") and r.get("solicitacao_exame_id")]
+            if ids:
+                marcas = ", ".join(["%s"] * len(ids))
+                cur.execute(f"""SELECT SolicitacaoExameID, TipoExame, PedidoID, StatusID
+                                  FROM solicitacoes_exames
+                                 WHERE SolicitacaoExameID IN ({marcas})""", ids)
+                antes = cur.fetchall()
+                cur.execute(f"""UPDATE solicitacoes_exames SET StatusID = %s
+                                 WHERE SolicitacaoExameID IN ({marcas})
+                                   AND StatusID IN (%s, %s)""",
+                            [STATUS_AGENDADA] + ids + [STATUS_AUTORIZADA, STATUS_PARA_AGENDAR])
+                conn.commit()
+                moveu = cur.rowcount > 0
+
+                # A vaga do MV fica gravada na linha. É o que permite descobrir
+                # depois que alguém cancelou do lado de lá: sem esta referência,
+                # a solicitação ficaria "Agendada" para sempre, apontando para
+                # uma vaga que não existe mais. Ver retorno_exame_mv.py.
+                try:
+                    from app.utils import retorno_exame_mv
+                    # A vaga vem do RESULTADO, não do pedido: quando a escolhida
+                    # é tomada no meio do caminho, o MV grava o exame na seguinte
+                    # e é essa que tem de ficar registrada aqui.
+                    for r in resultados:
+                        if r.get("solicitacao_exame_id") and r.get("slot_id"):
+                            retorno_exame_mv.registrar_vaga(
+                                cur, r["solicitacao_exame_id"], r["slot_id"])
+                    conn.commit()
+                except Exception as e:
+                    conn.rollback()
+                    print(f"[EXAMES] agendou, mas não gravou a vaga do MV: {e}")
+
+                # Sem este registro o pedido mudava de etapa e o chip continuava
+                # contando do mesmo ponto — "Solicitação Agendada, na etapa há
+                # 1h". O relógio da etapa é a última movimentação na auditoria
+                # (ver _tempo_na_etapa), então quem move precisa registrar.
+                # Um evento por pedido: a etapa é do pedido, não do item.
+                # Um registro por pedido, com os exames que entraram: o desfazer
+                # devolve só eles, e não o que o pedido tiver agendado antes.
+                grupos = {}
+                for linha in antes:
+                    if linha["StatusID"] not in (STATUS_AUTORIZADA, STATUS_PARA_AGENDAR):
+                        continue
+                    chave = (linha["TipoExame"], str(linha["PedidoID"]))
+                    grupos.setdefault(chave, (linha, []))[1].append(linha["SolicitacaoExameID"])
+                for linha, itens in grupos.values():
+                    _auditar_movimentacao(linha, STATUS_AGENDADA, itens=itens)
         except Exception as e:
             conn.rollback()
             print(f"[EXAMES] agendou no MV mas falhou ao mover status: {e}")
         finally:
             cur.close(); conn.close()
 
-    return jsonify({"ok": todos_ok, "moveu_status": moveu, "resultados": resultados})
+    return jsonify({"ok": todos_ok, "moveu_status": moveu, "resultados": resultados,
+                    "conversoes": conversoes, "erro": saida.get("erro"),
+                    "desfeitos": saida.get("desfeitos") or []})
+
+
+STATUS_NAO_REALIZADO = 36     # "Exame Não Realizado"
+
+
+@bp.route("/exames/nao_agendar", methods=["POST"])
+@login_required
+@perfil_required("Exames")
+def nao_agendar():
+    """Exames do pedido que ficaram de fora do agendamento, com o motivo.
+
+    Corpo JSON: {itens: [{id, acao, motivo}]}
+      acao 'pendente'   continua na fila (mesma etapa), com o motivo anotado —
+                        é o exame que ainda vai ser marcado;
+      acao 'finalizar'  sai da fila como Exame Não Realizado — o paciente fez
+                        em outro lugar, ou não vai fazer.
+
+    Antes o modal só agendava o pedido inteiro: exame que não ia ser feito
+    travava o resto, ou ficava na fila sem ninguém saber por quê.
+    """
+    dados = request.get_json(silent=True) or {}
+    itens = dados.get("itens") or []
+    if not itens:
+        return jsonify({"error": "Nenhum exame informado."}), 400
+    for it in itens:
+        if it.get("acao") not in ("pendente", "finalizar"):
+            return jsonify({"error": "Ação inválida."}), 400
+        if not (it.get("motivo") or "").strip():
+            return jsonify({"error": "Informe o motivo de cada exame não agendado."}), 400
+
+    quem = (session.get("user") or {}).get("Nome") or session.get("UsuarioNome") or "SGA"
+    agora = datetime.now().strftime("%d/%m/%Y %H:%M")
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    feitos, movidos = [], []
+    try:
+        cur.execute("SET @usuario_id = %s", (session.get("usuario_id") or 0,))
+        for it in itens:
+            cur.execute("""SELECT SolicitacaoExameID, TipoExame, PedidoID, StatusID, NomeExame, Observacao
+                             FROM solicitacoes_exames WHERE SolicitacaoExameID = %s""", (it.get("id"),))
+            linha = cur.fetchone()
+            if not linha or linha["StatusID"] not in STATUS_AGENDAVEIS:
+                continue                      # já saiu da fila: nada a fazer
+            motivo = " ".join(str(it["motivo"]).split())[:300]
+            finalizar = it["acao"] == "finalizar"
+            nota = (f"[{agora}] {'Finalizado sem agendar' if finalizar else 'Não agendado'}"
+                    f": {motivo} ({quem})")
+            obs = ((linha["Observacao"] or "") + "\n" + nota).strip()[-2000:]
+            if finalizar:
+                cur.execute("""UPDATE solicitacoes_exames SET StatusID = %s, Observacao = %s
+                                WHERE SolicitacaoExameID = %s""",
+                            (STATUS_NAO_REALIZADO, obs, linha["SolicitacaoExameID"]))
+                movidos.append(linha)
+            else:
+                cur.execute("""UPDATE solicitacoes_exames SET Observacao = %s
+                                WHERE SolicitacaoExameID = %s""", (obs, linha["SolicitacaoExameID"]))
+            feitos.append({"id": linha["SolicitacaoExameID"], "acao": it["acao"], "motivo": motivo})
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"[EXAMES] nao_agendar: {e}")
+        return jsonify({"error": "Não foi possível registrar os exames não agendados."}), 500
+    finally:
+        cur.close()
+        conn.close()
+
+    try:
+        from app.routes.auditoria import registrar_auditoria
+        for f in feitos:
+            registrar_auditoria(
+                usuario_id=session.get("usuario_id"), modulo="ExameStatus",
+                acao="NAO_AGENDAR" if f["acao"] == "pendente" else "FINALIZAR_SEM_AGENDAR",
+                descricao=(f"Exame {f['id']} "
+                           f"{'ficou pendente' if f['acao'] == 'pendente' else 'finalizado sem agendar'}: "
+                           f"{f['motivo']}"),
+                campos={"SolicitacaoExameID": f["id"], "Acao": f["acao"], "Motivo": f["motivo"]})
+    except Exception as e:
+        print(f"[EXAMES] nao_agendar sem auditoria: {e}")
+    for linha in movidos:
+        _auditar_movimentacao(linha, STATUS_NAO_REALIZADO, itens=[linha["SolicitacaoExameID"]])
+    return jsonify({"ok": True, "feitos": feitos})
+
+
+def _converter_prescricoes(tipo_exame, resultados):
+    """Fecha o ciclo do que nasceu na prescrição: gera o pedido no MV.
+
+    Enquanto o exame prescrito não vira PED_RX, ele não existe para o setor —
+    não entra na lista de execução nem no faturamento. Agendar sem gerar o
+    pedido daria ao paciente um horário para um exame que o setor não vê.
+
+    A linha do SGA passa a apontar para o pedido de verdade (PedidoID e
+    PedidoItemID do MV). Isso é o que evita o exame aparecer duas vezes na
+    fila: a próxima sincronização reconhece a MESMA linha pela consulta 05 e
+    escreve nela a realização, em vez de inserir uma segunda.
+    """
+    from app.utils import mv_pedido_exame
+
+    pendentes = [r for r in resultados if r.get("ok") and r.get("solicitacao_exame_id")]
+    if not pendentes:
+        return []
+
+    feitas = []
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("SET @usuario_id = %s", (session.get("usuario_id") or 0,))
+        for r in pendentes:
+            cur.execute("""SELECT SolicitacaoExameID, PedidoItemID FROM solicitacoes_exames
+                            WHERE SolicitacaoExameID = %s""", (r["solicitacao_exame_id"],))
+            linha = cur.fetchone()
+            item = (linha or {}).get("PedidoItemID") or ""
+            if not item.startswith("PM-"):
+                continue                      # já é pedido: nada a converter
+            try:
+                cd_itpre_med = int(item[3:])
+            except ValueError:
+                continue
+
+            ok, msg, dados = mv_pedido_exame.gerar(cd_itpre_med)
+            r["pedido_msg"] = msg
+            r["pedido_ok"] = ok
+            if not ok or not dados or not dados.get("cd_itped_rx"):
+                continue
+
+            cd_itped_rx = dados["cd_itped_rx"]
+            cd_ped_rx = dados.get("cd_ped_rx")
+            try:
+                cur.execute("""UPDATE solicitacoes_exames
+                                  SET PedidoID = COALESCE(%s, PedidoID),
+                                      PedidoItemID = %s,
+                                      OrigemPedido = 'prescricao',
+                                      EstadoPrescricao = 'finalizada'
+                                WHERE SolicitacaoExameID = %s""",
+                            (str(cd_ped_rx) if cd_ped_rx else None,
+                             str(cd_itped_rx), linha["SolicitacaoExameID"]))
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                # O pedido no MV existe; só a referência aqui não gravou. A
+                # sincronização seguinte reencontra o item pelo CD_ITPRE_MED.
+                print(f"[EXAMES] pedido {cd_ped_rx} gerado, referência não gravou: {e}")
+                continue
+            feitas.append({"solicitacao_exame_id": linha["SolicitacaoExameID"],
+                           "cd_ped_rx": cd_ped_rx, "cd_itped_rx": cd_itped_rx,
+                           "msg": msg})
+    except Exception as e:
+        print(f"[EXAMES] falha ao converter prescrição em pedido: {e}")
+    finally:
+        cur.close(); conn.close()
+    return feitas
 
 
 # ==========================================================================
@@ -1481,6 +2122,50 @@ def buscar_exame():
         cur.close(); conn.close()
 
 
+@bp.route("/exames/avulso/opcoes")
+@login_required
+@perfil_required("Exames")
+def avulso_opcoes():
+    """Grupos de procedimento e exames que o avulso pode oferecer.
+
+    Só o que está liberado no catálogo (exame e grupo no fluxo). O exame
+    unificado aparece uma vez, com o nome do agrupamento; o pedido sai com o
+    código dele mais pedido no MV (o monocular, em geral)."""
+    from app.utils import exames_fluxo, exames_unificados
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        fora = exames_fluxo.grupos_fora(cur)
+        exames_unificados.garantir(cur)
+        cur.execute("""
+            SELECT e.ExameCatalogoID, e.TipoExame, e.CodigoExame, e.NomeExame, e.GrupoNome,
+                   e.QtdSolicitacoes, u.ExameUnificadoID, u.Nome AS Unificado
+              FROM exames_catalogo e
+              LEFT JOIN exames_unificados_cadastro x ON x.ExameCatalogoID = e.ExameCatalogoID
+              LEFT JOIN exames_unificados u ON u.ExameUnificadoID = x.ExameUnificadoID
+             WHERE e.NoFluxo = 1 AND e.GrupoNome IS NOT NULL AND e.GrupoNome <> ''
+             ORDER BY e.GrupoNome, e.QtdSolicitacoes DESC""")
+        linhas = [r for r in cur.fetchall() if r["GrupoNome"] not in fora]
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+
+    grupos, vistos = {}, {}
+    for r in linhas:
+        lista = grupos.setdefault(r["GrupoNome"], [])
+        chave = ("U", r["ExameUnificadoID"]) if r["ExameUnificadoID"] else ("E", r["ExameCatalogoID"])
+        if chave in vistos:
+            # Já entrou pelo código mais pedido; os outros só aparecem na legenda.
+            vistos[chave]["codigos"].append(r["CodigoExame"])
+            continue
+        item = {"tipo": r["TipoExame"], "codigo": r["CodigoExame"],
+                "nome": r["Unificado"] or r["NomeExame"], "codigos": [r["CodigoExame"]]}
+        vistos[chave] = item
+        lista.append(item)
+    return jsonify({"grupos": [{"nome": g, "exames": sorted(ex, key=lambda i: i["nome"])}
+                               for g, ex in sorted(grupos.items())]})
+
+
 @bp.route("/exames/avulso/verificar")
 @login_required
 @perfil_required("Exames")
@@ -1522,11 +2207,24 @@ def avulso():
         return jsonify({"error": "Informe paciente, exame e convênio."}), 400
 
     from datetime import datetime as _dt
-    pedido_id = "AV" + _dt.now().strftime("%y%m%d%H%M%S%f")[:16]
+    # 17 caracteres no total: a chave do pedido nas outras tabelas é "EXI" +
+    # PedidoID, e várias colunas (auditoria, statuscomentario, pendências…)
+    # são VARCHAR(20). Com 18 ("AV" + 16) a chave dava 21 e comentar ou
+    # anexar falhava com "Data too long". Milissegundos bastam para não repetir.
+    pedido_id = "AV" + _dt.now().strftime("%y%m%d%H%M%S%f")[:15]
 
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
+        # Exame ou grupo desligado no catálogo não entra no fluxo, nem pelo avulso.
+        from app.utils import exames_fluxo
+        fora = exames_fluxo.grupos_fora(cur)
+        cur.execute("SELECT NoFluxo, GrupoNome FROM exames_catalogo WHERE TipoExame = %s AND CodigoExame = %s",
+                    (tipo, codigo))
+        cad = cur.fetchone()
+        if cad and (not cad["NoFluxo"] or cad["GrupoNome"] in fora):
+            return jsonify({"error": "Este exame está fora do fluxo no catálogo de exames."}), 400
+
         requer = _exige_autorizacao(cur, tipo, codigo, convenio_cod)
 
         agendado = False
@@ -1558,9 +2256,13 @@ def avulso():
                  PacienteNome, PacienteTelefone, CodigoExame, NomeExame, Lateralidade,
                  MedicoCod, MedicoNome, ConvenioCod, ConvenioNome, Realizado,
                  StatusID, Marca, Origem)
-            VALUES (%s, %s, '1', NOW(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'N',
+            VALUES (%s, %s, %s, NOW(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'N',
                     %s, 'MAX DAY OFTALMO', 'Avulso')
-        """, (tipo, pedido_id, str(cd_paciente) if cd_paciente else None,
+        """, (tipo, pedido_id,
+              # O item é o próprio pedido: a chave única é TipoExame + PedidoItemID,
+              # e com o item fixo '1' só cabia um avulso de cada tipo no sistema.
+              pedido_id,
+              str(cd_paciente) if cd_paciente else None,
               nome[:255], (d.get("telefone") or "")[:50] or None, str(codigo),
               nome_exame[:255], (d.get("lateralidade") or "")[:30] or None,
               d.get("medico_cod"), (d.get("medico_nome") or "")[:255] or None,
@@ -1606,7 +2308,8 @@ def desfazer_status():
             return jsonify({"error": "Pedido não encontrado."}), 404
 
         cur.execute("""
-            SELECT JSON_EXTRACT(CamposAlterados, '$.De') AS De, DataHora
+            SELECT JSON_EXTRACT(CamposAlterados, '$.De') AS De, DataHora,
+                   JSON_EXTRACT(CamposAlterados, '$.Itens') AS Itens
               FROM auditoria
              WHERE Modulo = 'ExameStatus' AND Acao = 'MOVER'
                AND JSON_UNQUOTE(JSON_EXTRACT(CamposAlterados, '$.TipoExame')) = %s
@@ -1623,16 +2326,26 @@ def desfazer_status():
         except (TypeError, ValueError):
             return jsonify({"error": "Movimentação anterior inválida."}), 400
 
+        # Movimentação de parte do pedido volta só com aquela parte: os outros
+        # exames da etapa chegaram por outro caminho.
+        try:
+            itens = [int(i) for i in json.loads(ultimo["Itens"])] if ultimo.get("Itens") else []
+        except (TypeError, ValueError):
+            itens = []
+        filtro_ids = ""
+        if itens:
+            filtro_ids = f" AND SolicitacaoExameID IN ({', '.join(['%s'] * len(itens))})"
+
         cur.execute("SET @usuario_id = %s", (session.get("usuario_id") or 0,))
-        cur.execute("""UPDATE solicitacoes_exames SET StatusID = %s
-                        WHERE TipoExame = %s AND PedidoID = %s""",
-                    (anterior, atual["TipoExame"], atual["PedidoID"]))
+        cur.execute(f"""UPDATE solicitacoes_exames SET StatusID = %s
+                         WHERE TipoExame = %s AND PedidoID = %s AND StatusID = %s{filtro_ids}""",
+                    [anterior, atual["TipoExame"], atual["PedidoID"], atual["StatusID"]] + itens)
         conn.commit()
 
         # O desfazer também é uma movimentação: sem registrá-lo, a linha do
         # tempo mostraria só a ida e o painel contaria uma entrada que já não é
         # verdade.
-        _auditar_movimentacao(atual, anterior, acao="DESFAZER")
+        _auditar_movimentacao(atual, anterior, acao="DESFAZER", itens=itens or None)
         return jsonify({"ok": True, "status_id": anterior})
     except Exception as e:
         conn.rollback()
@@ -1643,7 +2356,7 @@ def desfazer_status():
         conn.close()
 
 
-def _auditar_movimentacao(atual, status_id, acao="MOVER"):
+def _auditar_movimentacao(atual, status_id, acao="MOVER", itens=None):
     """Registra a troca de etapa do pedido de exame.
 
     Cirurgias têm autorizacaostatushistorico, alimentada por trigger; exames
@@ -1667,7 +2380,9 @@ def _auditar_movimentacao(atual, status_id, acao="MOVER"):
                        f"{'devolvido' if acao == 'DESFAZER' else 'movido'} "
                        f"para a etapa {status_id}"),
             campos={"TipoExame": atual["TipoExame"], "PedidoID": atual["PedidoID"],
-                    "De": atual["StatusID"], "Para": int(status_id)},
+                    "De": atual["StatusID"], "Para": int(status_id),
+                    # Só quando parte do pedido mudou; o desfazer lê daqui.
+                    **({"Itens": itens} if itens else {})},
         )
     except Exception as e:
         # Auditoria não pode desfazer uma movimentação já gravada.
@@ -1694,7 +2409,8 @@ def _tempo_na_etapa(cur, pedidos):
                JSON_UNQUOTE(JSON_EXTRACT(CamposAlterados, '$.PedidoID')) AS PedidoID,
                MAX(DataHora) AS Ultima
           FROM auditoria
-         WHERE Modulo = 'ExameStatus' AND Acao IN ('MOVER', 'DESFAZER')
+         WHERE Modulo = 'ExameStatus'
+           AND Acao IN ('MOVER', 'DESFAZER', 'DEVOLUCAO_AUTOMATICA')
            AND ({cond})
          GROUP BY TipoExame, PedidoID
     """, [v for par in chaves for v in par])

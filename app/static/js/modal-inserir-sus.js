@@ -330,7 +330,7 @@ document.addEventListener("DOMContentLoaded", () => {
         alert(`Solicitação SUS ${j.SolicitacaoID} inserida com sucesso!`);
         fecharModalInserirSus();
         // Redireciona para a página de autorização SUS com o status_id do primeiro status
-        window.location.href = "/autorizacao_sus_orientador?status_id=1";
+        window.location.href = SGA_URL("/autorizacao_sus_orientador?status_id=1");
       } else {
         alert(j.mensagem || "Falha ao inserir.");
       }

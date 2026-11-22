@@ -7,7 +7,7 @@
 {% import '_macros/fmt.html' as fmt %}
 {% set active = active_menu|default('autorizacao') %}
 
-{% block title %}{{ titulo }} · SGA{% endblock %}
+{% block title %}{{ titulo }} · SGA Max Day{% endblock %}
 
 {# Defaults defensivos.
 
@@ -59,18 +59,41 @@
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-comentarios.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css', v='20260929b') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-desfazer.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_vincular.css') }}">
+{% if pode_inserir is defined and pode_inserir %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-inserir-externo.css', v='20261022b') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/cadastro-paciente-mv.css') }}">
+{% endif %}
 {% endblock %}
 
 {% block header %}
 {% set base = url_for(rota_atual) ~ '?' %}
+{# Filtros em vigor (médico, convênio, empresa, marca, busca), para as abas e o
+   alternador de visualização não os perderem ao trocar de etapa. #}
+{% set _fq = [] %}
+{% for k, v in request.args.items(multi=True) %}
+  {% if k in ('medico', 'convenio', 'empresa', 'marca', 'busca') and v %}
+    {% set _ = _fq.append(k ~ '=' ~ (v|urlencode)) %}
+  {% endif %}
+{% endfor %}
+{% set filtros_qs = ('&' ~ _fq|join('&')) if _fq else '' %}
+{% set _sel = {'medico': request.args.getlist('medico'), 'convenio': request.args.getlist('convenio'),
+               'empresa': request.args.getlist('empresa'), 'marca': request.args.getlist('marca')} %}
 <header class="page-header">
   <div class="page-header__top">
     <div>
       <h1 class="page-title">{{ titulo }}</h1>
+      {# Secretária: de quais médicos são as guias desta lista (só consulta). #}
+      {% if somente_leitura is defined and somente_leitura and secretaria_medicos is defined and secretaria_medicos is not none %}
+      <p class="page-lead" style="margin:2px 0 6px;color:var(--label)">
+        <i class="fa-solid fa-user-nurse" aria-hidden="true"></i>
+        {% if secretaria_medicos %}Médicos: {{ secretaria_medicos|join(' · ') }}{% else %}Nenhum médico vinculado ao seu usuário. Peça o vínculo em Configurações.{% endif %}
+        · só consulta
+      </p>
+      {% endif %}
       <div class="page-counters">
         <span><strong>{{ total_registros }}</strong> guias em andamento</span>
         {% if total_exigencia %}
@@ -85,11 +108,15 @@
     </div>
 
     <div class="page-actions">
+      {# Secretária: abre solicitação já no nome do médico do vínculo. #}
+      {% if pode_inserir is defined and pode_inserir %}
+      <button type="button" class="btn btn--primary" onclick="abrirModalInserirExterno()">+ Nova solicitação</button>
+      {% endif %}
       <div class="viewtoggle">
         <a class="viewtoggle__btn {% if view == 'cards' %}is-active{% endif %}"
-           href="{{ base }}status_id={{ status_id }}&view=cards">Cards</a>
+           href="{{ base }}status_id={{ status_id }}&view=cards{{ filtros_qs }}">Cards</a>
         <a class="viewtoggle__btn {% if view == 'table' %}is-active{% endif %}"
-           href="{{ base }}status_id={{ status_id }}&view=table">Tabela densa</a>
+           href="{{ base }}status_id={{ status_id }}&view=table{{ filtros_qs }}">Tabela densa</a>
       </div>
     </div>
   </div>
@@ -99,36 +126,63 @@
     <input type="hidden" name="view" value="{{ view }}">
     <input type="text" id="buscaInput" name="busca" class="field field--grow" value="{{ busca }}"
            placeholder="Buscar paciente, código ou nº da guia">
-    <select id="medicoFiltro" class="field">
+    {# Os filtros vão para o servidor (name=...): a lista é paginada e filtrar só
+       o que já estava na tela escondia 20 cards e deixava os outros de fora.
+       As opções chegam como texto (_buscar_filtros_distintos); o template lia
+       m.MedicoNome e as opções saíam vazias — o filtro não filtrava nada. #}
+    <select id="medicoFiltro" name="medico" class="field js-filtro">
       <option value="">Todos os médicos</option>
-      {% for m in medicos %}<option value="{{ m.MedicoNome }}">{{ m.MedicoNome }}</option>{% endfor %}
+      {% for m in medicos %}<option value="{{ m }}" {% if m in _sel.medico %}selected{% endif %}>{{ m }}</option>{% endfor %}
     </select>
-    <select id="convenioFiltro" class="field">
+    <select id="convenioFiltro" name="convenio" class="field js-filtro">
       <option value="">Todos os convênios</option>
-      {% for c in convenios %}<option value="{{ c.ConvenioNome }}">{{ c.ConvenioNome }}</option>{% endfor %}
+      {% for c in convenios %}<option value="{{ c }}" {% if c in _sel.convenio %}selected{% endif %}>{{ c }}</option>{% endfor %}
     </select>
-    <select id="empresaFiltro" class="field">
+    <select id="empresaFiltro" name="empresa" class="field js-filtro">
       <option value="">Todas empresas</option>
-      {% for e in empresas %}<option value="{{ e.EmpresaNome }}">{{ e.EmpresaNome }}</option>{% endfor %}
+      {% for e in empresas %}<option value="{{ e }}" {% if e in _sel.empresa %}selected{% endif %}>{{ e }}</option>{% endfor %}
     </select>
     {# Filtro de marca só faz sentido com mais de uma. Hoje todos são MAX DAY
        OFTALMO, então some — evita "escolher" algo que é sempre o mesmo. #}
     {% if marcas and marcas|length > 1 %}
-    <select id="marcaFiltro" class="field">
+    <select id="marcaFiltro" name="marca" class="field js-filtro">
       <option value="">Todas as marcas</option>
-      {% for m in marcas %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+      {% for m in marcas %}<option value="{{ m }}" {% if m in _sel.marca %}selected{% endif %}>{{ m }}</option>{% endfor %}
     </select>
     {% endif %}
-    <a class="link-btn" id="btnLimparFiltros" href="{{ url_for(rota_atual) }}">Limpar filtros</a>
+    <a class="link-btn" id="btnLimparFiltros" href="{{ url_for(rota_atual, status_id=status_id, view=view) }}">Limpar filtros</a>
   </form>
 
+  {% if fases %}
+  {# Fluxo de Autorização: fase (onde no caminho) e, abaixo, as etapas dela.
+     A fase mostra a soma das etapas; clicar leva à etapa da fase com mais guias. #}
+  <nav class="fases" aria-label="Fases do fluxo">
+    {% for f in fases %}
+      {% set _tot = namespace(n=0, alvo=f.etapas[0].StatusID, max=-1) %}
+      {% for e in f.etapas %}
+        {% set _c = status_counts.get(e.StatusID, 0) %}
+        {% set _tot.n = _tot.n + _c %}
+        {% if _c > _tot.max %}{% set _tot.max = _c %}{% set _tot.alvo = e.StatusID %}{% endif %}
+      {% endfor %}
+      {% set _ativa = status_id in (f.etapas | map(attribute='StatusID') | list) %}
+      <a class="fase {% if _ativa %}is-active{% endif %}"
+         href="{{ base }}status_id={{ _tot.alvo }}&view={{ view }}{{ filtros_qs }}">
+        <span class="fase__nome">{{ f.nome }}</span>
+        <span class="fase__n">{{ _tot.n }}</span>
+      </a>
+    {% endfor %}
+  </nav>
+  {% set _etapas_da_fase = [] %}
+  {% for f in fases %}{% if status_id in (f.etapas | map(attribute='StatusID') | list) %}{% set _ = _etapas_da_fase.extend(f.etapas) %}{% endif %}{% endfor %}
+  {% endif %}
   <div class="tabs-wrap">
     <button type="button" class="tabs-nav tabs-nav--prev" aria-label="Etapas anteriores">&#8249;</button>
     <button type="button" class="tabs-nav tabs-nav--next" aria-label="Próximas etapas">&#8250;</button>
     <nav class="tabs">
-    {% for s in status_list %}
+    {% set _abas = (_etapas_da_fase or fases[0].etapas) if fases else status_list %}
+    {% for s in _abas %}
     <a class="tab {% if s.StatusID == status_id %}is-active{% endif %}"
-       href="{{ base }}status_id={{ s.StatusID }}&view={{ view }}"
+       href="{{ base }}status_id={{ s.StatusID }}&view={{ view }}{{ filtros_qs }}"
        data-status="{{ s.StatusID }}" data-status-name="{{ s.StatusNome }}">
       {{ s.StatusNome }} <span class="tab__n">{{ status_counts.get(s.StatusID, 0) }}</span>
     </a>
@@ -217,21 +271,28 @@
 {% endblock %}
 
 {% block scripts %}
+{% if pode_inserir is defined and pode_inserir %}
+{% include 'modal-inserir-externo.html' %}
+<script>window.SGA_MEDICOS_FIXOS = {{ (medicos_insercao or [])|tojson }};</script>
+<script src="{{ url_for('static', filename='js/cadastro-paciente-mv.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-inserir-externo.js', v='20261116a') }}"></script>
+{% endif %}
 <script>
     window.SERVER_TABS = true;
     window.ORIENTADOR_BASE_URL = "{{ url_for(rota_atual) }}";
     window.ORIENTADOR_CONTADORES_URL = "{{ url_for(rota_contadores) }}";
+    {% if rota_atual in ('painel.etapas_fila', 'autorizacao.fluxo_autorizacao') %}window.AUTORIZACAO_POST_URL = "{{ url_for(rota_atual) }}";{% endif %}
 </script>
 {# autorizacao.js traz abrirModalStatus (botão "Enviar para") e o tratamento do
    Desfazer. Ele já respeita window.SERVER_TABS, definido acima, e por isso não
    tenta reinstalar os filtros e as abas que esta tela resolve no servidor. #}
 <script src="{{ url_for('static', filename='js/autorizacao.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal-edicao.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-edicao.js', v='20261116a') }}"></script>
 <script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
 <script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal-status-orientacao.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261019c') }}"></script>
 <script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
-<script src="{{ url_for('static', filename='js/lembretes.js') }}"></script>
+<script src="{{ url_for('static', filename='js/lembretes.js', v='20260930a') }}"></script>
 <script src="{{ url_for('static', filename='js/infinite-scroll.js') }}"></script>
 
 <script>
@@ -281,45 +342,31 @@
 </script>
 
 <script>
-/* Filtros de tela: médico, convênio, empresa e marca escondem o que já está
-   renderizado; busca também. Etapa e visualização vão pelo servidor, na URL. */
+/* Filtros: médico, convênio, empresa e marca vão para o servidor (o select
+   envia o formulário). A busca filtra ao vivo o que está na tela e, com Enter,
+   também vai ao servidor, que procura em todas as páginas. */
 (function () {
-    const campos = { medicoFiltro: 'medico', convenioFiltro: 'convenio',
-                     empresaFiltro: 'empresa', marcaFiltro: 'marca' };
-    const seletores = Object.keys(campos)
-        .map(function (id) { return document.getElementById(id); }).filter(Boolean);
+    const form = document.getElementById('formFiltros');
+    document.querySelectorAll('select.js-filtro').forEach(function (s) {
+        s.addEventListener('change', function () { form.submit(); });
+    });
     const busca = document.getElementById('buscaInput');
 
     function normalizar(t) {
         return (t || '').toString().toLowerCase()
-            .normalize('NFD').replace(/[̀-ͯ]/g, '');
+            .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     }
 
     function aplicar() {
         const termo = normalizar(busca ? busca.value.trim() : '');
         document.querySelectorAll('.card, .dense__row').forEach(function (el) {
-            let ok = seletores.every(function (s) {
-                return !s.value || (el.dataset[campos[s.id]] || '') === s.value;
-            });
-            if (ok && termo) {
-                ok = normalizar((el.dataset.paciente || '') + ' ' +
-                                (el.dataset.cod || '') + ' ' +
-                                (el.dataset.solicitacao || '')).indexOf(termo) !== -1;
-            }
+            const ok = !termo || normalizar((el.dataset.paciente || '') + ' ' +
+                            (el.dataset.cod || '') + ' ' +
+                            (el.dataset.solicitacao || '')).indexOf(termo) !== -1;
             el.style.display = ok ? '' : 'none';
         });
     }
-
-    seletores.forEach(function (s) { s.addEventListener('change', aplicar); });
     if (busca) { busca.addEventListener('input', aplicar); }
-
-    document.getElementById('btnLimparFiltros').addEventListener('click', function (ev) {
-        if (new URLSearchParams(location.search).get('status_id')) { return; }
-        ev.preventDefault();
-        seletores.forEach(function (s) { s.value = ''; });
-        if (busca) { busca.value = ''; }
-        aplicar();
-    });
 
     // O scroll infinito injeta itens novos; eles precisam entrar no filtro atual.
     document.addEventListener('sga:itens-carregados', aplicar);

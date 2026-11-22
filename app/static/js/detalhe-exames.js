@@ -74,7 +74,7 @@
         campo(dl, "Convênio", d.convenio ? (d.convenio + (d.convenioCod ? " (" + d.convenioCod + ")" : "")) : null);
         campo(dl, "Atendimento", d.atendimento, true);
         campo(dl, "Telefone", d.telefone, true);
-        if (d.etapa) { campo(dl, "Etapa no SGC", d.etapa); }
+        if (d.etapa) { campo(dl, "Etapa no SGA", d.etapa); }
 
         var corpo = $("dtl-exames");
         corpo.innerHTML = "";

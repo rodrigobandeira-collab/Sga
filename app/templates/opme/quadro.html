@@ -1,0 +1,77 @@
+{% extends "base_sga.html" %}
+{% set active = 'opme_setor' %}
+{% block title %}Quadro de OPME · SGA Max Day{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-opme.css', v='20261112c') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row"><h1 class="page-title">Setor de OPME</h1></div>
+      <div class="page-counters">
+        <span><strong>{{ total }}</strong> pedido{{ 's' if total != 1 }} em aberto</span>
+        {% if atrasados %}<span class="sep"></span><span class="op-prazo--alerta"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{ atrasados }} com cirurgia em até 3 dias sem material</span>{% endif %}
+        <span class="sep"></span><span>últimos 7 dias: {{ fechados.get('concluido', 0) }} concluído{{ 's' if fechados.get('concluido', 0) != 1 }}, {{ fechados.get('cancelado', 0) }} cancelado{{ 's' if fechados.get('cancelado', 0) != 1 }}</span>
+      </div>
+    </div>
+    <div class="page-actions">
+      <form method="get" class="op-busca">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" name="q" value="{{ q }}" placeholder="Paciente, prontuário, nº do pedido, guia ou aviso" aria-label="Buscar pedido">
+      </form>
+      <div class="op-visao" role="group" aria-label="Visualização">
+        <a class="btn btn-sm op-visao--ativa" href="{{ url_for('opme.quadro') }}" aria-current="page"><i class="fa-solid fa-table-columns" aria-hidden="true"></i> Quadro</a>
+        <a class="btn btn-sm" href="{{ url_for('opme.fila', etapa='abertos') }}"><i class="fa-solid fa-list" aria-hidden="true"></i> Lista</a>
+      </div>
+      <a class="btn btn-primary" href="{{ url_for('opme.novo') }}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Novo pedido</a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<p class="op-erro" id="opErro" role="alert"></p>
+<div class="op-quadro" data-setor="{{ 1 if setor else 0 }}">
+  {% for k in abertas %}
+    {% set nome = nome_etapa[k] %}
+    <section class="op-coluna op-coluna--{{ k }}" data-etapa="{{ k }}" aria-label="{{ nome }}">
+      <header class="op-coluna__topo"><span class="op-etapa op-etapa--{{ k }}">{{ nome }}</span><span class="op-coluna__n">{{ colunas[k]|length }}</span></header>
+      <div class="op-coluna__lista">
+        {% for p in colunas[k] %}
+          <article class="op-kcard{{ ' op-kcard--alerta' if p.atrasado }}" data-id="{{ p.PedidoID }}" {{ 'draggable="true"' if setor }}>
+            <div class="op-kcard__topo">
+              <a href="{{ url_for('opme.pedido', pedido_id=p.PedidoID) }}"><strong>#{{ p.PedidoID }}</strong> {{ p.PacienteNome }}</a>
+              {% if p.Urgente %}<span class="op-chip op-chip--urgente">Urgente</span>{% endif %}
+            </div>
+            <div class="op-kcard__meta">
+              {% if p.DataCirurgia %}<span class="{{ 'op-prazo--alerta' if p.atrasado }}"><i class="fa-regular fa-calendar" aria-hidden="true"></i> {{ p.DataCirurgia.strftime('%d/%m') }} ({% if p.dias == 0 %}hoje{% elif p.dias == 1 %}amanhã{% elif p.dias < 0 %}há {{ -p.dias }}d{% else %}em {{ p.dias }}d{% endif %})</span>{% else %}<span class="op-mudo">sem data</span>{% endif %}
+              <span>{{ p.MedicoNome or '' }}</span>
+            </div>
+            <p class="op-kcard__itens">{{ p.Itens or '—' }}</p>
+            <div class="op-kcard__pe">
+              {% if p.MvStatus == 'gravado' %}<span class="op-chip op-chip--ok" title="Itens no aviso">Aviso {{ p.CdAviso }}</span>
+              {% elif p.MvStatus == 'erro' %}<span class="op-chip op-chip--erro" title="{{ p.MvMensagem }}">MV falhou</span>
+              {% elif p.MvStatus == 'sem_aviso' %}<span class="op-chip op-chip--mudo">sem aviso</span>{% endif %}
+              {% if p.Sols %}<span class="op-chip" title="Solicitação de compra no MV">Compra {{ p.Sols }}</span>{% endif %}
+              {% if setor %}
+              <select class="op-kmover" aria-label="Mover o pedido #{{ p.PedidoID }}">
+                <option value="">Mover para…</option>
+                {% for e, n, ic in etapas if e != k %}<option value="{{ e }}">{{ n }}</option>{% endfor %}
+              </select>
+              {% endif %}
+            </div>
+          </article>
+        {% else %}
+          <p class="op-coluna__vazia">Nenhum pedido</p>
+        {% endfor %}
+      </div>
+    </section>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/opme-quadro.js', v='20261112a') }}"></script>
+{% endblock %}

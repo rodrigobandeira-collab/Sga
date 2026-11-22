@@ -1,0 +1,355 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'tempos' %}
+{% block title %}Tempos e alertas · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-tempos.css', v='20260929b') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+{% endblock %}
+
+{% block header %}{% endblock %}
+
+{% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Fluxo das solicitações</span>
+    <h1 class="cf-topo__titulo">Tempos e alertas</h1>
+    <p class="cf-topo__desc">Quando um card parado vira alerta e quando um agendamento sem desfecho volta para a fila. Vale ao salvar.</p>
+  </div>
+  <div class="cf-topo__acoes"><button type="submit" form="form-tempos" class="btn btn--primary">Salvar</button></div>
+</header>
+<div class="cf-corpo">
+<form id="form-tempos" class="tm-form" method="post"
+      action="{{ url_for('configuracoes.tempos_salvar') }}">
+
+  <section class="tm-bloco">
+    <h2 class="tm-titulo">Devolução da agenda</h2>
+    <p class="tm-ajuda">
+      Paciente que <strong>não compareceu</strong> volta para Solicitações na primeira
+      abertura da tela, em vermelho e no topo — isso não depende de tempo nenhum.
+      O campo abaixo é para o outro caso: o atendimento que continua marcado como
+      <em>agendado</em>, sem ninguém ter confirmado, realizado ou cancelado.
+      Passado esse prazo, ele também volta para a fila.
+    </p>
+    <label class="tm-campo">
+      <span class="tm-campo__rotulo">Horas após o horário marcado</span>
+      <input class="field tm-campo__input" type="number" name="retorno"
+             min="{{ limites[0] }}" max="{{ limites[1] }}" value="{{ retorno }}" required>
+      <span class="tm-campo__nota">{{ (retorno / 24)|round(1) }} dia(s)</span>
+    </label>
+
+    <p class="tm-ajuda tm-ajuda--espaco">
+      Ao devolver, o sistema <strong>grava a etapa</strong> da solicitação e registra
+      a mudança na auditoria como ação automática (sem usuário, origem
+      <span class="tm-mono">SISTEMA</span>). Escolha abaixo para qual etapa cada caso vai.
+      É essa etapa que faz o card reaparecer na fila de entrada — trocar por uma etapa
+      que já é exibida em outra tela muda onde ele vai parar.
+    </p>
+
+    <label class="tm-campo">
+      <span class="tm-campo__rotulo">Etapa para quem não compareceu</span>
+      <select class="field tm-campo__select" name="destino_falta">
+        {% for e in etapas %}
+          <option value="{{ e.StatusID }}" {% if destinos.falta == e.StatusID %}selected{% endif %}>
+            {{ e.StatusID }} · {{ e.StatusNome }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="tm-campo">
+      <span class="tm-campo__rotulo">Etapa para agendamento sem baixa</span>
+      <select class="field tm-campo__select" name="destino_sem_baixa">
+        {% for e in etapas %}
+          <option value="{{ e.StatusID }}" {% if destinos.sem_baixa == e.StatusID %}selected{% endif %}>
+            {{ e.StatusID }} · {{ e.StatusNome }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="tm-campo">
+      <span class="tm-campo__rotulo">Etapa para atendimento realizado</span>
+      <select class="field tm-campo__select" name="destino_concluido">
+        {% for e in etapas %}
+          <option value="{{ e.StatusID }}" {% if destinos.concluido == e.StatusID %}selected{% endif %}>
+            {{ e.StatusID }} · {{ e.StatusNome }}</option>
+        {% endfor %}
+      </select>
+      <span class="tm-campo__nota">este empurra o processo adiante</span>
+    </label>
+  </section>
+
+  <section class="tm-bloco">
+    <h2 class="tm-titulo">Alerta de tempo nas etapas</h2>
+    <p class="tm-ajuda">
+      Card parado na etapa por mais tempo que o configurado fica com o tempo em
+      vermelho nas telas de Solicitações e Autorização, e entra na contagem de
+      atrasados do cabeçalho. Deixe a etapa <strong>em branco</strong> para ela
+      seguir o padrão.
+    </p>
+
+    <label class="tm-campo tm-campo--destaque">
+      <span class="tm-campo__rotulo">Padrão para todas as etapas</span>
+      <input class="field tm-campo__input" type="number" name="padrao"
+             min="{{ limites[0] }}" max="{{ limites[1] }}" value="{{ padrao }}" required>
+      <span class="tm-campo__nota">horas</span>
+    </label>
+
+    {# Cor do card atrasado: vencido fica amarelo; depois das faixas abaixo
+       (contadas a partir do prazo), laranja e vermelho. #}
+    <p class="tm-ajuda">Cor do card depois do prazo: <strong style="color:#b58500">amarelo</strong> assim que vence,
+      <strong style="color:#c85d00">laranja</strong> e <strong style="color:#c0392b">vermelho</strong> a partir das horas de atraso abaixo.</p>
+    <label class="tm-campo">
+      <span class="tm-campo__rotulo">Laranja a partir de</span>
+      <input class="field tm-campo__input" type="number" name="faixa1"
+             min="{{ limites[0] }}" max="{{ limites[1] }}" value="{{ faixas[0] if faixas else 24 }}">
+      <span class="tm-campo__nota">horas de atraso</span>
+    </label>
+    <label class="tm-campo" style="margin-bottom:14px">
+      <span class="tm-campo__rotulo">Vermelho a partir de</span>
+      <input class="field tm-campo__input" type="number" name="faixa2"
+             min="{{ limites[0] }}" max="{{ limites[1] }}" value="{{ faixas[1] if faixas else 72 }}">
+      <span class="tm-campo__nota">horas de atraso</span>
+    </label>
+
+    <div class="tm-tabela" role="table">
+      <div class="tm-tabela__head" role="row">
+        <span role="columnheader">Etapa</span>
+        <span role="columnheader">Telas em que aparece</span>
+        <span role="columnheader">Horas</span>
+      </div>
+      {% for e in etapas %}
+      <div class="tm-linha{% if e.Horas %} is-ajustada{% endif %}" role="row">
+        <span class="tm-linha__nome" role="cell">
+          <span class="tm-linha__id">{{ e.StatusID }}</span> {{ e.StatusNome }}
+        </span>
+        <span class="tm-linha__telas" role="cell">{{ e.Telas or '—' }}</span>
+        <span role="cell">
+          <input class="field tm-linha__input" type="number"
+                 name="etapa_{{ e.StatusID }}"
+                 min="{{ limites[0] }}" max="{{ limites[1] }}"
+                 value="{{ e.Horas if e.Horas else '' }}"
+                 placeholder="{{ padrao }}"
+                 aria-label="Horas de alerta para {{ e.StatusNome }}">
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="tm-rodape">
+    <button type="submit" class="btn btn--primary">Salvar</button>
+    <span class="tm-estado" id="tm-estado" role="status"></span>
+  </div>
+</form>
+
+<section class="tm-bloco tm-conv" id="tmConv" style="margin-top:16px;max-width:980px">
+  <h2 class="tm-titulo">Tempos por convênio</h2>
+  <p class="tm-ajuda">
+    Para convênios que andam em outro ritmo — a autorização de um responde em dias, a de
+    outro em horas. O ajuste do convênio <strong>vence</strong> o da etapa acima só nas
+    guias daquele convênio. Deixe em branco para seguir a regra geral. Salva por convênio.
+  </p>
+  <div class="tm-campo">
+    <span class="tm-campo__rotulo">Convênio</span>
+    <select class="field tm-campo__select" id="tmConvSel">
+      <option value="">Escolha o convênio…</option>
+      {% for c in convenios_lista %}
+      <option value="{{ c.ConvenioCod }}">{{ c.ConvenioNome }} ({{ c.ConvenioCod }}){% if por_convenio.get(c.ConvenioCod|string) %} · ajustado{% endif %}</option>
+      {% endfor %}
+    </select>
+  </div>
+  {% if por_convenio %}
+  <p class="tm-ajuda" style="margin-top:8px">Com ajuste:
+    {% for c in convenios_lista if por_convenio.get(c.ConvenioCod|string) %}
+      <button type="button" class="link-btn tm-conv-chip" data-conv="{{ c.ConvenioCod }}">{{ c.ConvenioNome }}</button>{% if not loop.last %} · {% endif %}
+    {% endfor %}
+  </p>
+  {% endif %}
+
+  <div id="tmConvCorpo" hidden>
+    <label class="tm-campo tm-campo--destaque" style="margin-top:12px">
+      <span class="tm-campo__rotulo">Todas as etapas deste convênio</span>
+      <input class="field tm-campo__input" type="number" id="tmConvGeral"
+             min="{{ limites[0] }}" max="{{ limites[1] }}" placeholder="regra geral">
+      <span class="tm-campo__nota">horas · vale onde a etapa abaixo estiver em branco</span>
+    </label>
+    <div class="tm-tabela" role="table">
+      <div class="tm-tabela__head" role="row">
+        <span role="columnheader">Etapa</span>
+        <span role="columnheader">Regra geral</span>
+        <span role="columnheader">Horas no convênio</span>
+      </div>
+      {% for e in etapas %}
+      <div class="tm-linha" role="row" data-sid="{{ e.StatusID }}">
+        <span class="tm-linha__nome" role="cell"><span class="tm-linha__id">{{ e.StatusID }}</span> {{ e.StatusNome }}</span>
+        <span class="tm-linha__telas" role="cell">{{ e.Horas or padrao }} h</span>
+        <span role="cell">
+          <input class="field tm-linha__input tm-conv-etapa" type="number"
+                 min="{{ limites[0] }}" max="{{ limites[1] }}"
+                 aria-label="Horas de alerta de {{ e.StatusNome }} neste convênio">
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="tm-rodape">
+      <button type="button" class="btn btn--primary" id="tmConvSalvar">Salvar convênio</button>
+      <button type="button" class="btn" id="tmConvLimpar">Tirar ajustes deste convênio</button>
+      <span class="tm-estado" id="tmConvEstado" role="status"></span>
+    </div>
+  </div>
+</section>
+
+<section class="tm-bloco rg" id="regua" style="margin-top:16px;max-width:980px">
+  <h2 class="tm-titulo">Régua de escalonamento</h2>
+  <p class="tm-ajuda">
+    O que acontece <strong>depois</strong> do prazo da etapa (definido acima). Cada linha é um
+    nível: passadas tantas horas do prazo, avisa os perfis marcados. <strong>Aviso no sistema</strong>
+    chega como lembrete (popup) uma vez quando a guia atinge o nível. <strong>E-mail</strong> vai uma
+    vez por dia, no horário abaixo, para o e-mail do cadastro de cada usuário do perfil, com a lista
+    das guias paradas com prazo vencido. Etapa "Todas" vale para as etapas das telas de trabalho,
+    fora as de fim (realizada, cancelada, não realizará, desistência). O acompanhamento fica em
+    <a href="/painel/atrasos">Atrasos</a>.
+  </p>
+  <div class="rg-lista" id="rgLista"></div>
+  <button type="button" class="btn btn--sm" id="rgAdd" style="margin-top:10px">+ Adicionar nível</button>
+
+  <div class="tm-campo" style="margin-top:16px">
+    <span class="tm-campo__rotulo">Horário do e-mail diário</span>
+    <select class="field tm-campo__select" id="rgHora" style="width:110px">
+      {% for h in range(24) %}<option value="{{ h }}" {% if h == hora_email %}selected{% endif %}>{{ '%02d' % h }}:00</option>{% endfor %}
+    </select>
+    <span class="tm-campo__nota">{% if smtp_ok %}servidor de e-mail configurado{% else %}servidor de e-mail NÃO configurado — <a href="/configuracoes/email">configure aqui</a>{% endif %}</span>
+  </div>
+
+  <div class="tm-rodape">
+    <button type="button" class="btn btn--primary" id="rgSalvar">Salvar régua</button>
+    <button type="button" class="btn" id="rgTeste">Enviar e-mail de teste para mim</button>
+    <span class="tm-estado" id="rgEstado" role="status"></span>
+  </div>
+</section>
+</div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/config-tempos.js') }}" defer></script>
+<script>
+/* Régua de escalonamento: uma linha por nível. */
+(function () {
+  var regras = {{ regras_regua|tojson }};
+  var etapas = {{ etapas|map(attribute='StatusID')|list|tojson }}, etapasNome = {{ etapas|map(attribute='StatusNome')|list|tojson }};
+  var convs = {{ convenios_lista|tojson }}, perfis = {{ perfis_lista|tojson }};
+  var lista = document.getElementById('rgLista'), estado = document.getElementById('rgEstado');
+  function opt(v, t, sel) { var o = document.createElement('option'); o.value = v; o.textContent = t; if (String(sel) === String(v)) { o.selected = true; } return o; }
+  function linha(r) {
+    r = r || { StatusID: 0, ConvenioCod: null, Nivel: (lista.children.length + 1), HorasAposPrazo: 24, AvisoSistema: 1, Email: 1, Perfis: [] };
+    var d = document.createElement('div'); d.className = 'rg-linha'; d.dataset.id = r.RegraID || '';
+    d.innerHTML =
+      '<label class="rg-c rg-c--n">Nível<input type="number" min="1" max="9" class="field rg-nivel"></label>' +
+      '<label class="rg-c rg-c--h">Horas após o prazo<input type="number" min="0" max="8760" class="field rg-horas"></label>' +
+      '<label class="rg-c">Etapa<select class="field rg-etapa"></select></label>' +
+      '<label class="rg-c">Convênio<select class="field rg-conv"></select></label>' +
+      '<div class="rg-c rg-c--p"><span>Avisar os perfis</span><div class="rg-perfis"></div></div>' +
+      '<div class="rg-c rg-c--k"><label><input type="checkbox" class="rg-sis"> Aviso no sistema</label>' +
+      '<label><input type="checkbox" class="rg-mail"> E-mail diário</label></div>' +
+      '<button type="button" class="link-btn rg-x" title="Remover nível">Remover</button>';
+    d.querySelector('.rg-nivel').value = r.Nivel; d.querySelector('.rg-horas').value = r.HorasAposPrazo;
+    var se = d.querySelector('.rg-etapa'); se.appendChild(opt(0, 'Todas as etapas', r.StatusID));
+    etapas.forEach(function (id, i) { se.appendChild(opt(id, id + ' · ' + etapasNome[i], r.StatusID)); });
+    var sc = d.querySelector('.rg-conv'); sc.appendChild(opt('', 'Todos os convênios', r.ConvenioCod || ''));
+    convs.forEach(function (c) { sc.appendChild(opt(c.ConvenioCod, c.ConvenioNome, r.ConvenioCod)); });
+    var pp = d.querySelector('.rg-perfis');
+    perfis.forEach(function (p) {
+      var l = document.createElement('label'); var c = document.createElement('input');
+      c.type = 'checkbox'; c.value = p.PerfilID; c.checked = (r.Perfis || []).indexOf(p.PerfilID) >= 0;
+      l.appendChild(c); l.appendChild(document.createTextNode(' ' + p.PerfilNome)); pp.appendChild(l);
+    });
+    d.querySelector('.rg-sis').checked = !!r.AvisoSistema; d.querySelector('.rg-mail').checked = !!r.Email;
+    d.querySelector('.rg-x').addEventListener('click', function () { d.remove(); estado.textContent = 'Alterações não salvas'; });
+    d.addEventListener('change', function () { estado.textContent = 'Alterações não salvas'; });
+    lista.appendChild(d);
+  }
+  regras.forEach(linha);
+  if (!regras.length) { lista.innerHTML = '<p class="tm-ajuda rg-vazia">Nenhum nível ainda. Ex.: nível 1 = 0 h após o prazo avisa Autorizador; nível 2 = 24 h avisa Gestor.</p>'; }
+  document.getElementById('rgAdd').addEventListener('click', function () { var v = lista.querySelector('.rg-vazia'); if (v) { v.remove(); } linha(); });
+  document.getElementById('rgSalvar').addEventListener('click', async function () {
+    var dados = [].map.call(lista.querySelectorAll('.rg-linha'), function (d) {
+      return { RegraID: d.dataset.id || null, Nivel: d.querySelector('.rg-nivel').value,
+               HorasAposPrazo: d.querySelector('.rg-horas').value, StatusID: d.querySelector('.rg-etapa').value,
+               ConvenioCod: d.querySelector('.rg-conv').value || null,
+               Perfis: [].map.call(d.querySelectorAll('.rg-perfis input:checked'), function (c) { return +c.value; }),
+               AvisoSistema: d.querySelector('.rg-sis').checked, Email: d.querySelector('.rg-mail').checked };
+    });
+    if (dados.some(function (r) { return !r.Perfis.length; })) { estado.textContent = 'Cada nível precisa de ao menos um perfil.'; return; }
+    estado.textContent = 'Salvando…';
+    try {
+      var r = await fetch('/configuracoes/regua', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ regras: dados, hora_email: document.getElementById('rgHora').value }) });
+      var j = await r.json(); if (!r.ok || !j.success) { throw new Error(j.error || ('HTTP ' + r.status)); }
+      [].forEach.call(lista.querySelectorAll('.rg-linha'), function (d, i) { if (j.ids && j.ids[i] && !d.dataset.id) { d.dataset.id = j.ids[i]; } });
+      var h = new Date(); estado.textContent = 'Salvo às ' + String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0') + ' · ' + j.regras + ' nível(is)';
+    } catch (e) { estado.textContent = 'Não foi possível salvar: ' + e.message; }
+  });
+  document.getElementById('rgTeste').addEventListener('click', async function () {
+    estado.textContent = 'Enviando teste…';
+    try {
+      var r = await fetch('/configuracoes/regua/teste_email', { method: 'POST' });
+      var j = await r.json(); if (!r.ok || !j.success) { throw new Error(j.error || ('HTTP ' + r.status)); }
+      estado.textContent = 'E-mail de teste enviado para ' + j.email;
+    } catch (e) { estado.textContent = e.message; }
+  });
+})();
+
+/* Tempos por convênio: escolhe o convênio, preenche a grade com o que ele já
+   tem, e salva só aquele convênio. */
+(function () {
+  var dados = {{ por_convenio|tojson }};
+  var sel = document.getElementById('tmConvSel'), corpo = document.getElementById('tmConvCorpo');
+  var geral = document.getElementById('tmConvGeral'), estado = document.getElementById('tmConvEstado');
+  var linhas = document.querySelectorAll('#tmConv .tm-linha[data-sid]');
+  function carregar() {
+    var conv = sel.value, d = dados[conv] || {};
+    corpo.hidden = !conv; estado.textContent = '';
+    geral.value = d['0'] || '';
+    linhas.forEach(function (l) {
+      var v = d[l.dataset.sid] || '';
+      l.querySelector('input').value = v;
+      l.classList.toggle('is-ajustada', !!v);
+    });
+  }
+  sel.addEventListener('change', carregar);
+  document.querySelectorAll('.tm-conv-chip').forEach(function (b) {
+    b.addEventListener('click', function () { sel.value = b.dataset.conv; carregar(); });
+  });
+  linhas.forEach(function (l) {
+    l.querySelector('input').addEventListener('input', function (ev) { l.classList.toggle('is-ajustada', !!ev.target.value); });
+  });
+  async function salvar(limpar) {
+    var etapas = {};
+    if (!limpar) { linhas.forEach(function (l) { var v = l.querySelector('input').value.trim(); if (v) { etapas[l.dataset.sid] = v; } }); }
+    estado.textContent = 'Salvando…';
+    try {
+      var r = await fetch('/configuracoes/tempos/convenio', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ convenio: sel.value, geral: limpar ? '' : geral.value.trim(), etapas: etapas })
+      });
+      var d = await r.json();
+      if (!r.ok || !d.success) { throw new Error(d.error || ('HTTP ' + r.status)); }
+      var novo = {}; if (!limpar && geral.value.trim()) { novo['0'] = +geral.value; }
+      Object.keys(etapas).forEach(function (k) { novo[k] = +etapas[k]; });
+      dados[sel.value] = novo;
+      if (limpar) { carregar(); }
+      var h = new Date();
+      estado.textContent = (limpar ? 'Ajustes removidos' : 'Salvo') + ' às ' + String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0');
+    } catch (e) { estado.textContent = 'Não foi possível salvar: ' + e.message; }
+  }
+  document.getElementById('tmConvSalvar').addEventListener('click', function () { salvar(false); });
+  document.getElementById('tmConvLimpar').addEventListener('click', function () { salvar(true); });
+})();
+</script>
+{% endblock %}

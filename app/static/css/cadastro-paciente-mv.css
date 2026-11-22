@@ -1,0 +1,73 @@
+/* ============================================================================
+   Cadastrar paciente no MV — o modal que as duas telas dividem
+   (Nova solicitação externa e Novo tratamento da quimio).
+
+   Prefixo próprio (.cpm-) e nenhuma dependência das folhas das telas: ele se
+   abre por cima de qualquer uma, e carregar a folha de uma tela para desenhar
+   um pedaço da outra é como as duas cópias deste formulário começaram.
+   ========================================================================== */
+
+.cpm-modal { position: fixed; inset: 0; z-index: 3000;
+  display: grid; place-items: center; padding: 20px; }
+.cpm-modal[hidden] { display: none; }
+.cpm-fundo { position: absolute; inset: 0; background: rgba(15, 23, 32, .45); }
+
+.cpm-caixa { position: relative; width: min(520px, 94vw); max-height: 90vh;
+  display: flex; flex-direction: column;
+  background: var(--cor-superficie, #fff); border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .25);
+  animation: cpm-surge .18s ease; }
+@keyframes cpm-surge {
+  from { opacity: 0; transform: translateY(8px) scale(.98); }
+  to   { opacity: 1; transform: none; }
+}
+
+.cpm-topo { display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--cor-borda, #e7e7ea); }
+.cpm-topo h3 { margin: 0; font-size: 16px; font-weight: 700;
+  color: var(--cor-texto, #1d1f20); }
+.cpm-x { border: 0; background: none; font-size: 22px; line-height: 1;
+  cursor: pointer; color: var(--cor-texto-fraco, #7a7a7d);
+  padding: 2px 6px; border-radius: 8px; }
+.cpm-x:hover { background: var(--cor-superficie-alt, #f5f5f8); }
+
+.cpm-corpo { padding: 14px 18px; overflow-y: auto; }
+
+.cpm-rot { display: block; margin: 10px 0 4px; font-size: 12px; font-weight: 600;
+  color: var(--cor-texto-fraco, #5a6068); }
+.cpm-corpo > .cpm-rot:first-child { margin-top: 0; }
+.cpm-campo { width: 100%; box-sizing: border-box; padding: 8px 10px;
+  font: inherit; font-size: 13.5px; color: var(--cor-texto, #1d1f20);
+  background: var(--cor-superficie, #fff);
+  border: 1px solid var(--cor-borda, #ccd2d9); border-radius: 7px; }
+.cpm-campo:focus { outline: none; border-color: var(--cor-acao, #416180);
+  box-shadow: 0 0 0 3px rgba(65, 97, 128, .15); }
+.cpm-campo[readonly] { background: var(--cor-superficie-alt, #f5f5f8);
+  color: var(--cor-texto-fraco, #7a7a7d); }
+
+/* Pares que andam juntos: nascimento/sexo, DDD/celular, endereço/número,
+   cidade/UF. Em tela estreita viram uma coluna só — o número do endereço com
+   30% da largura de um celular não é campo, é obstáculo. */
+.cpm-dois { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cpm-tel  { display: grid; grid-template-columns: 80px 1fr; gap: 12px; }
+.cpm-end  { display: grid; grid-template-columns: 1fr 110px; gap: 12px; }
+.cpm-cep  { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; }
+@media (max-width: 480px) {
+  .cpm-dois, .cpm-end { grid-template-columns: 1fr; }
+}
+
+.cpm-dica { margin: 5px 0 0; font-size: 11.5px; color: var(--cor-texto-fraco, #7a7a7d); }
+.cpm-dica.is-ok { color: var(--cor-ok, #1d6f42); }
+.cpm-dica.is-erro { color: var(--cor-erro, #c0392b); }
+
+.cpm-pe { display: flex; justify-content: flex-end; gap: 8px;
+  padding: 12px 18px; border-top: 1px solid var(--cor-borda, #e7e7ea); }
+.cpm-btn { padding: 8px 14px; font: inherit; font-size: 13px; font-weight: 600;
+  cursor: pointer; border-radius: 8px;
+  border: 1px solid var(--cor-borda, #ccd2d9);
+  background: var(--cor-superficie, #fff); color: var(--cor-texto, #1d1f20); }
+.cpm-btn:hover { background: var(--cor-superficie-alt, #f5f5f8); }
+.cpm-btn--ok { border-color: var(--cor-acao, #416180);
+  background: var(--cor-acao, #416180); color: #fff; }
+.cpm-btn--ok:hover { filter: brightness(1.08); background: var(--cor-acao, #416180); }
+.cpm-btn[disabled] { opacity: .6; cursor: default; }

@@ -1,0 +1,118 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'recepcionistas' %}
+{% block title %}Recepcionistas · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+<style>
+  .rc-form { display: grid; grid-template-columns: minmax(220px, 1.2fr) minmax(220px, 1fr) auto auto; gap: 10px; align-items: end;
+             background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin: 0 0 18px; }
+  .rc-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-3); }
+  .rc-combo { position: relative; }
+  .rc-lista { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 4px 0; list-style: none;
+              background: var(--surface); border: 1px solid var(--border); border-radius: 8px; max-height: 240px; overflow: auto; display: none; }
+  .rc-lista li { padding: 6px 10px; cursor: pointer; font-size: 13px; }
+  .rc-lista li:hover { background: var(--surface-2); }
+  .rc-tab { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 13px; }
+  .rc-tab th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--label); background: var(--surface-2); padding: 8px 10px; }
+  .rc-tab td { padding: 8px 10px; border-top: 1px solid var(--divider, #eef0f3); }
+  .rc-tab tr { cursor: pointer; }
+  .rc-tab tr:hover td { background: var(--surface-2); }
+  .rc-sub { font-size: 11.5px; color: var(--label); }
+  @media (max-width: 800px) { .rc-form { grid-template-columns: minmax(0, 1fr); } .rc-form .field { width: 100%; min-width: 0; } }
+</style>
+{% endblock %}
+
+{% block header %}{% endblock %}
+
+{% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Cadastros</span>
+    <h1 class="cf-topo__titulo">Recepcionistas</h1>
+    <p class="cf-topo__desc">Quem pode admitir, vincular, confirmar e realizar cirurgias pela tela <b>Centro cirúrgico do dia</b>.
+      Cada recepcionista é um usuário do SGA ligado ao seu <b>usuário do MV</b> — é esse usuário que o MV registra como autor
+      do atendimento e da confirmação. Toda ação fica registrada com os dois.</p>
+  </div>
+</header>
+<div class="cf-corpo">
+
+<form class="rc-form" method="post" id="rcForm" autocomplete="off">
+  <label>Usuário do SGA
+    <select class="field" name="UsuarioID" id="rcUsuario" required>
+      <option value="">Escolha…</option>
+      {% for u in usuarios %}<option value="{{ u.UsuarioID }}" data-mv="{{ u.UsuarioMV or '' }}">{{ u.Nome }}{% if u.Login %} ({{ u.Login }}){% endif %}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Usuário do MV
+    <div class="rc-combo">
+      <input class="field" name="UsuarioMV" id="rcMV" placeholder="Matrícula ou nome — ex.: MC000242" required style="text-transform:uppercase">
+      <ul class="rc-lista" id="rcMVLista"></ul>
+    </div>
+  </label>
+  <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="Ativo" value="1" id="rcAtivo" checked> Ativo</label>
+  <button class="btn btn--primary" type="submit">Salvar</button>
+</form>
+
+{% if not lista %}
+<p class="rc-sub">Nenhum recepcionista cadastrado ainda.</p>
+{% else %}
+<table class="rc-tab">
+  <thead><tr><th>Recepcionista (SGA)</th><th>Usuário do MV</th><th>Situação</th><th>Cadastro</th></tr></thead>
+  <tbody>
+  {% for r in lista %}
+  <tr data-usuario="{{ r.UsuarioID }}" data-mv="{{ r.UsuarioMV }}" data-ativo="{{ r.Ativo }}" title="Clique para editar">
+    <td><strong>{{ r.Nome or ('usuário ' ~ r.UsuarioID) }}</strong>{% if r.Login %}<div class="rc-sub">{{ r.Login }}</div>{% endif %}</td>
+    <td class="mono">{{ r.UsuarioMV }}</td>
+    <td><span class="chip chip--{{ 'ok' if r.Ativo else 'muted' }}">{{ 'Ativo' if r.Ativo else 'Inativo' }}</span></td>
+    <td class="rc-sub">{{ r.CriadoEm.strftime('%d/%m/%Y') if r.CriadoEm else '' }}{% if r.CriadoPor %} · {{ r.CriadoPor }}{% endif %}
+      {% if r.AlteradoEm %}<br>alterado {{ r.AlteradoEm.strftime('%d/%m/%Y %H:%M') }}{% if r.AlteradoPor %} · {{ r.AlteradoPor }}{% endif %}{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</div>
+</div>
+</div>
+<script>
+(function () {
+  var sel = document.getElementById('rcUsuario'), mv = document.getElementById('rcMV'),
+      lista = document.getElementById('rcMVLista'), ativo = document.getElementById('rcAtivo'), espera = null;
+  // Usuário que já tem matrícula do MV no cadastro: sugere a mesma.
+  sel.addEventListener('change', function () {
+    var o = sel.options[sel.selectedIndex];
+    if (o && o.dataset.mv && !mv.value) { mv.value = o.dataset.mv; }
+  });
+  document.querySelectorAll('.rc-tab tr[data-usuario]').forEach(function (tr) {
+    tr.addEventListener('click', function () {
+      sel.value = tr.dataset.usuario; mv.value = tr.dataset.mv; ativo.checked = tr.dataset.ativo === '1';
+      sel.focus();
+    });
+  });
+  mv.addEventListener('input', function () {
+    clearTimeout(espera);
+    var q = mv.value.trim();
+    if (q.length < 2) { lista.style.display = 'none'; return; }
+    espera = setTimeout(function () {
+      fetch('/configuracoes/usuarios_mv?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); })
+        .then(function (itens) {
+          lista.replaceChildren();
+          (itens || []).forEach(function (it) {
+            var li = document.createElement('li');
+            li.textContent = it.codigo + ' — ' + it.nome;
+            li.addEventListener('mousedown', function (ev) { ev.preventDefault(); mv.value = it.codigo; lista.style.display = 'none'; });
+            lista.appendChild(li);
+          });
+          lista.style.display = itens && itens.length ? 'block' : 'none';
+        });
+    }, 250);
+  });
+  mv.addEventListener('blur', function () { setTimeout(function () { lista.style.display = 'none'; }, 150); });
+})();
+</script>
+{% endblock %}

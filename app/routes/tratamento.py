@@ -6,6 +6,7 @@ from flask import Blueprint, request, jsonify, session
 from app.utils.database import get_mysql_connection
 from datetime import datetime
 import json
+from app.utils.decorators import login_required
 
 bp = Blueprint("tratamento", __name__)
 
@@ -45,6 +46,7 @@ def registrar_tratamento(autorizacao_id, usuario_id, usuario_nome, mensagem, sta
 # 🔹 Rota — Registrar Tratamento (via POST)
 # ======================================================
 @bp.route("/autorizacoes/tratar", methods=["POST"])
+@login_required
 def tratar_autorizacao():
     """
     Rota chamada pelo front-end para registrar um tratamento de autorização.
@@ -82,6 +84,7 @@ def tratar_autorizacao():
 # 🔹 Rota — Listar Tratamentos por Autorização
 # ======================================================
 @bp.route("/tratamentos/<int:autorizacao_id>")
+@login_required
 def listar_tratamentos(autorizacao_id):
     """
     Retorna o histórico de tratamentos para uma autorização.
@@ -129,6 +132,7 @@ def listar_tratamentos(autorizacao_id):
 # 🔹 Rota — Salvar Configuração de Tratamento
 # ======================================================
 @bp.route("/config_tratamento", methods=["POST"])
+@login_required
 def salvar_config_tratamento():
     """
     Salva a configuração personalizada de tratamento para o usuário logado.
@@ -190,6 +194,7 @@ def salvar_config_tratamento():
 # 🔹 Rota — Consultar Configuração Atual do Usuário
 # ======================================================
 @bp.route("/config_tratamento", methods=["GET"])
+@login_required
 def obter_config_tratamento():
     """
     Retorna as configurações atuais do modo de tratamento do usuário logado.
@@ -243,6 +248,7 @@ def obter_config_tratamento():
 # 🔹 Rota — Obter Último Tratamento
 # ======================================================
 @bp.route("/tratamentos/ultimo/<int:autorizacao_id>")
+@login_required
 def obter_ultimo_tratamento(autorizacao_id):
     """Retorna o último tratamento registrado para uma autorização."""
     try:
@@ -278,6 +284,7 @@ def obter_ultimo_tratamento(autorizacao_id):
 # 🔹 Rota — Pendentes e Tratados
 # ======================================================
 @bp.route("/autorizacoes/pendentes_tratamento")
+@login_required
 def listar_autorizacoes_pendentes():
     """
     Retorna autorizações que precisam de tratamento
@@ -346,6 +353,7 @@ def listar_autorizacoes_pendentes():
 # 🔹 Rota — Histórico de Tratamento (chat)
 # ======================================================
 @bp.route("/tratamentos/historico/<int:autorizacao_id>")
+@login_required
 def listar_historico_tratamento(autorizacao_id):
     """Retorna o histórico completo de tratamentos da autorização."""
     try:

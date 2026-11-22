@@ -1,6 +1,6 @@
 {% extends "base_sga.html" %}
 {% set active = 'painel' %}
-{% block title %}Painel · SGA{% endblock %}
+{% block title %}Painel · SGA Max Day{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
@@ -153,6 +153,32 @@
         </div>
       </div>
     </div>
+
+    {% if escopo != 'exames' %}
+    {# Paradas além do limite da etapa (Tempos e alertas), por orientador do
+       vínculo da solicitação. Sem etapas finais nem as que só esperam a data. #}
+    <div class="panel">
+      <div class="panel__head">
+        <h2 class="panel__title">Paradas por orientador</h2>
+        <span class="panel__note">{{ paradas_orientador_total }} no total · agendadas ou faltou, com data passada · <a href="{{ url_for('painel.agenda_paradas') }}">ver lista</a></span>
+      </div>
+      <div class="panel__rows">
+        {% if not paradas_orientador %}
+        <div class="painel__vazio">Nenhum atendimento parado na agenda.</div>
+        {% endif %}
+        {% for p in paradas_orientador %}
+        <a class="alert-row" href="{{ url_for('painel.agenda_paradas', orientador=p.id) ~ '#o' ~ (p.id or 0) }}">
+          <span class="dot dot--{{ 'alert' if p.id else 'warn' }}"></span>
+          <span class="alert-row__body">
+            <span class="alert-row__title">{{ p.nome }}</span>
+            <span class="alert-row__hint">mais antiga há {{ p.mais_antiga }}</span>
+          </span>
+          <span class="chip chip--{{ 'alert' if p.id else 'warn' }}">{{ p.total }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
 
   </section>
 </div>

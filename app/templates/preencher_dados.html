@@ -1,99 +1,112 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-
+<!doctype html>
+<html lang="pt-BR" translate="no">
 <head>
-    <meta charset="UTF-8">
-    <title>Completar Cadastro</title>
+    <meta charset="utf-8">
+    <meta name="google" content="notranslate">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Complete seu cadastro · SGA Max Day</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/maxday-simbolo.png') }}">
+    {# Mesmo layout da tela de login (sgc.css + login.css): esta tela aparece
+       logo depois de entrar, para quem ainda não tem nome, e-mail ou telefone. #}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/sgc.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <style>
-        /* Campo obrigatório em vermelho */
-        .required {
-            border: 2px solid #e74c3c;
-        }
-
-        .edit-icon {
-            position: absolute;
-            right: 10px;
-            top: 10px;
-            cursor: pointer;
-            color: #3498db;
-        }
-
-        .input-wrapper {
-            position: relative;
-            margin-bottom: 20px;
-        }
-    </style>
 </head>
+<body class="login-body">
+<div class="login-split">
 
-<body>
-    <div class="login-container">
-        <h1>Complete seu cadastro</h1>
+    {# ---------------- painel de apresentação ---------------- #}
+    <section class="login-brand">
+        <div class="login-brand-top">
+            <img class="login-brand-logo" src="{{ url_for('static', filename='img/maxday-logo-horizontal-claro.png') }}"
+                 alt="Max Day Hospital" width="150" height="36">
+            <span class="login-brand-name">SGA</span>
+        </div>
 
-        {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-        {% for category, message in messages %}
-        <p class="error">{{ message }}</p>
-        {% endfor %}
-        {% endif %}
-        {% endwith %}
+        <div class="login-brand-mid">
+            <h1 class="login-brand-title">Falta pouco{% if user and user.Nome %}, {{ user.Nome.split()[0]|title }}{% endif %}.</h1>
+            <p class="login-brand-sub">Confirme seus dados de contato para começar a usar o sistema.</p>
+            <ol class="login-steps">
+                <li><span class="login-step-num">01</span> Nome como deve aparecer nas solicitações</li>
+                <li><span class="login-step-num">02</span> E-mail para avisos do sistema</li>
+                <li><span class="login-step-num">03</span> Telefone para a equipe falar com você</li>
+            </ol>
+        </div>
 
-        <form method="post">
-            <!-- Nome -->
-            <div class="input-wrapper">
-                <input type="text" name="nome" placeholder="Nome" value="{{ user.Nome }}" {% if user.Nome %}disabled{%
-                    else %}class="required" {% endif %} required>
-                {% if user.Nome %}
-                <i class="fa-solid fa-pencil edit-icon" onclick="enableEdit(this)"></i>
-                {% endif %}
+        <p class="login-brand-foot">
+            Você pode mudar estes dados depois com um administrador, em Configurações.
+        </p>
+    </section>
+
+    {# ---------------- formulário ---------------- #}
+    <section class="login-panel">
+        <div class="login-form">
+            <h2 class="login-title">Complete seu cadastro</h2>
+            <p class="login-subtitle">Preencha o que estiver faltando e confira o resto.</p>
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+            <div class="login-erro" role="alert">
+                <i class="login-erro-icone" aria-hidden="true">!</i>{{ message }}
             </div>
+            {% endfor %}
+            {% endwith %}
 
-            <!-- Email -->
-            <div class="input-wrapper">
-                <input type="email" name="email" placeholder="Email" value="{{ user.Email }}" {% if user.Email
-                    %}disabled{% else %}class="required" {% endif %} required>
-                {% if user.Email %}
-                <i class="fa-solid fa-pencil edit-icon" onclick="enableEdit(this)"></i>
-                {% endif %}
-            </div>
+            <form method="post" class="login-fields" novalidate>
+                {% for nome, rotulo, tipo, valor, auto, dica in [
+                     ('nome', 'Nome completo', 'text', user.Nome if user else '', 'name', ''),
+                     ('email', 'E-mail', 'email', user.Email if user else '', 'email', 'nome@maxdayhospital.com'),
+                     ('telefone', 'Telefone', 'tel', user.Telefone if user else '', 'tel', '(81) 90000-0000')
+                   ] %}
+                <div class="login-field{% if not valor %} login-field--falta{% endif %}">
+                    <label class="campo-rotulo" for="{{ nome }}">{{ rotulo }}
+                        {% if not valor %}<span class="login-falta">falta preencher</span>{% endif %}</label>
+                    <input class="field" type="{{ tipo }}" id="{{ nome }}" name="{{ nome }}"
+                           value="{{ valor or '' }}" placeholder="{{ dica }}" autocomplete="{{ auto }}"
+                           required {% if not valor %}aria-invalid="true"{% endif %}>
+                </div>
+                {% endfor %}
 
-            <!-- Telefone -->
-            <div class="input-wrapper">
-                <input type="tel" name="telefone" id="telefone" placeholder="Telefone" value="{{ user.Telefone }}" {% if
-                    user.Telefone %}disabled{% else %}class="required" {% endif %} required>
-                {% if user.Telefone %}
-                <i class="fa-solid fa-pencil edit-icon" onclick="enableEdit(this)"></i>
-                {% endif %}
-            </div>
+                <button type="submit" class="btn btn-primary login-submit">Salvar e entrar</button>
+            </form>
 
+            <p class="login-foot"><a href="{{ url_for('auth.logout') }}">Sair e entrar com outra conta</a></p>
+        </div>
+    </section>
+</div>
 
-
-            <button type="submit">Salvar</button>
-        </form>
-    </div>
-
-    <script>
-        function enableEdit(icon) {
-            const input = icon.previousElementSibling;
-            input.disabled = false;        // habilita o input
-            input.classList.remove('required'); // remove borda vermelha
-            input.focus();
-        }
-
-        // Adiciona máscara para telefone
-        const telefoneInput = document.getElementById('telefone');
-        telefoneInput.addEventListener('input', function (e) {
-            let x = this.value.replace(/\D/g, '').slice(0, 11);
-            let formatted = '';
-            if (x.length > 0) formatted += '(' + x.substring(0, 2) + ') ';
-            if (x.length >= 7) formatted += x.substring(2, 7) + '-' + x.substring(7);
-            else if (x.length > 2) formatted += x.substring(2);
-            this.value = formatted;
+<script>
+(function () {
+    // Máscara do telefone: (81) 99999-9999.
+    const tel = document.getElementById('telefone');
+    if (tel) tel.addEventListener('input', function () {
+        const x = this.value.replace(/\D/g, '').slice(0, 11);
+        let f = '';
+        if (x.length > 0) f += '(' + x.substring(0, 2) + ') ';
+        if (x.length >= 7) f += x.substring(2, 7) + '-' + x.substring(7);
+        else if (x.length > 2) f += x.substring(2);
+        this.value = f;
+    });
+    // Ao preencher um campo que faltava, some o destaque vermelho dele.
+    document.querySelectorAll('.login-field--falta .field').forEach(function (campo) {
+        campo.addEventListener('input', function () {
+            const ok = campo.value.trim() !== '';
+            campo.closest('.login-field').classList.toggle('login-field--falta', !ok);
+            campo.setAttribute('aria-invalid', ok ? 'false' : 'true');
         });
-
-    </script>
-
+    });
+    // Sem o "novalidate" o navegador mostraria o balão dele; aqui o primeiro
+    // campo vazio ganha o foco e o destaque.
+    const form = document.querySelector('.login-fields');
+    form.addEventListener('submit', function (ev) {
+        const vazio = Array.from(form.querySelectorAll('.field')).find(function (c) { return !c.value.trim(); });
+        if (vazio) {
+            ev.preventDefault();
+            vazio.closest('.login-field').classList.add('login-field--falta');
+            vazio.setAttribute('aria-invalid', 'true');
+            vazio.focus();
+        }
+    });
+})();
+</script>
 </body>
-
 </html>

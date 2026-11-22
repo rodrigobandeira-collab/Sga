@@ -1,0 +1,56 @@
+{# Menu de seções de Configurações — o mesmo na página de seções
+   (configuracoes_v2.html) e nas telas próprias: Convênios, Tipos de anexo,
+   Tempos e alertas.
+
+   cf_ativa     seção atual
+   cf_na_pagina true na página de seções: as seções viram #âncoras; nas
+                outras telas, links para a página de seções já na âncora.
+   cf_qt        contagens opcionais (só a página de seções tem todas). #}
+{% set _base = '' if cf_na_pagina is defined and cf_na_pagina else url_for('configuracoes.pagina_configuracoes') %}
+{% set _qt = cf_qt if cf_qt is defined and cf_qt else {} %}
+{# O menu é a ÚNICA porta para cada seção: o script esconde toda seção que não
+   seja a escolhida aqui. Seção sem item de menu fica no HTML e ninguém alcança
+   — foi o que aconteceu com o Modo treinamento, que existia na página e não
+   aparecia em lugar nenhum. Ao criar seção nova, crie o item junto. #}
+{% set _grupos = [
+     ('Acesso', [('usuarios', 'Usuários', none), ('perfis', 'Perfis', none)]),
+     ('Cadastros', [('profissionais', 'Profissionais', none),
+                    ('convenios', 'Convênios', url_for('configuracoes.convenios')),
+                    ('tipos_anexo', 'Tipos de anexo', url_for('configuracoes.tipos_anexo')),
+                    ('tratamento_ocular', 'Tratamento ocular', url_for('configuracoes.tratamento_ocular')),
+                    ('salas_mapa', 'Salas do mapa', url_for('configuracoes.salas_mapa')),
+                    ('recepcionistas', 'Recepcionistas', '/configuracoes/recepcionistas')]),
+     ('Fluxo das solicitações', [('fluxo', 'Status e transições', none), ('etapas', 'Etapas por tela', none),
+                                 ('menus', 'Menus e telas', none),
+                                 ('tempos', 'Tempos e alertas', url_for('configuracoes.tempos_alertas')),
+                                 ('numeros_operadora', 'Nº da operadora', url_for('configuracoes.numeros_operadora'))])
+   ] %}
+{# Só onde há MV de homologação configurado — igual à seção, senão o menu
+   ofereceria uma porta para uma sala que não existe. #}
+{% set _sistema = [('email', 'E-mail (SMTP)', '/configuracoes/email')] %}
+{% if mv_treinamento_disponivel %}
+  {% set _sistema = _sistema + [('treinamento', 'Modo treinamento', none)] %}
+{% endif %}
+{# Exclusão de guias: só para quem tem o módulo (nasce no Administrador).
+   Caminho literal, e não url_for: o menu entra em todas as telas de
+   Configurações e um url_for de rota ainda não carregada derrubaria todas. #}
+{% if modulos is defined and modulos and 'ManutencaoGuias' in modulos %}
+  {% set _sistema = _sistema + [('guias_exclusao', 'Exclusão de guias', '/configuracoes/guias'),
+                                ('guias_unificar', 'Unificar guias', '/configuracoes/guias/unificar')] %}
+{% endif %}
+{% set _grupos = _grupos + [('Sistema', _sistema)] %}
+<nav class="cf-nav" aria-label="Seções de configuração">
+  <span class="cf-nav__titulo">Configurações</span>
+  {% for grupo, itens in _grupos %}
+  <span class="cf-nav__grupo">{{ grupo }}</span>
+  {% for chave, rotulo, url in itens %}
+  <a href="{{ url or (_base ~ '#' ~ chave) }}"{% if not url %} data-secao="{{ chave }}"{% endif %}
+     class="{% if cf_ativa is defined and cf_ativa == chave %}is-on{% endif %}"
+     {% if cf_ativa is defined and cf_ativa == chave %}aria-current="page"{% endif %}>
+    <span>{{ rotulo }}</span>
+    {% if _qt.get(chave) is not none %}<span class="cf-nav__qt{% if chave == 'perfis' and _qt.get('perfis_alerta') %} is-alerta{% endif %}" id="cfQt-{{ chave }}">{{ _qt.get(chave) }}</span>
+    {% elif cf_na_pagina is defined and cf_na_pagina %}<span class="cf-nav__qt" id="cfQt-{{ chave }}" hidden></span>{% endif %}
+  </a>
+  {% endfor %}
+  {% endfor %}
+</nav>

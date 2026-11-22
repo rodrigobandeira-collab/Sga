@@ -1,0 +1,70 @@
+{% extends "base_sga.html" %}
+{% set active = 'mapa_cirurgico' %}
+{% block title %}Relatórios do mapa cirúrgico · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}?v=20261006e">
+{% endblock %}
+
+{% block header %}
+<header class="page-header mr-topo">
+  <div class="page-header__id">
+    <h1 class="page-title">Relatórios do mapa cirúrgico</h1>
+    <p class="page-sub">{{ rel.titulo }} · {{ periodo }}</p>
+  </div>
+  <form class="filters mr-filtros" method="get" action="/central/cirurgia/relatorios">
+    <input type="hidden" name="r" value="{{ chave }}">
+    <select class="field" name="centro" aria-label="Centro cirúrgico">
+      <option value="">Todos os centros</option>
+      {% for c in centros %}<option value="{{ c.COD }}" {% if filtros.centro == c.COD|string %}selected{% endif %}>{{ c.NOME }}</option>{% endfor %}
+    </select>
+    <input class="field" type="date" name="de" value="{{ filtros.de }}" aria-label="De">
+    <span class="filters__sep">até</span>
+    <input class="field" type="date" name="ate" value="{{ filtros.ate }}" aria-label="Até">
+    <button type="submit" class="btn btn--primary">Atualizar</button>
+    <a class="btn" href="?r={{ chave }}&centro={{ filtros.centro }}&de={{ filtros.de }}&ate={{ filtros.ate }}&formato=csv">
+      <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Exportar (Excel)</a>
+    <a class="btn" href="/central/cirurgia"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Voltar ao mapa</a>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="mr">
+  <nav class="mr-menu" aria-label="Relatórios">
+    {% for k, nome, _d in relatorios %}
+      <a class="mr-menu__item{% if k == chave %} is-on{% endif %}" {% if k == chave %}aria-current="page"{% endif %}
+         href="?r={{ k }}&centro={{ filtros.centro }}&de={{ filtros.de }}&ate={{ filtros.ate }}">{{ nome }}</a>
+    {% endfor %}
+  </nav>
+
+  <section class="mr-corpo">
+    <p class="mr-desc">{{ rel.descricao }}</p>
+    <div class="mr-cards">
+      {% for rot, val in rel.resumo %}
+        <div class="mr-card"><span class="mr-card__rot">{{ rot }}</span><strong class="mr-card__val">{{ val }}</strong></div>
+      {% endfor %}
+    </div>
+
+    {% if rel.linhas %}
+    <div class="mr-tabela-caixa">
+      <table class="mr-tabela">
+        <thead><tr>{% for c in rel.colunas %}<th class="{{ 'is-num' if rel.alinhar.get(loop.index0) == 'num' }}">{{ c }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for l in rel.linhas %}
+          <tr>{% for v in l %}<td class="{{ 'is-num' if rel.alinhar.get(loop.index0) == 'num' }}">{{ v }}</td>{% endfor %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="mr-rodape">{{ rel.linhas|length }} linha{{ '' if rel.linhas|length == 1 else 's' }}.</p>
+    {% else %}
+    <div class="empty">
+      <div class="empty__mark"></div>
+      <div class="empty__title">Nada no período</div>
+      <p class="empty__text">Troque as datas ou o centro cirúrgico.</p>
+    </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

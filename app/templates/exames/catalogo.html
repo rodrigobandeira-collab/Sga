@@ -1,9 +1,9 @@
 {% extends "base_sga.html" %}
 {% set active = 'catalogo' %}
-{% block title %}Catálogo de Exames · SGA{% endblock %}
+{% block title %}Catálogo de Exames · SGA Max Day{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css', v='20261023g') }}">
 {% endblock %}
 
 {% block header %}
@@ -11,8 +11,9 @@
   <div class="page-header__top">
     <div class="page-header__id">
       <h1 class="page-title">Catálogo de Exames</h1>
-      <p class="page-lead">Marque o exame e escolha em quais convênios ele exige autorização.
-        Só os pedidos desses exames, nesses convênios, são trazidos do MV para a fila.</p>
+      <p class="page-lead">Escolha quais exames entram na fila e, em cada um, em quais convênios
+        exigem autorização. Exame ou grupo desligado não entra no fluxo; os demais, em convênio
+        sem autorização, vão direto para agendar.</p>
     </div>
     <div class="page-actions">
       {# Dois jeitos de montar a mesma regra: escolher o exame e nele os
@@ -45,6 +46,10 @@
     <span><strong>{{ totais.Marcados or 0 }}</strong> exigem autorização</span>
     <span class="sep"></span>
     <span><strong>{{ totais.Regras or 0 }}</strong> regras por convênio</span>
+    {% if totais.ForaFluxo %}
+      <span class="sep"></span>
+      <span><strong>{{ totais.ForaFluxo }}</strong> fora do fluxo</span>
+    {% endif %}
     {% if totais.SemConvenio %}
       <span class="sep"></span>
       <span class="counter-alert">{{ totais.SemConvenio }} sem convênio escolhido</span>
@@ -66,6 +71,11 @@
       {% endfor %}
       <option value="__sem__" {% if filtros.grupo == '__sem__' %}selected{% endif %}>Sem grupo</option>
     </select>
+    <select class="field" name="fluxo" aria-label="Situação no fluxo">
+      <option value="">No fluxo e fora</option>
+      <option value="ativos" {% if filtros.fluxo == 'ativos' %}selected{% endif %}>Só no fluxo</option>
+      <option value="fora" {% if filtros.fluxo == 'fora' %}selected{% endif %}>Só fora do fluxo</option>
+    </select>
     {% if convenio_sel %}
     <select class="field" name="convenio" id="conv-escolhido">
       {% for c in convenios %}
@@ -82,6 +92,50 @@
   </form>
 </header>
 {% endblock %}
+
+{# Chave do fluxo: desligado = o exame não entra na fila (nem autorização, nem
+   agendar direto). Com o grupo desligado, a chave do exame não decide nada —
+   fica travada e diz por quê. #}
+{% macro chave_fluxo(e) %}
+      <label class="flx-switch" title="{{ 'Desligado pelo grupo ' ~ e.GrupoNome if e.ForaPorGrupo else ('Fora do fluxo' if e.ForaDoFluxo else 'No fluxo') }}">
+        <input type="checkbox" class="fluxo-exame" {% if not e.ForaDoFluxo %}checked{% endif %}
+               {% if e.ForaPorGrupo %}disabled{% endif %} aria-label="Exame no fluxo">
+        <span class="flx-switch__trilho" aria-hidden="true"></span>
+      </label>
+{% endmacro %}
+
+{% macro linha_exame(e, extra="") %}
+    <div class="dense__row exame-row{{ extra }}{% if e.ForaDoFluxo %} is-fora{% endif %}" data-exame="{{ e.ExameCatalogoID }}"
+         data-nome="{{ e.NomeExame }}" data-codigo="{{ e.CodigoExame }}"
+         data-tuss="{{ e.CodigoFaturamento or '—' }}">
+      {{ chave_fluxo(e) }}
+      <label class="check">
+        {# Marcar cria a regra com TODOS os convênios e abre o painel para
+           reduzir a lista; desmarcar apaga as regras do exame. #}
+        <input type="checkbox" class="exame-check"
+               {% if e.Convenios %}checked{% endif %}
+               aria-label="Exige autorização">
+      </label>
+      <span class="tag tag--{{ e.TipoSlug }}">{{ e.TipoExame|capitalize }}</span>
+      <span class="mono">{{ e.CodigoExame }}</span>
+      <span class="truncate" title="{{ e.GrupoNome or 'Sem grupo' }}">{{ e.GrupoNome or '—' }}</span>
+      <span class="truncate" title="{{ e.NomeExame }}">{{ e.NomeExame }}
+        {% if e.ForaPorGrupo %}<span class="chip chip--muted">grupo desligado</span>
+        {% elif e.ForaDoFluxo %}<span class="chip chip--muted">fora do fluxo</span>{% endif %}</span>
+      <span class="truncate">
+        {% if e.Convenios %}
+          <button type="button" class="btn btn--sm abrir-convenios">
+            {% if totais.TotalConvenios and e.Convenios|length == totais.TotalConvenios %}Todos os convênios
+            {% elif e.Convenios|length == 1 %}{{ e.Convenios[0].ConvenioNome }}
+            {% else %}{{ e.Convenios|length }} convênios{% endif %}
+          </button>
+        {% else %}
+          <button type="button" class="link-muted abrir-convenios">Escolher convênios</button>
+        {% endif %}
+      </span>
+      <span class="right">{{ e.QtdSolicitacoes or 0 }}</span>
+    </div>
+{% endmacro %}
 
 {% block content %}
 {# data-convenios-url termina em /0: o JS troca o 0 pelo id do exame. #}
@@ -137,45 +191,117 @@
 </div>
 
 {% else %}
+{% if pendentes %}
+{# Pendências de ajuste: cadastro novo (ou não previsto) num grupo já unificado.
+   Direcionar para um exame existente do grupo ou criar um novo. #}
+<section class="unif-pend" id="unif-pend" data-url="{{ url_for('exames.unificar_exame', exame_id=0) }}">
+  <div class="unif-pend__titulo">
+    <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+    <strong>{{ pendentes|length }} cadastro{{ 's' if pendentes|length > 1 }} do MV sem exame unificado</strong>
+    <span>Direcione para um exame que já existe (mesmo exame com outro nome) ou crie um novo.</span>
+  </div>
+  {% for e in pendentes %}
+  <div class="unif-pend__linha" data-exame="{{ e.ExameCatalogoID }}">
+    <span class="unif-pend__nome"><span class="mono">{{ e.CodigoExame }}</span> {{ e.NomeExame }}
+      <small>{{ e.GrupoNome }} · TUSS {{ e.CodigoFaturamento or '—' }} · {{ e.QtdSolicitacoes or 0 }} pedidos</small></span>
+    <select class="field unif-destino" aria-label="Direcionar {{ e.NomeExame }} para">
+      <option value="">Direcionar para…</option>
+      {% for o in opcoes_unificar.get(e.GrupoNome, []) %}<option value="{{ o.id }}">{{ o.nome }}</option>{% endfor %}
+      <option value="novo">＋ Novo exame…</option>
+    </select>
+    <input class="field unif-novo" type="text" value="{{ e.NomeExame }}" maxlength="255" hidden
+           aria-label="Nome do novo exame">
+    <button type="button" class="btn btn--primary btn--sm unif-salvar" disabled>Salvar</button>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% if grupos and grupos[0].Fora is defined %}
+{# Grupos de procedimento do MV: desligar o grupo tira da fila todos os exames
+   dele, inclusive os que o MV trouxer depois. #}
+<details class="grp-fluxo" id="grp-fluxo" data-url="{{ url_for('exames.fluxo_grupo') }}"
+         {% if grupos|selectattr('Fora')|list or not filtros.grupo %}open{% endif %}>
+  <summary>
+    <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+    <strong>Grupos de procedimento</strong>
+    <span>{{ grupos|rejectattr('Fora')|list|length }} de {{ grupos|length }} no fluxo</span>
+  </summary>
+  <div class="grp-fluxo__acoes">
+    <span>Grupos inteiros, inclusive exames que o MV trouxer depois:</span>
+    <button type="button" class="btn btn--sm grp-todos" data-ativo="1">Habilitar todos os grupos</button>
+    <button type="button" class="btn btn--sm grp-todos" data-ativo="0">Desabilitar todos os grupos</button>
+  </div>
+  <div class="grp-fluxo__lista">
+    {% for g in grupos %}
+    <div class="grp-fluxo__item{% if g.Fora %} is-fora{% endif %}" data-grupo="{{ g.GrupoNome }}">
+      <label class="flx-switch" title="{{ 'Fora do fluxo' if g.Fora else 'No fluxo' }}">
+        <input type="checkbox" class="fluxo-grupo" {% if not g.Fora %}checked{% endif %}
+               aria-label="Grupo {{ g.GrupoNome }} no fluxo">
+        <span class="flx-switch__trilho" aria-hidden="true"></span>
+      </label>
+      <a class="grp-fluxo__nome" href="{{ url_for('exames.catalogo', grupo=g.GrupoNome) }}">{{ g.GrupoNome|title }}</a>
+      <span class="grp-fluxo__meta">{{ g.N }} exame{{ 's' if g.N > 1 }} · {{ g.Pedidos }} pedidos
+        {%- if g.Autoriza %} · {{ g.Autoriza }} com autorização{% endif %}
+        {%- if g.Desligados and not g.Fora %} · {{ g.Desligados }} desligado{{ 's' if g.Desligados > 1 }}{% endif %}</span>
+      <span class="grp-fluxo__exames">Exames do grupo:
+        <button type="button" class="link-btn grp-exames" data-ativo="1">habilitar todos</button> ·
+        <button type="button" class="link-btn grp-exames" data-ativo="0">desabilitar todos</button>
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+
+{% if grupos and grupos[0].Fora is defined %}
+{# Mesmo conjunto que está na tela: busca, tipo, grupo e situação entram. #}
+<div class="flx-massa" id="flx-massa" data-url="{{ url_for('exames.fluxo_massa') }}"
+     data-q="{{ filtros.q or '' }}" data-tipo="{{ filtros.tipo or '' }}"
+     data-grupo="{{ filtros.grupo or '' }}" data-fluxo="{{ filtros.fluxo or '' }}"
+     data-marcados="{{ '1' if filtros.marcados else '' }}" data-total="{{ exames|length }}">
+  <span><strong>{{ exames|length }}</strong> exame{{ 's' if exames|length != 1 }} nesta lista
+    {%- if filtros.grupo and filtros.grupo != '__sem__' %} · grupo <strong>{{ filtros.grupo|title }}</strong>{% endif %}</span>
+  <button type="button" class="btn btn--sm flx-massa__btn" data-ativo="1">Habilitar todos</button>
+  <button type="button" class="btn btn--sm flx-massa__btn" data-ativo="0">Desabilitar todos</button>
+</div>
+{% endif %}
+
 <div class="catalogo" id="catalogo"
      data-convenios-url="{{ url_for('exames.convenios_exame', exame_id=0) }}"
      data-total-convenios="{{ totais.TotalConvenios or 0 }}">
 
   <div class="dense dense--catalogo">
     <div class="dense__head">
-      <span>Autoriza</span><span>Tipo</span><span>Código</span><span>Grupo</span>
+      <span>Fluxo</span><span>Autoriza</span><span>Tipo</span><span>Código</span><span>Grupo</span>
       <span>Exame</span><span>Convênios</span><span class="right">Pedidos</span>
     </div>
 
-    {% for e in exames %}
-    <div class="dense__row exame-row" data-exame="{{ e.ExameCatalogoID }}"
-         data-nome="{{ e.NomeExame }}" data-codigo="{{ e.CodigoExame }}"
-         data-tuss="{{ e.CodigoFaturamento or '—' }}">
-      <label class="check">
-        {# Marcar cria a regra com TODOS os convênios e abre o painel para
-           reduzir a lista; desmarcar apaga as regras do exame. #}
-        <input type="checkbox" class="exame-check"
-               {% if e.Convenios %}checked{% endif %}
-               aria-label="Exige autorização">
-      </label>
-      <span class="tag tag--{{ e.TipoSlug }}">{{ e.TipoExame|capitalize }}</span>
-      <span class="mono">{{ e.CodigoExame }}</span>
-      <span class="truncate" title="{{ e.GrupoNome or 'Sem grupo' }}">{{ e.GrupoNome or '—' }}</span>
-      <span class="truncate" title="{{ e.NomeExame }}">{{ e.NomeExame }}</span>
-      <span class="truncate">
-        {% if e.Convenios %}
-          <button type="button" class="btn btn--sm abrir-convenios">
-            {% if totais.TotalConvenios and e.Convenios|length == totais.TotalConvenios %}Todos os convênios
-            {% elif e.Convenios|length == 1 %}{{ e.Convenios[0].ConvenioNome }}
-            {% else %}{{ e.Convenios|length }} convênios{% endif %}
-          </button>
+    {#- `blocos is defined`: o template é relido do disco na hora, a rota só
+        depois do restart — sem a guarda a lista sumia nesse intervalo. -#}
+    {% if blocos is defined %}
+      {% if pendentes %}
+      <div class="unif-cab unif-cab--pend">
+        <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+        Pendentes de ajuste <small>cadastro do MV ainda não direcionado a um exame</small>
+        <span class="right">{{ pendentes|length }}</span>
+      </div>
+      {% for e in pendentes %}{{ linha_exame(e, " exame-row--pend") }}{% endfor %}
+      {% endif %}
+      {% for b in blocos %}
+        {% if b.nome and b.itens|length > 1 %}
+        <div class="unif-cab{% if b.itens|rejectattr('ForaDoFluxo')|list|length == 0 %} is-fora{% endif %}">
+          <i class="fa-solid fa-link" aria-hidden="true"></i> {{ b.nome }}
+          <small>{{ b.itens|length }} códigos no MV · ligar/desligar e convênios valem para todos</small>
+          <span class="right">{{ b.pedidos }}</span>
+        </div>
+        {% for e in b.itens %}{{ linha_exame(e, " exame-row--unif") }}{% endfor %}
         {% else %}
-          <button type="button" class="link-muted abrir-convenios">Escolher convênios</button>
+        {% for e in b.itens %}{{ linha_exame(e) }}{% endfor %}
         {% endif %}
-      </span>
-      <span class="right">{{ e.QtdSolicitacoes or 0 }}</span>
-    </div>
-    {% endfor %}
+      {% endfor %}
+    {% else %}
+    {% for e in exames %}{{ linha_exame(e) }}{% endfor %}
+    {% endif %}
 
     {% if not exames %}
     <div class="empty">
@@ -222,5 +348,37 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/catalogo-exames.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/catalogo-exames.js', v='20261023g') }}" defer></script>
+<script>
+/* Pendências de ajuste: direciona o cadastro do MV para um exame unificado. */
+(function () {
+  var raiz = document.getElementById('unif-pend');
+  if (!raiz) return;
+  raiz.addEventListener('change', function (ev) {
+    var sel = ev.target.closest('.unif-destino');
+    if (!sel) return;
+    var linha = sel.closest('.unif-pend__linha'), novo = linha.querySelector('.unif-novo');
+    novo.hidden = sel.value !== 'novo';
+    if (!novo.hidden) { novo.focus(); novo.select(); }
+    linha.querySelector('.unif-salvar').disabled = !sel.value;
+  });
+  raiz.addEventListener('click', async function (ev) {
+    var btn = ev.target.closest('.unif-salvar');
+    if (!btn) return;
+    var linha = btn.closest('.unif-pend__linha'), sel = linha.querySelector('.unif-destino');
+    var corpo = sel.value === 'novo' ? { novo_nome: linha.querySelector('.unif-novo').value.trim() }
+                                     : { exame_unificado_id: sel.value };
+    if (sel.value === 'novo' && !corpo.novo_nome) { window.avisar('Informe o nome do novo exame.'); return; }
+    btn.disabled = true;
+    try {
+      var url = raiz.dataset.url.replace(/0\/unificar$/, linha.dataset.exame + '/unificar');
+      var res = await fetch(url, { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+      var dados = await res.json().catch(function () { return {}; });
+      if (!res.ok) { window.avisar(dados.error || 'Não foi possível direcionar.'); btn.disabled = false; return; }
+      location.reload();
+    } catch (e) { window.avisar('Erro de conexão.'); btn.disabled = false; }
+  });
+})();
+</script>
 {% endblock %}

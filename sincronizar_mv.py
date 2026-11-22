@@ -127,6 +127,9 @@ def montar_registro(linha):
         "Origem": "MV",
         "ObservacaoSolicitacao": _texto(linha["OBSERVACAO"], 2000),
         "IndicacaoClinica": _texto(linha["INDICACAOCLINICA"], 2000),
+        "CID": _texto(linha.get("CID"), 10),
+        "CodigoTUSS": _texto(linha.get("CODIGOTUSS"), 20),
+        "MedicoCRM": _texto(linha.get("MEDICOCRM"), 30),
     }
 
 
@@ -137,14 +140,15 @@ INSERT INTO solicitacoes (
     ProcedimentoID, ProcedimentoNome, Lateralidade,
     MedicoCod, MedicoNome, ConvenioCod, ConvenioNome,
     EmpresaCod, EmpresaNome, DataCirurgia, Atendimento,
-    Marca, Origem, ObservacaoSolicitacao, IndicacaoClinica
+    Marca, Origem, ObservacaoSolicitacao, IndicacaoClinica, CID, CodigoTUSS, MedicoCRM
 ) VALUES (
     %(SolicitacaoID)s, %(SolicitacaoProcedID)s, %(DataSolicitacao)s,
     %(PacienteID)s, %(PacienteNome)s, %(PacienteTelefone)s,
     %(ProcedimentoID)s, %(ProcedimentoNome)s, %(Lateralidade)s,
     %(MedicoCod)s, %(MedicoNome)s, %(ConvenioCod)s, %(ConvenioNome)s,
     %(EmpresaCod)s, %(EmpresaNome)s, %(DataCirurgia)s, %(Atendimento)s,
-    %(Marca)s, %(Origem)s, %(ObservacaoSolicitacao)s, %(IndicacaoClinica)s
+    %(Marca)s, %(Origem)s, %(ObservacaoSolicitacao)s, %(IndicacaoClinica)s,
+    %(CID)s, %(CodigoTUSS)s, %(MedicoCRM)s
 )
 ON DUPLICATE KEY UPDATE
     PacienteNome          = VALUES(PacienteNome),
@@ -158,11 +162,57 @@ ON DUPLICATE KEY UPDATE
     EmpresaNome           = VALUES(EmpresaNome),
     Atendimento           = VALUES(Atendimento),
     ObservacaoSolicitacao = VALUES(ObservacaoSolicitacao),
-    IndicacaoClinica      = VALUES(IndicacaoClinica)
+    IndicacaoClinica      = VALUES(IndicacaoClinica),
+    -- CID: o do MV só entra onde ainda não há — o ajustado no SGA fica.
+    CID                   = COALESCE(NULLIF(CID, ''), VALUES(CID)),
+    CodigoTUSS            = COALESCE(VALUES(CodigoTUSS), CodigoTUSS),
+    MedicoCRM             = COALESCE(VALUES(MedicoCRM), MedicoCRM)
 """
 # Lateralidade, DataCirurgia e Marca ficam de fora do UPDATE de propósito: uma vez
 # que a equipe ajustar no SGC (a tela permite reclassificar a marca), o sincronismo
 # não pode sobrescrever.
+
+
+# Itens da guia que a equipe tirou do SGC (ex.: o olho que virou card próprio).
+# O MV continua devolvendo o item a cada rodada; sem esta lista, o upsert o
+# traria de volta em 5 minutos.
+SQL_EXCLUIDOS = """
+CREATE TABLE IF NOT EXISTS solicitacoes_itens_excluidos (
+    SolicitacaoProcedID VARCHAR(20)  NOT NULL PRIMARY KEY,
+    SolicitacaoID       VARCHAR(20)  NOT NULL,
+    Motivo              VARCHAR(255) NULL,
+    ExcluidoEm          DATETIME     NOT NULL,
+    ExcluidoPor         VARCHAR(100) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+
+
+def itens_excluidos(cur):
+    cur.execute(SQL_EXCLUIDOS)
+    cur.execute("SELECT SolicitacaoProcedID FROM solicitacoes_itens_excluidos")
+    return {r[0] for r in cur.fetchall()}
+
+
+def remover_item(cur, solicitacao_id, proced_id):
+    """Tira um item da guia, se ainda estiver lá. (True se removeu.)
+
+    A FK de agendamentos aponta para solicitacoes.SolicitacaoID, que se repete
+    em cada item da guia — e o InnoDB recusa apagar QUALQUER item de uma guia
+    agendada. Desligar a checagem só é seguro com outro item da mesma guia
+    ficando; o último item nunca sai por aqui (a guia inteira sumiria).
+    """
+    cur.execute("""SELECT COUNT(*) FROM solicitacoes
+                    WHERE SolicitacaoID = %s AND SolicitacaoProcedID <> %s""",
+                (solicitacao_id, proced_id))
+    if not cur.fetchone()[0]:
+        return False
+    cur.execute("SET FOREIGN_KEY_CHECKS = 0")
+    try:
+        cur.execute("DELETE FROM solicitacoes WHERE SolicitacaoID = %s AND SolicitacaoProcedID = %s",
+                    (solicitacao_id, proced_id))
+        return cur.rowcount > 0
+    finally:
+        cur.execute("SET FOREIGN_KEY_CHECKS = 1")
 
 
 def garantir_status_inicial(cur, solicitacao_id):
@@ -205,8 +255,12 @@ def sincronizar(desde, dry_run=False):
     erro = None
 
     try:
+        excluidos = itens_excluidos(cur)
         for linha in linhas:
             registro = montar_registro(linha)
+            if registro["SolicitacaoProcedID"] in excluidos:
+                remover_item(cur, registro["SolicitacaoID"], registro["SolicitacaoProcedID"])
+                continue
             cur.execute(SQL_UPSERT, registro)
             if cur.rowcount:
                 gravados += 1
@@ -248,6 +302,41 @@ def sincronizar(desde, dry_run=False):
     return len(linhas), gravados
 
 
+def acompanhar_cirurgias():
+    """Realizadas e canceladas no MV → etapa no SGA (app/utils/mv_status_cirurgia).
+
+    Rodava só quando alguém abria a Agenda; quem não abria, não via a cirurgia
+    sair de "Cirurgia Agendada". Agora roda a cada volta do
+    sincronismo. Falha aqui não derruba o sincronismo das solicitações.
+    """
+    try:
+        from app.utils import mv_status_cirurgia
+        resumo, erro = mv_status_cirurgia.sincronizar()
+        if erro:
+            log(f"[cirurgias] ERRO: {erro}")
+        elif resumo.get("realizadas") or resumo.get("canceladas"):
+            log(f"[cirurgias] {resumo['realizadas']} realizada(s), "
+                f"{resumo['canceladas']} cancelada(s).")
+    except Exception as e:
+        log(f"[cirurgias] não acompanhadas: {e}")
+
+
+# Data de corte da entrada em produção: o sistema não enxerga nada anterior a
+# ela. Mesma variável do sincronizador de exames — um corte só para os dois,
+# senão limpar uma fila deixaria a outra trazendo o histórico de volta.
+# Ver o comentário completo em sincronizar_exames_mv.py.
+def _nao_antes(desde):
+    valor = (os.getenv("SGC_DATA_CORTE") or "").strip()
+    if not valor:
+        return desde
+    try:
+        corte = datetime.strptime(valor, "%Y-%m-%d")
+    except ValueError:
+        print(f"AVISO: SGC_DATA_CORTE='{valor}' não é uma data AAAA-MM-DD; ignorada.")
+        return desde
+    return corte if desde < corte else desde
+
+
 def main():
     ap = argparse.ArgumentParser(description="Sincroniza solicitações de cirurgia do MV para o SGC.")
     ap.add_argument("--desde", help="Data inicial (AAAA-MM-DD). Padrão: MV_SYNC_LOOKBACK_DAYS atrás.")
@@ -256,10 +345,10 @@ def main():
     args = ap.parse_args()
 
     if args.desde:
-        desde = datetime.strptime(args.desde, "%Y-%m-%d")
+        desde = _nao_antes(datetime.strptime(args.desde, "%Y-%m-%d"))
     else:
         dias = int(os.getenv("MV_SYNC_LOOKBACK_DAYS", "7"))
-        desde = datetime.now() - timedelta(days=dias)
+        desde = _nao_antes(datetime.now() - timedelta(days=dias))
 
     intervalo = int(os.getenv("MV_SYNC_INTERVAL", "300"))
 
@@ -268,6 +357,7 @@ def main():
             sincronizar(desde, dry_run=args.dry_run)
             if not args.dry_run:
                 registrar_heartbeat("cirurgia", intervalo)
+                acompanhar_cirurgias()
         except Exception:
             if not args.daemon:
                 raise
@@ -275,7 +365,8 @@ def main():
             break
         time.sleep(intervalo)
         # Nas rodadas seguintes olha só a janela recente.
-        desde = datetime.now() - timedelta(days=int(os.getenv("MV_SYNC_LOOKBACK_DAYS", "7")))
+        desde = _nao_antes(
+            datetime.now() - timedelta(days=int(os.getenv("MV_SYNC_LOOKBACK_DAYS", "7"))))
 
 
 if __name__ == "__main__":

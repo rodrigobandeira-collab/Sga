@@ -199,3 +199,92 @@ def debug_lembretes():
     finally:
         cursor.close()
         conn.close()
+
+
+# ======================================================
+# 🔹 Lembretes VENCIDOS + para onde ir (alerta ao entrar no sistema)
+# ======================================================
+# Telas que mostram cards de solicitação, na ordem de preferência, com a rota
+# de cada uma. A escolha é pela etapa atual da solicitação: `status_etapas_tela`
+# diz quais etapas cada tela exibe, e é a mesma tabela que monta as abas — então
+# o alerta leva para a aba onde o card REALMENTE está, e não para um palpite.
+TELAS_CARD = [
+    ("autorizacao_orientador", "/autorizacao_orientador"),
+    ("autorizacao", "/autorizacao"),
+    ("autorizacao_sus_orientador", "/autorizacao_sus_orientador"),
+    ("autorizacao_sus", "/autorizacao_sus"),
+]
+
+
+def _destino_do_card(cursor, solicitacao_id):
+    """(url, status_id, tela) de onde o card está agora, ou (None, None, None).
+
+    Sem isto o front tinha de adivinhar a tela a partir de variáveis globais da
+    página em que já estava — o que só funcionava se o usuário já estivesse na
+    tela certa, justo o contrário do que o alerta precisa fazer.
+    """
+    cursor.execute("""SELECT StatusID FROM autorizacao WHERE SolicitacaoID = %s""",
+                   (solicitacao_id,))
+    linha = cursor.fetchone()
+    if not linha or not linha.get("StatusID"):
+        return None, None, None
+    status_id = linha["StatusID"]
+
+    cursor.execute("""SELECT Tela FROM status_etapas_tela WHERE StatusID = %s""",
+                   (status_id,))
+    telas = {r["Tela"] for r in cursor.fetchall()}
+    for nome, rota in TELAS_CARD:
+        if nome in telas:
+            return (f"{rota}?status_id={status_id}&foco={solicitacao_id}",
+                    status_id, nome)
+    # Etapa fora das telas de card: manda para a busca, que acha de qualquer jeito.
+    return f"/autorizacao?status_id={status_id}&foco={solicitacao_id}", status_id, None
+
+
+@bp.route("/pendentes", methods=["GET"], endpoint="pendentes")
+@login_required
+def lembretes_pendentes():
+    """Lembretes do usuário cuja hora já chegou, com o caminho até o card.
+
+    É o que o alerta de entrada no sistema consome. Só os vencidos: lembrete
+    marcado para amanhã não tem por que incomodar hoje.
+    """
+    usuario_id = _get_usuario_id()
+    if not usuario_id:
+        return jsonify({"success": True, "lembretes": []})
+
+    conn = get_mysql_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT l.LembreteID, l.SolicitacaoID, l.Mensagem, l.DataHora,
+                   UNIX_TIMESTAMP(l.DataHora) AS ts,
+                   s.PacienteNome
+              FROM lembretes_autorizacao l
+              LEFT JOIN (SELECT DISTINCT SolicitacaoID, PacienteNome
+                           FROM solicitacoes) s
+                     ON s.SolicitacaoID = l.SolicitacaoID
+             WHERE l.UsuarioID = %s
+               AND (l.Concluido = 0 OR l.Concluido IS NULL)
+               AND l.DataHora <= NOW()
+             ORDER BY l.DataHora ASC
+             LIMIT 50
+        """, (usuario_id,))
+        lembretes = cursor.fetchall()
+
+        for l in lembretes:
+            # Data formatada em Python: DATE_FORMAT com %% no meio de uma query
+            # parametrizada sai literal ("%d/%m/%Y" virava texto na tela).
+            quando = l.pop("DataHora", None)
+            l["Quando"] = quando.strftime("%d/%m/%Y %H:%M") if quando else ""
+            url, status_id, tela = _destino_do_card(cursor, l["SolicitacaoID"])
+            l["url"] = url
+            l["StatusID"] = status_id
+            l["Tela"] = tela
+        return jsonify({"success": True, "lembretes": lembretes})
+    except Exception as e:
+        print(f"[LEMBRETES] pendentes: {e}")
+        return jsonify({"success": True, "lembretes": []})
+    finally:
+        cursor.close()
+        conn.close()

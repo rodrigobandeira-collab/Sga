@@ -31,7 +31,8 @@
       var qtd = parseInt(linha.querySelector('[name="item_qtde[]"]').value, 10) || 0;
       var valor = numero(linha.querySelector('.js-valor').value);
       var porte = numero(linha.querySelector('.js-porte').value);
-      var sub = valor * qtd + porte;
+      // O porte é por unidade, mesmo digitado à mão: multiplica pela quantidade.
+      var sub = (valor + porte) * qtd;
       linha.querySelector('.item__subtotal').textContent = brl(sub);
       total += sub;
       if (linha.querySelector('[name="item_pro_fat[]"]').value.trim() && valor > 0) validos++;
@@ -86,16 +87,8 @@
   document.getElementById('nm_paciente').addEventListener('input', recalcular);
 
   /* --- máscaras simples --- */
+  // O campo de busca do paciente não tem máscara: aceita nome, CPF ou código.
   var cpf = document.getElementById('cpf');
-  if (cpf) {
-    cpf.addEventListener('input', function () {
-      var d = cpf.value.replace(/\D/g, '').slice(0, 11);
-      cpf.value = d
-        .replace(/(\d{3})(\d)/, '$1.$2')
-        .replace(/(\d{3})\.(\d{3})(\d)/, '$1.$2.$3')
-        .replace(/(\d{3})\.(\d{3})\.(\d{3})(\d{1,2})/, '$1.$2.$3-$4');
-    });
-  }
 
   var tel = document.getElementById('nr_telefone');
   if (tel) {
@@ -115,33 +108,54 @@
     contar();
   }
 
-  /* --- busca de paciente por CPF --- */
-  var btnBuscar = document.getElementById('btn-buscar-paciente');
-  if (btnBuscar) {
-    btnBuscar.addEventListener('click', function () {
-      var nota = document.getElementById('busca-nota');
-      var url = btnBuscar.getAttribute('data-url') + '?cpf=' + encodeURIComponent(cpf.value);
-      nota.classList.remove('is-ok');
-      nota.textContent = 'Buscando no MV…';
+  /* --- busca de paciente: nome, CPF ou código do MV ---
+     Era só CPF: paciente sem o documento na mão ficava "sem cadastro" mesmo
+     existindo no MV. Agora é o mesmo campo único das outras telas
+     (/buscar_paciente), com a lista para escolher. */
+  function escolherPaciente(p) {
+    var nota = document.getElementById('busca-nota');
+    document.getElementById('nm_paciente').value = p.PacienteNome || '';
+    document.getElementById('cd_paciente').value = p.PacienteID;
+    document.getElementById('cd_paciente_view').value = p.PacienteID;
+    if (p.PacienteTelefone && tel) tel.value = p.PacienteTelefone;
+    if (cpf) cpf.value = p.PacienteCPF || p.PacienteNome || '';
+    nota.textContent = 'Paciente localizado no MV · cód. ' + p.PacienteID;
+    nota.classList.add('is-ok');
+    recalcular();
+  }
 
-      fetch(url, { headers: { 'X-Requested-With': 'fetch' } })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          if (d && d.cd_paciente) {
-            document.getElementById('nm_paciente').value = d.nm_paciente || '';
-            document.getElementById('cd_paciente').value = d.cd_paciente;
-            document.getElementById('cd_paciente_view').value = d.cd_paciente;
-            if (d.nr_telefone && tel) tel.value = d.nr_telefone;
-            nota.textContent = 'Paciente localizado no MV · cód. ' + d.cd_paciente;
-            nota.classList.add('is-ok');
-          } else {
-            document.getElementById('cd_paciente').value = '';
-            document.getElementById('cd_paciente_view').value = '';
-            nota.textContent = 'Não encontrado. Informe o nome para orçar sem cadastro.';
-          }
-          recalcular();
-        })
-        .catch(function () { nota.textContent = 'Falha na busca. Tente de novo.'; });
+  if (cpf) {
+    makeTypeahead(cpf, {
+      url: (document.getElementById('ac-paciente') || { getAttribute: function () { return null; } })
+             .getAttribute('data-url') || '/buscar_paciente',
+      vazio: 'Não encontrado no MV — informe o nome para orçar sem cadastro',
+      format: function (p) {
+        return { titulo: p.PacienteNome,
+                 sub: ['cód. MV ' + p.PacienteID, p.PacienteCPF && 'CPF ' + p.PacienteCPF,
+                       p.PacienteNascimento].filter(Boolean).join(' · ') };
+      },
+      onType: function () {
+        // Digitou de novo: o paciente escolhido antes deixa de valer.
+        var nota = document.getElementById('busca-nota');
+        document.getElementById('cd_paciente').value = '';
+        document.getElementById('cd_paciente_view').value = '';
+        nota.textContent = '';
+        nota.classList.remove('is-ok');
+      },
+      onPick: function (p) { escolherPaciente(p); }
+    });
+  }
+
+  var btnBuscar = document.getElementById('btn-buscar-paciente');
+  if (btnBuscar && cpf) {
+    // O botão continua para quem prefere clicar: dispara a mesma busca.
+    btnBuscar.addEventListener('click', function () {
+      cpf.dispatchEvent(new Event('input'));
+      cpf.focus();
+    });
+    // Enter no campo de busca busca, não envia o orçamento pela metade.
+    cpf.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && !ev.defaultPrevented) { ev.preventDefault(); btnBuscar.click(); }
     });
   }
 
@@ -203,11 +217,11 @@
 
     function escolher(it) { opts.onPick(it, input); fechar(); }
 
-    function render(dados) {
+    function render(dados, truncado, vazio) {
       itens = dados || [];
       if (!itens.length) {
         lista.innerHTML = '<li class="orc-ac__vazio" aria-disabled="true">' +
-          (opts.vazio || 'Nada encontrado no MV') + '</li>';
+          (vazio || opts.vazio || 'Nada encontrado no MV') + '</li>';
         lista.hidden = false; posicionar(); input.setAttribute('aria-expanded', 'true'); ativo = -1;
         return;
       }
@@ -220,6 +234,16 @@
         li.querySelector('.orc-ac__nome').textContent = f.titulo;
         li.querySelector('.orc-ac__cod').textContent = f.sub;
       });
+      // A lista tem um teto. Quando ele é atingido, dizer que há mais é o que
+      // separa "não existe" de "não coube": procurando a segunda lente, quem
+      // não vê este aviso conclui que o catálogo acabou.
+      if (truncado) {
+        var mais = document.createElement('li');
+        mais.className = 'orc-ac__mais';
+        mais.setAttribute('aria-disabled', 'true');
+        mais.textContent = 'Há mais resultados — escreva mais da marca ou do modelo';
+        lista.appendChild(mais);
+      }
       lista.hidden = false; posicionar(); input.setAttribute('aria-expanded', 'true'); ativo = -1;
     }
 
@@ -228,8 +252,19 @@
       var extra = (typeof opts.params === 'function') ? (opts.params() || '') : '';
       fetch(opts.url + '?q=' + encodeURIComponent(q) + extra, { headers: { 'X-Requested-With': 'fetch' } })
         .then(function (r) { return r.json(); })
-        .then(function (d) { if (atual === seq) render(d); })
-        .catch(function () { if (atual === seq) fechar(); });
+        .then(function (d) {
+          if (atual !== seq) return;
+          // Duas formas de resposta: a busca de médico devolve um array puro; a
+          // de procedimento/OPME devolve {itens, truncado}, porque precisa
+          // dizer quando a lista foi cortada.
+          if (d && !Array.isArray(d) && d.itens) render(d.itens, d.truncado, d.vazio);
+          else render(d);
+        })
+        // Sessão vencida ou erro no servidor: dizer, em vez de parecer que o item
+        // não existe.
+        .catch(function () {
+          if (atual === seq) render([], false, 'Não foi possível buscar. Atualize a página e entre de novo, se preciso.');
+        });
     }
 
     function marcar(n) {
@@ -292,57 +327,77 @@
     var el = form.querySelector('[name="cd_convenio"]');
     return el ? el.value : '';
   }
-  // Só escreve em campo vazio: valor negociado à mão não pode ser sobrescrito
-  // por uma nova busca.
+  // Escolher um item é escolher o preço dele: trocar o produto troca o valor.
+  // (Antes só escrevia em campo vazio, e o preço do item anterior ficava.)
+  // Valor negociado à mão se digita DEPOIS de escolher o item.
   function preencher(campo, valor) {
-    if (!campo || numero(campo.value) !== 0) return;
-    campo.value = Number(valor).toLocaleString('pt-BR',
+    if (!campo) return;
+    campo.value = valor == null ? '' : Number(valor).toLocaleString('pt-BR',
       { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+  // Cada linha tem duas buscas: a principal (tabelas de preço do SGA) e a
+  // "Buscar no MV" (catálogo inteiro do MV, inclusive o que não tem preço no
+  // convênio). As duas preenchem o MESMO item: descrição, código e valor.
   function wireProc(input) {
     if (!urlProc || !input) return;
     var linha = input.closest('.item');
-    var hidden = input.closest('.item__proc').querySelector('[name="item_cd_pro_fat[]"]');
+    var proc = input.closest('.item__proc');
+    var hidden = proc.querySelector('[name="item_cd_pro_fat[]"]');
+    var buscaMv = proc.querySelector('.js-busca-mv');
+    var tipoSel = linha ? linha.querySelector('.js-tipo-item') : null;
+    if (linha && tipoSel) linha.setAttribute('data-tipo', tipoSel.value);
+
+    function params(fonte) {
+      return function () {
+        var c = convenioAtual();
+        return (c ? '&convenio=' + encodeURIComponent(c) : '')
+             + (tipoSel && tipoSel.value ? '&tipo=' + encodeURIComponent(tipoSel.value) : '')
+             + (fonte ? '&fonte=' + fonte : '');
+      };
+    }
+    function format(p) {
+      var sub = 'cód. ' + p.codigo + (p.valor != null ? ' · ' + brl(p.valor) : '');
+      // O pacote da casa é hospital + honorário; mostrar os dois evita a
+      // conferência "por que o total não bate com a tabela".
+      if (p.porte) sub += ' + honor. ' + brl(p.porte);
+      if (p.aviso) sub += ' · ' + p.aviso;
+      return { titulo: p.nome, sub: sub };
+    }
+    function escolher(p) {
+      if (hidden) hidden.value = p.codigo;
+      input.value = p.nome;
+      if (buscaMv) buscaMv.value = '';
+      // Preenche o campo certo conforme o tipo: honorário vai para a coluna
+      // Porte / honorário, o resto para o valor unitário. Sempre substitui o
+      // preço do item anterior da linha.
+      if (linha) {
+        var ehHonorario = tipoSel && tipoSel.value === 'honorario';
+        preencher(linha.querySelector(ehHonorario ? '.js-porte' : '.js-valor'), p.valor);
+        // Pacote traz os dois lados do preço; item sem honorário zera o
+        // porte que tinha ficado do item anterior.
+        if (!ehHonorario) preencher(linha.querySelector('.js-porte'), p.porte || null);
+      }
+      recalcular();
+    }
+
     makeTypeahead(input, {
       url: urlProc,
-      vazio: 'Nenhum procedimento com valor nesse convênio',
-      // manda o convênio selecionado (a busca traz só os que têm valor nele) e
-      // o TIPO da linha, que recorta o catálogo: PCT só pacote, OPME só
-      // material especial, honorário traz o valor do honorário médico.
-      params: function () {
-        var c = convenioAtual();
-        var t = linha ? linha.querySelector('.js-tipo-item') : null;
-        return (c ? '&convenio=' + encodeURIComponent(c) : '')
-             + (t && t.value ? '&tipo=' + encodeURIComponent(t.value) : '');
-      },
-      format: function (p) {
-        var sub = 'cód. ' + p.codigo + (p.valor != null ? ' · ' + brl(p.valor) : '');
-        // O pacote da casa é hospital + honorário; mostrar os dois evita a
-        // conferência "por que o total não bate com a tabela".
-        if (p.porte) sub += ' + honor. ' + brl(p.porte);
-        if (p.aviso) sub += ' · ' + p.aviso;
-        return { titulo: p.nome, sub: sub };
-      },
+      vazio: 'Nada na tabela do SGA — tente o campo "Buscar no MV"',
+      params: params(''),
+      format: format,
       onType: function () { if (hidden) hidden.value = ''; },
-      onPick: function (p, inp) {
-        if (hidden) hidden.value = p.codigo;
-        inp.value = p.nome;
-        // Preenche o campo certo conforme o tipo: honorário vai para a coluna
-        // Porte / honorário, o resto para o valor unitário. Só se estiver vazio,
-        // para não apagar um valor negociado à mão.
-        if (linha) {
-          var tipoSel = linha.querySelector('.js-tipo-item');
-          var ehHonorario = tipoSel && tipoSel.value === 'honorario';
-          if (p.valor != null) {
-            preencher(linha.querySelector(ehHonorario ? '.js-porte' : '.js-valor'), p.valor);
-          }
-          // Pacote traz os dois lados do preço de uma vez.
-          if (!ehHonorario && p.porte) preencher(linha.querySelector('.js-porte'), p.porte);
-        }
-        recalcular();
-      }
+      onPick: function (p) { escolher(p); }
     });
+    if (buscaMv) {
+      makeTypeahead(buscaMv, {
+        url: urlProc,
+        vazio: 'Nada encontrado no MV',
+        params: params('mv'),
+        format: format,
+        onPick: function (p) { escolher(p); }
+      });
+    }
   }
   Array.prototype.forEach.call(
     corpo.querySelectorAll('.item .item__proc [name="item_pro_fat[]"]'), wireProc);
@@ -355,6 +410,9 @@
     var linha = sel.closest('.item');
     var busca = linha.querySelector('[name="item_pro_fat[]"]');
     var hidden = linha.querySelector('[name="item_cd_pro_fat[]"]');
+    var buscaMv = linha.querySelector('.js-busca-mv');
+    linha.setAttribute('data-tipo', sel.value);
+    if (buscaMv) buscaMv.value = '';
     if (busca) { busca.value = ''; busca.focus(); }
     if (hidden) hidden.value = '';
     recalcular();

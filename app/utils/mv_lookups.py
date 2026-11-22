@@ -58,10 +58,24 @@ def _telefone(ddd_cel, cel, fone):
 
 
 def buscar_paciente(termo, limite=10):
-    """Pacientes por NOME ou CPF. Só os ativos (TP_SITUACAO='N').
+    """Pacientes por NOME, CPF ou CÓDIGO DO MV (prontuário), no mesmo campo. Só ativos.
 
-    Se o termo for 11 dígitos, busca por CPF (exato) — o caminho da checagem de
-    duplicidade. Caso contrário, por nome (contém).
+    O campo é um só porque quem atende tem na mão o que tiver: o cartão com o
+    CPF, o nome que o paciente falou, ou o código do MV anotado na guia. Obrigar
+    a escolher o tipo antes de digitar é trabalho que o sistema pode fazer sozinho.
+
+    Como decide, do mais específico para o mais amplo:
+      11 dígitos      CPF exato, OU o código igual — também é o caminho da
+                      checagem de duplicidade
+      4+ dígitos      CPF começando por eles, OU o código igual. Antes isto
+                      caía na busca por NOME e não achava nada: quem digitasse
+                      meio CPF via "Nada encontrado" sem entender por quê.
+      1–3 dígitos     código igual (códigos baixos não têm CPF a completar)
+      resto           nome (contém), como sempre
+
+    Aceita o código com zeros à esquerda ("026129", como o SGC guarda) e com
+    pontuação de CPF. Quando o código casa, esse paciente vem primeiro: com um
+    número na mão, ele é o que a pessoa procura, não um CPF parecido.
     """
     termo = (termo or "").strip()
     if not termo:
@@ -69,9 +83,25 @@ def buscar_paciente(termo, limite=10):
 
     params = {"lim": limite}
     digitos = so_digitos(termo)
-    if len(digitos) == 11:
-        where = "p.NR_CPF = :q"
+    so_numeros = bool(digitos) and not any(c.isalpha() for c in termo)
+    primeiro = ""
+
+    if so_numeros and len(digitos) == 11:
+        where = "(p.NR_CPF = :q OR p.CD_PACIENTE = :qnum)"
         params["q"] = digitos
+        params["qnum"] = int(digitos)
+        primeiro = "CASE WHEN p.CD_PACIENTE = :qnum THEN 0 ELSE 1 END, "
+    elif so_numeros and len(digitos) >= 4:
+        # REGEXP_REPLACE no CPF do banco: há cadastro com pontuação, e sem isso
+        # o prefixo nunca casaria nesses.
+        where = ("(REGEXP_REPLACE(p.NR_CPF, '[^0-9]', '') LIKE :q || '%' "
+                 "OR p.CD_PACIENTE = :qnum)")
+        params["q"] = digitos
+        params["qnum"] = int(digitos)
+        primeiro = "CASE WHEN p.CD_PACIENTE = :qnum THEN 0 ELSE 1 END, "
+    elif so_numeros:
+        where = "p.CD_PACIENTE = :qnum"
+        params["qnum"] = int(digitos)
     else:
         where = _clausula_palavras("p.NM_PACIENTE", termo, params)
 
@@ -81,7 +111,7 @@ def buscar_paciente(termo, limite=10):
                    p.NR_DDD_CELULAR, p.NR_CELULAR, p.NR_FONE
               FROM DBAMV.PACIENTE p
              WHERE p.TP_SITUACAO = 'N' AND {where}
-             ORDER BY p.NM_PACIENTE
+             ORDER BY {primeiro}p.NM_PACIENTE
         ) WHERE ROWNUM <= :lim
     """, params)
 
@@ -100,7 +130,8 @@ def paciente_por_cpf(cpf):
     cpf = so_digitos(cpf)
     if len(cpf) != 11:
         return []
-    return buscar_paciente(cpf)
+    # buscar_paciente também casa o código do MV; aqui só vale o CPF.
+    return [p for p in buscar_paciente(cpf) if so_digitos(p["PacienteCPF"]) == cpf]
 
 
 def paciente_detalhe(cd_paciente):
@@ -118,7 +149,7 @@ def paciente_detalhe(cd_paciente):
     linhas = _fetch("""
         SELECT p.CD_PACIENTE, p.NM_PACIENTE, p.NR_CPF, p.DT_NASCIMENTO, p.TP_SEXO,
                p.NM_MAE, p.DT_CADASTRO, p.TP_SITUACAO,
-               p.NR_DDD_CELULAR, p.NR_CELULAR, p.NR_DDD_FONE, p.NR_FONE,
+               p.NR_DDD_CELULAR, p.NR_CELULAR, p.NR_DDD_FONE, p.NR_FONE, p.EMAIL,
                (SELECT e.DS_ENDERECO FROM DBAMV.ENDERECO_PACIENTE e
                  WHERE e.CD_PACIENTE = p.CD_PACIENTE AND ROWNUM = 1) DS_ENDERECO,
                (SELECT e.NR_ENDERECO FROM DBAMV.ENDERECO_PACIENTE e
@@ -151,7 +182,11 @@ def paciente_detalhe(cd_paciente):
         "Ativo": (r["TP_SITUACAO"] or "").upper() != "I",
         "Telefone": _telefone(r["NR_DDD_CELULAR"], r["NR_CELULAR"], r["NR_FONE"]),
         "TelefoneFixo": _telefone(r["NR_DDD_FONE"], None, r["NR_FONE"]),
+        "Email": (r["EMAIL"] or "").strip(),
         "Endereco": endereco,
+        # Separados, para formulário que pede rua e número em campos próprios.
+        "Logradouro": (r["DS_ENDERECO"] or "").strip(),
+        "Numero": str(r["NR_ENDERECO"] or "").strip(),
         "Bairro": r["NM_BAIRRO"] or "",
         "CEP": r["NR_CEP"] or "",
     }
@@ -190,6 +225,12 @@ def buscar_medico(termo, limite=10):
 # oftalmológico; 78 é a cirurgia, 79 o ambulatório (procedimentos que também
 # entram como solicitação externa).
 GRUPOS_PROCEDIMENTO = (78, 79)
+# Cirurgia oftalmológica cadastrada fora dos grupos de oftalmo: o MV pôs a
+# oculoplástica (RECONSTRUÇÃO DA CAVIDADE ORBITAL, 30302110/30302129) e parte do
+# glaucoma (30310121, 30310156) em CABEÇA E PESCOÇO (41). Do grupo 41 só entra o
+# capítulo TUSS de olho (303…) — o resto do grupo (352 itens) é otorrino/cabeça.
+GRUPO_CABECA_PESCOCO = 41
+PREFIXO_TUSS_OLHO = "303"
 
 
 def buscar_procedimento(termo, limite=12):
@@ -204,7 +245,9 @@ def buscar_procedimento(termo, limite=12):
         SELECT * FROM (
             SELECT CD_PRO_FAT, DS_PRO_FAT
               FROM DBAMV.PRO_FAT
-             WHERE CD_GRU_PRO IN ({grupos})
+             WHERE (CD_GRU_PRO IN ({grupos})
+                    OR (CD_GRU_PRO = {GRUPO_CABECA_PESCOCO}
+                        AND CD_PRO_FAT LIKE '{PREFIXO_TUSS_OLHO}%'))
                AND (CD_PRO_FAT LIKE :cod OR {nome})
              ORDER BY DS_PRO_FAT
         ) WHERE ROWNUM <= :lim
@@ -267,7 +310,15 @@ def cidade_por_ibge(ibge):
 #   procedimento e ficam fora da lista de "Procedimento")
 GRUPOS_OPME = (9, 75)
 GRUPOS_PACOTE = (10,)
+GRUPOS_TAXA = (2,)          # TAXAS DE SALAS
 GRUPOS_INSUMO = (6, 7, 8, 69, 76, 77, 88)
+# Grupos de EXAME, conferidos nos códigos de faturamento do catálogo de exames
+# (exames_catalogo): 79 oftalmologia ambulatório (campimetria, OCT, retinografia,
+# mapeamento…), 28 laboratório, 30 ultrassom, 32 imagem, 34 tomografia,
+# 49 ressonância, 22 eletrofisiológicos, 21 anatomia patológica, 26 genética,
+# 27 transfusional, 33 US intervencionista, 50 monitorizações. Fora o 78
+# (oftalmologia CIRURGIA) — orçamento de exame não oferece cirurgia.
+GRUPOS_EXAME = (79, 28, 30, 32, 34, 49, 22, 21, 26, 27, 33, 50)
 
 
 def _onde_tipo(tipo):
@@ -282,6 +333,8 @@ def _onde_tipo(tipo):
                 % ",".join(str(g) for g in GRUPOS_PACOTE))
     if tipo == "opme":
         return "p.CD_GRU_PRO IN (%s)" % ",".join(str(g) for g in GRUPOS_OPME)
+    if tipo == "taxa":
+        return "p.CD_GRU_PRO IN (%s)" % ",".join(str(g) for g in GRUPOS_TAXA)
     if tipo in ("procedimento", "honorario", "honorário"):
         # Honorário é o mesmo universo de procedimentos — o que muda é o valor
         # que a tela usa (VL_HONORARIO em vez do total). Fora ficam pacote,
@@ -292,7 +345,8 @@ def _onde_tipo(tipo):
     return "1 = 1"
 
 
-def buscar_procedimento_orcamento(termo, cd_convenio=None, limite=20, tipo=None):
+def buscar_procedimento_orcamento(termo, cd_convenio=None, limite=20, tipo=None, so_exames=False,
+                                   so_com_valor=True):
     """Itens do orçamento no catálogo do MV (PRO_FAT), por código ou nome.
 
     Com `cd_convenio`, traz SÓ o que tem valor para aquele convênio (mesma
@@ -305,6 +359,10 @@ def buscar_procedimento_orcamento(termo, cd_convenio=None, limite=20, tipo=None)
     Em 'honorario' o Valor é o HONORÁRIO médico (VAL_PRO.VL_HONORARIO), que é o
     que alimenta a coluna Porte / Honorário. TAB_CONVENIO fica de fora nesse
     caso: lá está o valor cheio do item, que não é honorário de ninguém.
+
+    `so_com_valor=False` (campo "Buscar no MV" do orçamento) traz também o que
+    não tem preço no convênio — pacote recém-cadastrado costuma vir assim, e o
+    valor é digitado à mão. O Valor vem quando existe.
     """
     termo = (termo or "").strip()
     if not termo:
@@ -319,6 +377,9 @@ def buscar_procedimento_orcamento(termo, cd_convenio=None, limite=20, tipo=None)
 
     params = {"lim": limite, "cod": f"%{termo}%"}
     onde_tipo = _onde_tipo(tipo)
+    if so_exames:
+        # Orçamento de EXAME: só os grupos de exame, qualquer que seja o tipo.
+        onde_tipo = "p.CD_GRU_PRO IN (%s)" % ",".join(str(g) for g in GRUPOS_EXAME)
     honorario = (tipo or "").strip().lower() in ("honorario", "honorário")
 
     if conv is not None:
@@ -346,8 +407,10 @@ def buscar_procedimento_orcamento(termo, cd_convenio=None, limite=20, tipo=None)
                            ORDER BY v.DT_VIGENCIA DESC NULLS LAST) WHERE ROWNUM = 1)
                     ) VALOR
                   FROM DBAMV.PRO_FAT p
-                 WHERE {onde_tipo} AND (p.CD_PRO_FAT LIKE :cod OR {nome})
-            ) WHERE VALOR IS NOT NULL AND ROWNUM <= :lim
+                 WHERE {onde_tipo} AND NVL(p.SN_ATIVO, 'S') = 'S'
+                   AND (p.CD_PRO_FAT LIKE :cod OR {nome})
+                 ORDER BY p.DS_PRO_FAT
+            ) WHERE {"VALOR IS NOT NULL AND " if so_com_valor else ""}ROWNUM <= :lim
         """, params)
         return [{"ProcedimentoID": str(r["CD_PRO_FAT"]).strip(),
                  "ProcedimentoNome": r["DS_PRO_FAT"],

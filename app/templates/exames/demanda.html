@@ -1,12 +1,17 @@
 {% extends "base_sga.html" %}
+{% set _agenda_mapa = request.args.get('agenda') != 'antiga' %}
 {% set active = 'demanda' %}
-{% block title %}Todas as solicitações · SGA{% endblock %}
+{% block title %}Todas as solicitações · SGA Max Day{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
 {# A folha do modal de agendar: é ela que o esconde até o clique. Sem ela, o
    modal aparecia desenhado no fim da lista, como parte da página. #}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-agendar-mv.css') }}">
+{# Modal de agendar: o mapa de vagas (novo) ou o de selects (antigo, com
+   ?agenda=antiga). Só um dos dois entra na página: os dois abrem pelo mesmo
+   botão .js-agendar-mv. #}
+{% if _agenda_mapa %}<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-agendar-mapa.css', v='20261009a') }}">
+{% else %}<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-agendar-mv.css') }}">{% endif %}
 {% endblock %}
 
 {% block header %}
@@ -35,7 +40,7 @@
     <span class="sep"></span>
     <span><strong>{{ total_itens }}</strong> exames pedidos</span>
     <span class="sep"></span>
-    <span class="dem-ok"><strong>{{ total_na_fila }}</strong> na fila do SGC</span>
+    <span class="dem-ok"><strong>{{ total_na_fila }}</strong> na fila do SGA</span>
     <span class="sep"></span>
     <span class="dem-fora"><strong>{{ total_fora }}</strong> fora da fila</span>
   </div>
@@ -69,6 +74,15 @@
       <option value="">Na fila e fora</option>
       <option value="fila" {% if filtros.situacao == 'fila' %}selected{% endif %}>Só o que está na fila</option>
       <option value="fora" {% if filtros.situacao == 'fora' %}selected{% endif %}>Só o que está fora</option>
+    </select>
+    {# Origem do ITEM. O médico do cabeçalho é o mesmo em todo item do pedido,
+       inclusive nos acrescentados depois pela recepção; o único campo que
+       separa os dois é a ligação com a prescrição do PEP (ver queries/mv/05). #}
+    <select class="field" name="origem" title="Como o item entrou no pedido">
+      <option value="">Toda origem</option>
+      <option value="prescricao" {% if filtros.origem == 'prescricao' %}selected{% endif %}>Solicitado pelo médico</option>
+      <option value="prescricao_pep" {% if filtros.origem == 'prescricao_pep' %}selected{% endif %}>— só na prescrição (sem pedido no MV)</option>
+      <option value="direto" {% if filtros.origem == 'direto' %}selected{% endif %}>Lançado direto no pedido</option>
     </select>
     <input class="field" type="date" name="de" value="{{ filtros.de }}" title="Solicitado a partir de">
     <span class="filters__sep">até</span>
@@ -119,7 +133,7 @@
 
 {# Só o modal de agendar: é a única ação do card nesta tela. Anexos,
    comentários, lembrete e pendência são trabalho de fila e ficam lá. #}
-{% include 'exames/_modal_agendar_mv.html' %}
+{% if _agenda_mapa %}{% include 'exames/_modal_agendar_mapa.html' %}{% else %}{% include 'exames/_modal_agendar_mv.html' %}{% endif %}
 
 {% if pedidos %}
 <div id="scroll-sentinel" class="scroll-status" data-rotulo="pedidos"
@@ -142,7 +156,9 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/agendar-mv-exame.js') }}" defer></script>
+{% if _agenda_mapa %}<script src="{{ url_for('static', filename='js/agendar-mv-mapa.js', v='20261009a') }}" defer></script>{% else %}<script src="{{ url_for('static', filename='js/agendar-mv-exame.js') }}" defer></script>{% endif %}
+{# Independe de qual modal de agendar está na página: lançar no MV não agenda. #}
+<script src="{{ url_for('static', filename='js/lancar-mv-exame.js', v='20260930a') }}" defer></script>
 <script src="{{ url_for('static', filename='js/detalhe-exames.js') }}" defer></script>
 <script src="{{ url_for('static', filename='js/infinite-scroll.js') }}" defer></script>
 {% endblock %}

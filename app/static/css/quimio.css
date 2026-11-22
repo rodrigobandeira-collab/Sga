@@ -1,0 +1,116 @@
+/* Tratamento quimio ocular — o que sobrou de comum entre as telas.
+ *
+ * Este arquivo já desenhou a lista e a tela do paciente inteiras. As duas foram
+ * redesenhadas depois (quimio-lista.css, quimio-tratamento.css) e o que era
+ * delas saiu daqui: régua, cartões de aplicação, tabela, painel de números,
+ * abas e histórico. Manter regra que ninguém aplica é pior que apagá-la —
+ * quem vier depois lê como se estivesse no ar e ajusta o que não muda nada.
+ *
+ * Ficaram três coisas, e só elas:
+ *   a PALETA das situações, que os outros dois arquivos leem;
+ *   o formulário de novo tratamento (modal + busca no MV);
+ *   dois utilitários que as duas telas usam (.qm-sub, .qm-erro).
+ */
+
+/* Uma cor por situação, definida UMA vez. quimio-lista.css e
+ * quimio-tratamento.css leem estes tokens com fallback, então mudar aqui muda
+ * as três telas — e esquecer de mudar aqui deixa duas delas na cor antiga.
+ *
+ * "Em triagem" é ardósia de propósito: é trabalho da casa em andamento, não é
+ * alerta (o vermelho é de quem nem foi pedida) nem espera de terceiro (o âmbar
+ * é do convênio). */
+:root {
+  --qm-nao: #c0392b;      --qm-nao-bg: #fdecea;
+  --qm-tri: #5b6b7c;      --qm-tri-bg: #eef1f5;
+  --qm-agu: #8a5a00;      --qm-agu-bg: #fff8e6;
+  --qm-aut: #1d6f42;      --qm-aut-bg: #e9f6ee;
+  --qm-age: #1d4f6b;      --qm-age-bg: #eef6fb;
+  --qm-rea: #37474f;      --qm-rea-bg: #eceff1;
+  --qm-neg: #7b1fa2;      --qm-neg-bg: #f5eaf8;
+  --qm-can: #6b7280;      --qm-can-bg: #f1f3f5;
+}
+
+/* Utilitários compartilhados pelas duas telas. */
+.qm-sub { display: block; font-size: 11.5px; color: #6b7480; }
+.qm-erro { padding: 16px; border-radius: 10px; color: var(--qm-nao);
+  background: var(--qm-nao-bg); border: 1px solid #f2b8b1; }
+
+/* Quantas aplicações o médico indicou. Continua sendo o campo que faz o
+   sistema acusar o que falta pedir — sem ele o tratamento parece completo com
+   o que já foi solicitado. */
+.qm-previstas { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qm-previstas label { font-size: 12px; font-weight: 600; color: #4a525d; }
+.qm-previstas input { width: 74px; padding: 7px 9px; font-size: 14px;
+  border: 1px solid #ccd2d9; border-radius: 7px; }
+.qm-previstas .qm-sub { flex-basis: 100%; }
+
+/* ---------------------------------------------- novo tratamento (modal) */
+.qm-modal { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; }
+.qm-modal[hidden] { display: none; }
+.qm-modal__fundo { position: absolute; inset: 0; background: rgba(15, 23, 32, .45); }
+.qm-modal__caixa { position: relative; width: min(560px, 94vw); max-height: 90vh;
+  overflow: auto; background: #fff; border-radius: 12px; padding: 18px;
+  box-shadow: 0 18px 50px rgba(0,0,0,.25); display: grid; gap: 12px; }
+.qm-modal__caixa header { display: flex; align-items: center; justify-content: space-between; }
+.qm-modal__caixa h3 { margin: 0; font-size: 16px; }
+.qm-modal__x { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer;
+  color: #6b7480; }
+.qm-modal__caixa label { display: grid; gap: 4px; font-size: 12px; font-weight: 600;
+  color: #4a525d; }
+.qm-modal__caixa input, .qm-modal__caixa select { padding: 8px 10px; font-size: 13.5px;
+  font-weight: 400; border: 1px solid #ccd2d9; border-radius: 7px; }
+.qm-modal__linha { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.qm-modal__caixa footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+/* Total de sessões × sessão atual (1/3, 3/3...), lado a lado na coluna. */
+.qm-sessoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.qm-sessoes input, .qm-sessoes select { width: 100%; min-width: 0; }
+.qm-sessoes__nota { margin: -4px 0 0; padding: 7px 10px; border-radius: 7px;
+  background: #eef6fb; color: #2b4a5e; }
+.qm-sessoes__nota[hidden] { display: none; }
+
+/* Sessões feitas antes do sistema (tela do tratamento). */
+.qt-ajuste { display: grid; gap: 14px; margin-top: 12px; padding: 14px;
+  border: 1px solid #e3e7ec; border-radius: 10px; background: #fafbfc; }
+.qt-ajuste[hidden] { display: none; }
+.qt-ajuste h4 { margin: 0 0 6px; font-size: 13px; }
+.qt-ajuste form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.qt-ajuste label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: #4a525d; }
+.qt-ajuste input { padding: 7px 9px; font-size: 13.5px; border: 1px solid #ccd2d9; border-radius: 7px; }
+.qt-ajuste input[type=number] { width: 80px; }
+.qt-ajuste__datas { display: flex; gap: 10px; flex-wrap: wrap; }
+.qt-ajuste .qm-sub { flex-basis: 100%; }
+
+/* Busca no MV — paciente e procedimento. O cadastro vem de lá, nunca digitado
+   aqui: é o que impede tratamento aberto no prontuário de outra pessoa. */
+.qm-ac { position: relative; }
+.qm-ac__lista { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin: 2px 0 0;
+  padding: 0; list-style: none; background: #fff; border: 1px solid #ccd2d9;
+  border-radius: 7px; max-height: 210px; overflow: auto;
+  box-shadow: 0 8px 20px rgba(0,0,0,.12); }
+.qm-ac__item { display: grid; gap: 1px; padding: 7px 10px; font-size: 13px;
+  font-weight: 400; cursor: pointer; }
+.qm-ac__item:hover { background: #eef6fb; }
+/* Duas linhas: o nome, e embaixo o que distingue homônimos — CPF no paciente,
+   código no procedimento. */
+.qm-ac__nome { font-weight: 600; color: #1f2733; }
+.qm-ac__sub { font-size: 11.5px; color: #6b7480; }
+.qm-ac__vazio { padding: 7px 10px; font-size: 12.5px; color: #6b7480; }
+
+/* "Nada encontrado" com saída: cadastrar o paciente no MV em vez de deixar a
+   pessoa presa num campo que não aceita o que ela tem em mãos. O formulário em
+   si não está aqui — é o compartilhado com a solicitação externa
+   (cadastro-paciente-mv.css). */
+.qm-ac__cadastrar { font-size: 12.5px; padding: 0; }
+
+/* Paciente e Procedimento ocupavam meia largura: o <label> é grid e estica o
+   filho, mas o filho é a caixa .qm-ac, e o input dentro dela nascia com a
+   largura padrão do navegador. Nome de paciente e nome de procedimento são
+   longos — "TRATAMENTO OCULAR QUIMIOTERAPICO COM ANTI-ANGIOGENICO" não cabia
+   em metade de nada. */
+.qm-ac, .qm-ac input { width: 100%; box-sizing: border-box; }
+
+/* Unidade e marca da guia: informação, não campo. Discreta e com uma linha
+   acima, para não competir com o que ainda falta preencher. */
+.qm-unidade { margin: 2px 0 0; padding-top: 10px;
+  border-top: 1px solid var(--cor-borda, #e7e7ea); }
+.qm-unidade strong { color: #4a525d; }

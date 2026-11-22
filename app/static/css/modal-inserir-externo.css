@@ -17,13 +17,13 @@
 }
 .ext-modal.aberto { display: flex; }
 
-/* hidden precisa vencer: blocos como .ext-aviso definem display:flex, que
-   sobrepõe o display:none do atributo hidden do navegador. */
+/* hidden precisa vencer: blocos daqui definem display:flex ou :grid, que
+   sobrepõem o display:none do atributo hidden do navegador. */
 .ext-modal [hidden] { display: none !important; }
 
 .ext-card {
   background: var(--cor-superficie, #fff);
-  width: 560px;
+  width: 640px;
   max-width: 100%;
   max-height: 92vh;
   border-radius: 14px;
@@ -108,15 +108,12 @@
 .ext-input[readonly] { background: var(--cor-superficie-alt, #f5f5f8); color: var(--cor-texto-suave); }
 
 .ext-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.ext-grid-tel { display: grid; grid-template-columns: 80px 1fr; gap: 12px; }
 
 .ext-hint { margin: 6px 0 0; font-size: 12px; min-height: 16px; }
 .ext-hint.ok   { color: var(--cor-ok, #1e7a4c); }
 .ext-hint.erro { color: var(--cor-erro, #b3261e); }
 
 /* ---------- CPF ---------- */
-.ext-cpf-linha { display: flex; gap: 8px; }
-.ext-cpf-linha .ext-input { flex: 1; }
 
 /* ---------- busca / autocomplete ---------- */
 .ext-busca { position: relative; }
@@ -153,25 +150,17 @@
   text-decoration: underline;
 }
 
-/* ---------- não encontrado ---------- */
-.ext-aviso {
-  margin-top: 10px; padding: 12px;
-  background: var(--cor-alerta-suave, #fdf5e6);
-  border: 1px solid #efd9a8;
-  border-radius: 10px;
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  font-size: 13px; color: var(--cor-alerta, #9a6300);
+/* ---------- nada encontrado ----------
+   A saída fica DENTRO da lista de busca, onde a pessoa já está olhando: uma
+   linha discreta que leva ao cadastro. Antes era uma caixa âmbar embaixo do
+   campo, que empurrava a solicitação para baixo e gritava mais alto que o
+   problema — não achar um paciente é rotina, não incidente. */
+.ext-opcoes li.ext-lista-vazia {
+  cursor: pointer; font-size: 12.5px; color: var(--cor-texto-fraco, #7a7a7d);
 }
-
-/* ---------- cadastro embutido ---------- */
-.ext-cadastro {
-  margin-top: 12px; padding: 14px;
-  border: 1px dashed var(--cor-acao-borda, #b5d9fd);
-  border-radius: 10px;
-  background: #fafcff;
+.ext-opcoes li.ext-lista-vazia b {
+  color: var(--cor-acao, #416180); font-weight: 600;
 }
-.ext-cadastro-titulo { font-weight: 700; font-size: 13px; margin-bottom: 4px; color: var(--cor-texto); }
-.ext-cadastro-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 
 /* ---------- procedimentos ---------- */
 .ext-proc-lista { display: flex; flex-direction: column; gap: 8px; }
@@ -233,6 +222,95 @@
 .ext-det-item span { color: var(--cor-texto-fraco, #7a7a7d); }
 .ext-det-item b { color: var(--cor-texto, #1d1f20); font-weight: 600; }
 
-/* endereço: logradouro largo + número estreito */
-.ext-grid-end { display: grid; grid-template-columns: 1fr 90px; gap: 12px; }
-@media (max-width: 560px) { .ext-grid-end { grid-template-columns: 1fr; } }
+
+/* =============================================================================
+   Revisão do layout (29/09): seções numeradas sem caixa dentro de caixa,
+   médico e convênio lado a lado, lateralidade em dois botões, busca de
+   paciente que sai de cena quando ele é escolhido.
+============================================================================= */
+.ext-body { gap: 0; padding: 4px 22px 8px; background: var(--cor-superficie, #fff); }
+.ext-secao { padding: 16px 0 18px; border-bottom: 1px solid var(--cor-borda, #e7e7ea); }
+.ext-secao:last-of-type { border-bottom: 0; }
+.ext-secao__titulo {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
+  font-size: 13px; font-weight: 700; color: var(--cor-texto, #1d1f20);
+}
+.ext-num {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--cor-acao-suave, #eef6ff); color: var(--cor-acao, #416180);
+  font-size: 11px; font-weight: 700;
+}
+.ext-label { margin: 12px 0 5px; }
+.ext-secao__titulo + * .ext-label:first-child,
+.ext-secao__titulo + .ext-grid2 .ext-label,
+#ext_paciente_busca_bloco .ext-label { margin-top: 0; }
+.ext-input { padding: 10px 12px; font-size: 14px; }
+.ext-input--busca { padding-left: 36px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%237a7a7d' stroke-width='2' stroke-linecap='round' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 12px center; }
+.ext-hint:empty { display: none; }
+.ext-marca-fixa { font-weight: 600; color: var(--cor-texto-suave, #5d5d60); }
+
+/* Paciente escolhido */
+.ext-selecionado { margin-top: 0; padding: 14px; }
+.ext-sel-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ext-sel-id { min-width: 0; }
+.ext-sel-nome { font-size: 15px; }
+.ext-sel-meta { margin: 3px 0 0; flex-wrap: wrap; }
+.ext-sel-acoes { margin-top: 0; gap: 4px; flex: 0 0 auto; }
+.ext-link {
+  border: 1px solid transparent; background: transparent; cursor: pointer; border-radius: 6px;
+  padding: 4px 8px; font-size: 12px; font-weight: 600; color: var(--cor-acao, #416180);
+}
+.ext-link:hover { background: #fff; border-color: var(--cor-acao-borda, #b5d9fd); }
+.ext-selecionado .ext-label { margin-top: 12px; }
+
+/* Lateralidade: dois botões grandes, um por olho */
+.ext-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ext-seg--3 { grid-template-columns: 1fr 1fr 1fr; }
+.ext-seg button[hidden] { display: none; }
+.ext-seg button {
+  display: flex; align-items: baseline; justify-content: center; gap: 6px;
+  padding: 10px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--cor-borda-forte, #d4d4d7); background: #fff;
+  font-size: 14px; font-weight: 700; color: var(--cor-texto, #1d1f20);
+}
+.ext-seg button small { font-size: 11.5px; font-weight: 500; color: var(--cor-texto-fraco, #7a7a7d); }
+.ext-seg button:hover { border-color: var(--cor-acao-clara, #5980a6); }
+.ext-seg button[aria-checked="true"] {
+  background: var(--cor-acao-suave, #eef6ff); border-color: var(--cor-acao, #416180);
+  color: var(--cor-acao, #416180); box-shadow: inset 0 0 0 1px var(--cor-acao, #416180);
+}
+.ext-seg button[aria-checked="true"] small { color: var(--cor-acao, #416180); }
+.ext-seg button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--cor-acao-suave, #eef6ff); }
+.ext-oculto { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* Procedimentos */
+.ext-proc-lista { counter-reset: proc; }
+.ext-proc-linha { align-items: center; }
+.ext-proc-linha::before {
+  counter-increment: proc; content: counter(proc);
+  flex: 0 0 22px; text-align: center; font-size: 12px; font-weight: 700;
+  color: var(--cor-texto-fraco, #7a7a7d);
+}
+.ext-proc-remover { border-color: transparent; background: transparent; color: var(--cor-texto-fraco, #7a7a7d); }
+.ext-proc-remover:hover { color: var(--cor-erro, #b3261e); }
+.ext-proc-linha:only-child .ext-proc-remover { visibility: hidden; }
+.btn-ext--add { margin-top: 8px; }
+
+/* Rodapé */
+.ext-foot { align-items: center; background: #fff; }
+.ext-foot__nota { margin-right: auto; font-size: 12px; color: var(--cor-texto-fraco, #7a7a7d); }
+
+@media (max-width: 560px) {
+  .ext-body { padding: 0 16px; }
+  .ext-sel-topo { flex-direction: column; }
+}
+#ext_lat_rot { margin-top: 16px; }
+
+/* Paciente com guia em andamento: aviso, não erro — pode ser o outro olho. */
+.ext-guias-aviso {
+  margin-top: 10px; padding: 9px 11px; border-radius: 8px;
+  background: #fdf3e7; color: #7a4310; font-size: 12.5px; line-height: 1.45;
+}
+.ext-guias-aviso ul { margin: 4px 0 0; padding-left: 18px; }
+.ext-guias-aviso small { color: inherit; opacity: .75; }

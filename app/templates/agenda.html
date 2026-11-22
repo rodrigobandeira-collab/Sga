@@ -1,7 +1,7 @@
 {% import '_macros/fmt.html' as fmt %}
 {% extends "base.html" %}
 
-{% block title %}Agenda de Consultas{% endblock %}
+{% block title %}Agenda de Consultas · SGA Max Day{% endblock %}
 
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/agenda.css') }}">
@@ -128,10 +128,6 @@
                             <button class="btn-auditoria" title="Ver histórico de auditoria"
                                 onclick="abrirModalAuditoria('{{ item.SolicitacaoID }}')">
                                 🧾
-                            </button>
-                            <button class="btn-duplicar" title="Duplicar solicitação"
-                                onclick="abrirModalDuplicar('{{ item.SolicitacaoID }}')">
-                                <i class="fa-solid fa-clone"></i>
                             </button>
                             <button class="btn-editar" title="Editar dados do paciente"
                                 onclick="abrirModalEdicao('{{ item.SolicitacaoID }}')">

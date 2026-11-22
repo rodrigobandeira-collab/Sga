@@ -1,9 +1,11 @@
 /* ============================================================================
    Modal — Nova solicitação externa
    Dados de paciente/médico/convênio/procedimento vêm do MV (Oracle), ao vivo.
-   CPF é o primeiro campo: confirma o paciente e evita cadastro duplicado.
-   Quando o CPF não existe no MV, oferece cadastrar o paciente (a gravação no
-   MV pode estar desligada — o backend avisa e nada é gravado nesse caso).
+   Um campo de busca só: o servidor decide se o que foi digitado é CPF, começo
+   de CPF, prontuário ou nome. Quando o CPF de 11 dígitos existe, a lista mostra
+   TODOS os pacientes com ele — é a checagem de cadastro duplicado.
+   Nada encontrado abre o cadastro no MV, que é o modal compartilhado com o Novo
+   tratamento da quimio (cadastro-paciente-mv.js).
    ========================================================================== */
 (function () {
   "use strict";
@@ -13,19 +15,6 @@
   const soDigitos = (t) => (t || "").replace(/\D/g, "");
 
   // ---------------------------------------------------------------- máscaras
-  const mascaraCPF = (v) => {
-    const d = soDigitos(v).slice(0, 11);
-    return d
-      .replace(/^(\d{3})(\d)/, "$1.$2")
-      .replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3")
-      .replace(/\.(\d{3})(\d)/, ".$1-$2");
-  };
-  const mascaraData = (v) => {
-    const d = soDigitos(v).slice(0, 8);
-    return d
-      .replace(/^(\d{2})(\d)/, "$1/$2")
-      .replace(/^(\d{2})\/(\d{2})(\d)/, "$1/$2/$3");
-  };
   const mascaraCelular = (v) => {
     const d = soDigitos(v).slice(0, 9);
     // 9 dígitos: 00000-0000 · 8 dígitos: 0000-0000
@@ -49,9 +38,15 @@
   let paciente = null; // { id, nome, cpf, telefone }
 
   // ---------------------------------------------------------------- abrir/fechar
-  window.abrirModalInserirExterno = async function () {
+  // tipo "interna": pedida dentro do hospital, sem passar pelo consultório.
+  // Mesmo formulário; muda o título, a numeração (I00001) e a origem.
+  let tipo = "externa";
+  window.abrirModalInserirInterna = function () { return window.abrirModalInserirExterno("interna"); };
+  window.abrirModalInserirExterno = async function (qual) {
+    tipo = qual === "interna" ? "interna" : "externa";
     const modal = $("modal-inserir-externo");
     resetar();
+    $("ext-titulo").textContent = tipo === "interna" ? "Nova solicitação interna" : "Nova solicitação externa";
     modal.classList.add("aberto");
 
     const agora = new Date();
@@ -62,19 +57,52 @@
 
     $("ext_codigo").textContent = "…";
     try {
-      const r = await fetch("/prox_solicitacao_id", { credentials: "include" });
+      const r = await fetch("/prox_solicitacao_id" + (tipo === "interna" ? "?tipo=interna" : ""),
+                            { credentials: "include" });
       const d = await r.json();
       $("ext_codigo").textContent = d.proximo_id || "novo";
     } catch { $("ext_codigo").textContent = "novo"; }
 
     // marca é fixa (MAX DAY OFTALMO), definida no HTML; garante o valor:
     if ($("ext_marca")) $("ext_marca").value = "MAX DAY OFTALMO";
-    $("ext_cpf").focus();
+    $("ext_paciente_busca").focus();
   };
 
   window.fecharModalInserirExterno = function () {
     $("modal-inserir-externo").classList.remove("aberto");
   };
+
+  // Secretária de médico: a solicitação é sempre de um dos médicos dela.
+  // window.SGA_MEDICOS_FIXOS = [{MedicoCod, MedicoNome}] (autorizacao/index.html).
+  // Um só: vem preenchido e travado. Vários: um select só com os dela.
+  function aplicarMedicosFixos() {
+    const fixos = window.SGA_MEDICOS_FIXOS;
+    if (!Array.isArray(fixos)) return;
+    const busca = $("ext_medico_busca"), sel = $("ext_medico_sel"), hint = $("ext_medico_hint");
+    const usar = (m) => {
+      $("ext_medico_cod").value = m ? String(m.MedicoCod) : "";
+      $("ext_medico_nome").value = m ? m.MedicoNome : "";
+      busca.value = m ? m.MedicoNome : "";
+    };
+    if (fixos.length > 1 && sel) {
+      busca.hidden = true;
+      sel.hidden = false;
+      sel.innerHTML = '<option value="">Escolha o médico</option>' + fixos.map((m, i) =>
+        `<option value="${i}">${escapar(m.MedicoNome)}</option>`).join("");
+      sel.onchange = () => usar(fixos[sel.value] || null);
+      usar(null);
+    } else {
+      if (sel) sel.hidden = true;
+      busca.hidden = false;
+      busca.readOnly = true;
+      usar(fixos[0] || null);
+    }
+    if (hint) {
+      hint.hidden = false;
+      hint.textContent = fixos.length ? "Médico do seu vínculo." :
+        "Seu usuário não tem médico vinculado com código do MV. Peça o vínculo em Configurações.";
+    }
+  }
 
   function resetar() {
     paciente = null;
@@ -85,11 +113,14 @@
     $("ext_cpf_estado").textContent = "";
     $("ext_cpf_estado").className = "ext-hint";
     $("ext_paciente_dados").hidden = true;
-    $("ext_paciente_naoexiste").hidden = true;
-    $("ext_cadastro").hidden = true;
+    $("ext_paciente_guias").hidden = true;
+    $("ext_paciente_busca_bloco").hidden = false;
+    marcarLado("");
+    ajustarAO();
     fecharTodasListas();
     $("ext_procedimentos").innerHTML = "";
     adicionarProcedimento();
+    aplicarMedicosFixos();
   }
 
   // ---------------------------------------------------------------- marcas
@@ -122,8 +153,6 @@
   async function buscarPorCpf() {
     const cpf = soDigitos($("ext_cpf").value);
     const estado = $("ext_cpf_estado");
-    $("ext_paciente_naoexiste").hidden = true;
-    $("ext_cadastro").hidden = true;
 
     if (cpf.length !== 11) {
       estado.textContent = "Digite os 11 dígitos do CPF.";
@@ -146,8 +175,11 @@
           mostrarLista("ext_paciente_lista", lista, escolherPaciente);
         }
       } else {
+        // Nada encontrado é um item discreto DENTRO da lista, no lugar onde a
+        // pessoa já está olhando — não um aviso que empurra o formulário.
         estado.textContent = "";
-        $("ext_paciente_naoexiste").hidden = false;
+        mostrarLista("ext_paciente_lista", [], escolherPaciente, null,
+                     () => abrirCadastro($("ext_paciente_busca").value));
       }
     } catch {
       estado.textContent = "Não foi possível consultar o MV agora.";
@@ -162,17 +194,57 @@
     };
     $("ext_paciente_id").value = p.PacienteID;
     $("ext_paciente_nome_lbl").textContent = p.PacienteNome;
+    $("ext_paciente_cod_lbl").textContent = "Cód. MV " + p.PacienteID;
     $("ext_paciente_cpf_lbl").textContent = p.PacienteCPF ? "CPF " + p.PacienteCPF : "";
     $("ext_paciente_nasc_lbl").textContent = p.PacienteNascimento ? "Nasc. " + p.PacienteNascimento : "";
     $("ext_paciente_tel").value = (p.PacienteTelefone || "").replace(/\s{2,}/g, " ").replace(/\/\s*$/, "");
     $("ext_paciente_dados").hidden = false;
-    $("ext_paciente_naoexiste").hidden = true;
-    $("ext_cadastro").hidden = true;
+    // Escolhido, a busca sai de cena: o cartão do paciente ocupa o lugar.
+    $("ext_paciente_busca_bloco").hidden = true;
     fecharLista("ext_paciente_lista");
     $("ext_paciente_busca").value = "";
+    avisarGuiasAbertas(p.PacienteID);
   }
 
-  $("ext_btn_cpf").addEventListener("click", buscarPorCpf);
+  /* O paciente já tem guia em andamento? Avisa ANTES de lançar outra. Era
+     assim que nasciam as duplicadas: a guia do MV existia, o orientador não a
+     achava e lançava por dentro. Não bloqueia — pode ser outro procedimento
+     ou o outro olho —, mas mostra o que já existe. */
+  async function avisarGuiasAbertas(pacienteId) {
+    const box = $("ext_paciente_guias");
+    box.hidden = true;
+    box.innerHTML = "";
+    if (!pacienteId) return;
+    try {
+      const r = await fetch(`/solicitacao/guias_do_paciente?paciente=${encodeURIComponent(pacienteId)}`);
+      const guias = await r.json();
+      if (!paciente || String(paciente.id) !== String(pacienteId)) return;  // trocou no meio
+      if (!Array.isArray(guias) || !guias.length) return;
+      box.innerHTML =
+        `<strong>Este paciente já tem ${guias.length === 1 ? "uma guia" : guias.length + " guias"} em andamento.</strong>` +
+        " Confira se não é a mesma cirurgia antes de lançar outra:" +
+        "<ul>" + guias.map((g) =>
+          `<li><b>${escapar(g.id)}</b> · ${escapar(g.origem === "MV" ? "veio do MV" : g.origem)} · ` +
+          `${escapar(g.etapa)} · ${escapar(g.procedimentos)} <small>(${escapar(g.data)})</small></li>`).join("") +
+        "</ul>";
+      box.hidden = false;
+    } catch { /* sem aviso não impede o lançamento */ }
+  }
+
+  /* O botão "Buscar" sumiu com o campo separado. O caminho do CPF continua
+     valendo — ele mostra TODOS os pacientes com aquele CPF, que é a checagem
+     de duplicidade — e agora dispara sozinho quando o que foi digitado tem 11
+     dígitos, sem a pessoa precisar decidir por qual campo entrar. */
+  $("ext_paciente_busca").addEventListener("input", () => {
+    const digitos = soDigitos($("ext_paciente_busca").value);
+    if (digitos.length === 11) {
+      $("ext_cpf").value = digitos;
+      buscarPorCpf();
+    } else {
+      $("ext_cpf").value = "";
+      $("ext_cpf_estado").textContent = "";
+    }
+  });
   $("ext_cpf").addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); buscarPorCpf(); }
   });
@@ -180,7 +252,9 @@
     paciente = null;
     $("ext_paciente_dados").hidden = true;
     $("ext_paciente_detalhe").hidden = true;
-    $("ext_cpf").value = ""; $("ext_cpf").focus();
+    $("ext_paciente_guias").hidden = true;
+    $("ext_paciente_busca_bloco").hidden = false;
+    $("ext_cpf").value = ""; $("ext_paciente_busca").focus();
     $("ext_cpf_estado").textContent = "";
   });
 
@@ -220,112 +294,39 @@
     url: "/buscar_paciente",
     render: (it) => ({
       texto: it.PacienteNome,
-      sub: [it.PacienteCPF && "CPF " + it.PacienteCPF, it.PacienteNascimento].filter(Boolean).join(" · "),
+      sub: ["cód. MV " + it.PacienteID, it.PacienteCPF && "CPF " + it.PacienteCPF, it.PacienteNascimento].filter(Boolean).join(" · "),
     }),
     onEscolher: escolherPaciente,
+    // Nada encontrado: o cadastro abre com o que já foi digitado dentro —
+    // CPF no campo de CPF, qualquer outra coisa no de nome.
+    aoVazio: (termo) => abrirCadastro(termo),
   });
 
   // ---------------------------------------------------------------- cadastro
-  $("ext_btn_cadastrar").addEventListener("click", () => {
-    $("ext_cad_cpf").value = mascaraCPF($("ext_cpf").value);
-    $("ext_cad_nome").value = "";
-    $("ext_cad_nasc").value = "";
-    $("ext_cad_sexo").value = "";
-    $("ext_cad_mae").value = "";
-    $("ext_cad_ddd").value = "";
-    $("ext_cad_cel").value = "";
-    ["ext_cad_cep","ext_cad_endereco","ext_cad_numero","ext_cad_bairro",
-     "ext_cad_cidade","ext_cad_uf","ext_cad_ibge"].forEach((id)=>{ if($(id)) $(id).value=""; });
-    $("ext_cad_cep_estado").textContent = "";
-    $("ext_cad_estado").textContent = "";
-    $("ext_cadastro").hidden = false;
-    $("ext_cad_nome").focus();
-  });
-  $("ext_cad_cancelar").addEventListener("click", () => { $("ext_cadastro").hidden = true; });
-
-  $("ext_cad_salvar").addEventListener("click", async () => {
-    const estado = $("ext_cad_estado");
-    const btn = $("ext_cad_salvar");
-    const payload = {
-      cpf: $("ext_cad_cpf").value,
-      nome: $("ext_cad_nome").value.trim(),
-      nascimento: $("ext_cad_nasc").value.trim(),
-      sexo: $("ext_cad_sexo").value,
-      mae: $("ext_cad_mae").value.trim(),
-      ddd: $("ext_cad_ddd").value.trim(),
-      celular: $("ext_cad_cel").value.trim(),
-      cep: $("ext_cad_cep").value.trim(),
-      endereco: $("ext_cad_endereco").value.trim(),
-      numero: $("ext_cad_numero").value.trim(),
-      bairro: $("ext_cad_bairro").value.trim(),
-      ibge: $("ext_cad_ibge").value.trim(),
-    };
-    // validação local antes de ir ao servidor
-    if (payload.nome.length < 5 || !payload.nome.includes(" ")) {
-      estado.textContent = "Informe o nome completo."; estado.className = "ext-hint erro"; return;
-    }
-    if (soDigitos(payload.nascimento).length !== 8) {
-      estado.textContent = "Data de nascimento incompleta (dd/mm/aaaa)."; estado.className = "ext-hint erro"; return;
-    }
-    if (!payload.sexo) {
-      estado.textContent = "Informe o sexo."; estado.className = "ext-hint erro"; return;
-    }
-    if (soDigitos(payload.ddd).length !== 2 || soDigitos(payload.celular).length < 8) {
-      estado.textContent = "Telefone é obrigatório (DDD + número)."; estado.className = "ext-hint erro"; return;
-    }
-    if (payload.mae.length < 5 || !payload.mae.includes(" ")) {
-      estado.textContent = "Informe o nome completo da mãe."; estado.className = "ext-hint erro"; return;
-    }
-    if (soDigitos(payload.cep).length !== 8) {
-      estado.textContent = "CEP é obrigatório (8 dígitos)."; estado.className = "ext-hint erro"; return;
-    }
-    if (payload.endereco.length < 3) {
-      estado.textContent = "Endereço é obrigatório (busque pelo CEP)."; estado.className = "ext-hint erro"; return;
-    }
-    estado.textContent = "Salvando…"; estado.className = "ext-hint"; btn.disabled = true;
-    try {
-      const r = await fetch("/cadastrar_paciente_mv", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const j = await r.json();
-      if (r.status === 409 && j.duplicado) {
-        estado.textContent = j.mensagem;
-        estado.className = "ext-hint erro";
-        if (j.pacientes && j.pacientes.length) {
-          $("ext_cadastro").hidden = true;
-          if (j.pacientes.length === 1) escolherPaciente(j.pacientes[0]);
-          else mostrarLista("ext_paciente_lista", j.pacientes, escolherPaciente);
-        }
-      } else if (j.sucesso) {
-        if (j.gravado && j.PacienteID) {
-          estado.textContent = "";
-          escolherPaciente({
-            PacienteID: j.PacienteID, PacienteNome: payload.nome.toUpperCase(),
-            PacienteCPF: payload.cpf, PacienteNascimento: payload.nascimento,
-            PacienteTelefone: payload.ddd && payload.celular ? `(${payload.ddd}) ${payload.celular}` : "",
-          });
-        } else {
-          // gravação no MV desligada — informa e não seleciona (sem ID real)
-          estado.textContent = j.mensagem;
-          estado.className = "ext-hint";
-          avisar(j.mensagem);
-        }
-      } else {
-        estado.textContent = j.mensagem || "Não foi possível cadastrar.";
-        estado.className = "ext-hint erro";
-      }
-    } catch {
-      estado.textContent = "Erro de comunicação com o servidor.";
-      estado.className = "ext-hint erro";
-    } finally {
-      btn.disabled = false;
-    }
-  });
+  /* O formulário de cadastro é o MESMO do Novo tratamento da quimio
+     (cadastro-paciente-mv.js). Era uma cópia daqui: dois formulários pedindo os
+     mesmos campos ao mesmo endpoint, e só um deles validando antes de mandar.
+     Quando o MV passar a exigir um campo novo, há um lugar só para mexer. */
+  function abrirCadastro(digitado) {
+    window.abrirCadastroPacienteMV({
+      valor: digitado || $("ext_paciente_busca").value,
+      aoCadastrar: escolherPaciente,
+      // CPF que já existia: mostra quem são em vez de escolher por conta
+      // própria — é o mesmo cuidado da busca por CPF, que lista todos.
+      aoDuplicado: (lista) => {
+        if (lista.length === 1) { escolherPaciente(lista[0]); return; }
+        $("ext_cpf_estado").textContent =
+          `${lista.length} pacientes com esse CPF — escolha:`;
+        $("ext_cpf_estado").className = "ext-hint ok";
+        mostrarLista("ext_paciente_lista", lista, escolherPaciente);
+      },
+    });
+  }
 
   // ---------------------------------------------------------------- médico / convênio
   autocomplete({
     input: "ext_medico_busca", lista: "ext_medico_lista", url: "/buscar_medico",
+    desligado: () => Array.isArray(window.SGA_MEDICOS_FIXOS),
     render: (it) => ({ texto: it.MedicoNome, sub: it.MedicoConselho ? "CRM " + it.MedicoConselho : "" }),
     onEscolher: (it) => {
       $("ext_medico_busca").value = it.MedicoNome;
@@ -340,8 +341,38 @@
       $("ext_convenio_busca").value = it.ConvenioNome;
       $("ext_convenio_cod").value = it.ConvenioCod || "";
       $("ext_convenio_nome").value = it.ConvenioNome || "";
+      ajustarAO();
     },
   });
+  // Mexeu no texto depois de escolher: a escolha deixa de valer, senão o
+  // código antigo seguiria com um nome que já não é o dele.
+  [["ext_medico_busca", "ext_medico_cod", "ext_medico_nome"],
+   ["ext_convenio_busca", "ext_convenio_cod", "ext_convenio_nome"]].forEach(([busca, cod, nome]) => {
+    $(busca).addEventListener("input", () => { $(cod).value = ""; $(nome).value = ""; ajustarAO(); });
+  });
+
+  // ---------------------------------------------------------------- lateralidade
+  // Os botões OD/OE só escrevem no <select id="ext_lateralidade">, que é o
+  // valor que o salvar lê.
+  function marcarLado(v) {
+    $("ext_lateralidade").value = v || "";
+    document.querySelectorAll("#modal-inserir-externo .ext-seg [data-lado]").forEach((b) => {
+      b.setAttribute("aria-checked", b.dataset.lado === v ? "true" : "false");
+    });
+  }
+  document.querySelectorAll("#modal-inserir-externo .ext-seg [data-lado]").forEach((b) => {
+    b.addEventListener("click", () => marcarLado(b.dataset.lado));
+  });
+  // AO (ambos os olhos) só vale para Unimed e Saúde Recife (lista em
+  // app/utils/lateralidade.py): o botão acompanha o convênio, e trocar para
+  // outro convênio com AO marcado limpa o olho.
+  function ajustarAO() {
+    const ao = $("ext_lado_ao");
+    if (!ao) return;
+    ao.hidden = false;   // AO liberado para todos os convênios desde 16/11/2026
+    ao.parentElement.classList.toggle("ext-seg--3", !ao.hidden);
+    if (ao.hidden && $("ext_lateralidade").value === "AO") marcarLado("");
+  }
 
   // ---------------------------------------------------------------- procedimentos
   let procSeq = 0;
@@ -381,6 +412,24 @@
       return;
     }
 
+    // Todos os campos são obrigatórios ao criar. Médico e convênio valem só
+    // escolhidos da lista: o texto digitado sem escolher não leva o código.
+    if (!$("ext_medico_cod").value) {
+      avisar("Escolha o médico na lista.");
+      (($("ext_medico_sel") && !$("ext_medico_sel").hidden) ? $("ext_medico_sel") : $("ext_medico_busca")).focus();
+      return;
+    }
+    if (!$("ext_convenio_cod").value) {
+      avisar("Escolha o convênio na lista.");
+      $("ext_convenio_busca").focus();
+      return;
+    }
+    if (!$("ext_lateralidade").value) {
+      avisar("Informe a lateralidade.");
+      document.querySelector("#modal-inserir-externo .ext-seg [data-lado]").focus();
+      return;
+    }
+
     const procedimentos = [];
     document.querySelectorAll("#ext_procedimentos .ext-proc-linha").forEach((linha) => {
       const id = linha.querySelector("input[id$='_id']")?.value?.trim();
@@ -402,6 +451,7 @@
       MedicoCod: $("ext_medico_cod").value || null,
       MedicoNome: $("ext_medico_nome").value || null,
       Procedimentos: procedimentos,
+      Tipo: tipo,
     };
 
     const btn = e.submitter || document.querySelector(".btn-ext--salvar");
@@ -427,20 +477,22 @@
   });
 
   // ---------------------------------------------------------------- autocomplete genérico
-  function autocomplete({ input, lista, url, render, onEscolher }) {
+  function autocomplete({ input, lista, url, render, onEscolher, aoVazio, desligado }) {
     const el = $(input);
     const ul = $(lista);
     if (!el || !ul) return;
     let timer;
     el.addEventListener("input", () => {
       clearTimeout(timer);
+      if (desligado && desligado()) return;
       const termo = el.value.trim();
       if (termo.length < 2) { fecharLista(lista); return; }
       timer = setTimeout(async () => {
         try {
           const r = await fetch(`${url}?q=${encodeURIComponent(termo)}`);
           const dados = await r.json();
-          mostrarLista(lista, dados, onEscolher, render);
+          mostrarLista(lista, dados, onEscolher, render,
+                       aoVazio ? () => aoVazio(termo) : null);
         } catch { fecharLista(lista); }
       }, 280);
     });
@@ -457,12 +509,27 @@
     });
   }
 
-  function mostrarLista(listaId, dados, onEscolher, render) {
+  function mostrarLista(listaId, dados, onEscolher, render, aoVazio) {
     const ul = $(listaId);
     ul.innerHTML = "";
-    if (!dados || !dados.length) { fecharLista(listaId); return; }
+    if (!dados || !dados.length) {
+      // Busca sem resultado não é beco sem saída quando é paciente: o caminho
+      // é cadastrar. Antes a lista só fechava, e quem buscava pelo NOME ficava
+      // sem saber que havia saída — a oferta de cadastro só existia na busca
+      // por CPF, logo abaixo, e ninguém a via.
+      if (aoVazio) {
+        const li = document.createElement("li");
+        li.className = "ext-lista-vazia";
+        li.innerHTML = "Paciente não encontrado · <b>cadastrar no MV</b>";
+        li.addEventListener("click", () => { fecharLista(listaId); aoVazio(); });
+        ul.appendChild(li);
+        ul.classList.add("aberta");
+        return;
+      }
+      fecharLista(listaId); return;
+    }
     dados.forEach((it) => {
-      const info = render ? render(it) : { texto: it.PacienteNome, sub: it.PacienteCPF ? "CPF " + it.PacienteCPF : "" };
+      const info = render ? render(it) : { texto: it.PacienteNome, sub: ["cód. MV " + it.PacienteID, it.PacienteCPF && "CPF " + it.PacienteCPF].filter(Boolean).join(" · ") };
       const li = document.createElement("li");
       li.innerHTML = `${escapar(info.texto)}${info.sub ? `<small>${escapar(info.sub)}</small>` : ""}`;
       li.addEventListener("click", () => { fecharLista(listaId); onEscolher(it); });
@@ -479,52 +546,9 @@
     if (!e.target.closest(".ext-busca")) fecharTodasListas();
   });
 
-  // ---------------------------------------------------------------- ligar máscaras
-  ligarMascara("ext_cpf", mascaraCPF, true);
-  ligarMascara("ext_cad_nasc", mascaraData, true);
-  ligarMascara("ext_cad_cel", mascaraCelular, true);
-
-  // ---------------------------------------------------------------- CEP / ViaCEP
-  const mascaraCEP = (v) => soDigitos(v).slice(0, 8).replace(/^(\d{5})(\d)/, "$1-$2");
-  ligarMascara("ext_cad_cep", mascaraCEP, true);
-
-  async function buscarCep() {
-    const cep = soDigitos($("ext_cad_cep").value);
-    const estado = $("ext_cad_cep_estado");
-    if (cep.length !== 8) {
-      estado.textContent = "CEP deve ter 8 dígitos."; estado.className = "ext-hint erro"; return;
-    }
-    estado.textContent = "Buscando no ViaCEP…"; estado.className = "ext-hint";
-    try {
-      const r = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
-      const d = await r.json();
-      if (d.erro) {
-        estado.textContent = "CEP não encontrado."; estado.className = "ext-hint erro"; return;
-      }
-      $("ext_cad_endereco").value = (d.logradouro || "").toUpperCase();
-      $("ext_cad_bairro").value = (d.bairro || "").toUpperCase();
-      $("ext_cad_cidade").value = d.localidade || "";
-      $("ext_cad_uf").value = d.uf || "";
-      $("ext_cad_ibge").value = d.ibge || "";
-      estado.textContent = "Endereço preenchido pelo CEP."; estado.className = "ext-hint ok";
-      // foca o número, que o ViaCEP não traz
-      $("ext_cad_numero").focus();
-    } catch {
-      estado.textContent = "Não foi possível consultar o ViaCEP.";
-      estado.className = "ext-hint erro";
-    }
-  }
-  $("ext_cad_cep_buscar").addEventListener("click", buscarCep);
-  $("ext_cad_cep").addEventListener("blur", () => {
-    if (soDigitos($("ext_cad_cep").value).length === 8) buscarCep();
-  });
-  $("ext_cad_cep").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); buscarCep(); }
-  });
+  // ---------------------------------------------------------------- máscara
+  // O telefone do paciente é a única que sobrou aqui: as do cadastro (CPF,
+  // nascimento, celular, CEP) foram com o formulário para o módulo
+  // compartilhado, junto com a busca de endereço no ViaCEP.
   ligarMascara("ext_paciente_tel", mascaraCelular, true);
-  const dddEl = $("ext_cad_ddd");
-  if (dddEl) {
-    dddEl.setAttribute("inputmode", "numeric");
-    dddEl.addEventListener("input", () => { dddEl.value = soDigitos(dddEl.value).slice(0, 2); });
-  }
 })();

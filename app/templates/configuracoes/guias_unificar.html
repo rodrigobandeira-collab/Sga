@@ -1,0 +1,208 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'guias_unificar' %}
+{% block title %}Unificar guias · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-convenios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+<style>
+  .ug-bloco { margin: 18px 0 26px; }
+  .ug-bloco h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+  .ug-busca { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .ug-busca .field { max-width: 180px; text-transform: uppercase; }
+  .ug-aviso { padding: 10px 12px; border-radius: 8px; background: #fdf3e7; color: #8a4b0f; margin: 8px 0; }
+  .ug-lado { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .ug-card { border: 1px solid var(--border, #e3e6ea); border-radius: 10px; padding: 12px 14px; background: var(--surface, #fff); }
+  .ug-card--pri { border-color: oklch(0.62 0.13 250 / .55); box-shadow: 0 0 0 1px oklch(0.62 0.13 250 / .25) inset; }
+  .ug-papel { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--label, #8e969f); }
+  .ug-card--pri .ug-papel { color: oklch(0.5 0.13 250); }
+  .ug-id { font-size: 17px; font-weight: 600; margin: 2px 0 4px; }
+  .ug-meta { font-size: 12.5px; color: var(--ink-3, #5b636c); line-height: 1.6; }
+  .ug-meta b { color: var(--ink, #1d232a); font-weight: 600; }
+  .ug-itens { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; }
+  .ug-tag { display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 11px; background: var(--surface-2, #f1f3f5); }
+  .ug-tag--mv { background: oklch(0.62 0.13 250 / .14); color: oklch(0.45 0.13 250); }
+  .dense--ug-plano .dense__head, .dense--ug-plano .dense__row {
+    grid-template-columns: 110px minmax(200px, 2fr) 70px minmax(220px, 1.4fr) 110px; align-items: center; }
+  .ug-opcoes { display: flex; flex-direction: column; gap: 6px; margin: 14px 0; font-size: 13px; }
+  .ug-opcoes label { display: flex; gap: 8px; align-items: baseline; }
+  .ug-acao { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .ug-grupo { border-bottom: 1px solid var(--border, #e3e6ea); padding: 10px 0; }
+  .ug-grupo:last-child { border-bottom: 0; }
+  .ug-grupo__cab { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+  .ug-grupo ul { margin: 2px 0 6px; padding-left: 18px; font-size: 12.5px; }
+  .ug-pares { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ug-mini { font-size: 12px; color: var(--label, #8e969f); }
+  @media (max-width: 900px) {
+    .ug-lado { grid-template-columns: 1fr; }
+    .dense--ug-plano .dense__head { display: none; }
+    .dense--ug-plano .dense__row { grid-template-columns: 1fr; gap: 4px; }
+  }
+</style>
+{% endblock %}
+
+{% block header %}{% endblock %}
+
+{% macro tag_origem(o) -%}
+<span class="ug-tag{{ ' ug-tag--mv' if o == 'MV' else '' }}">{{ o or '—' }}</span>
+{%- endmacro %}
+
+{% macro cartao(g, papel, pri) -%}
+<div class="ug-card{{ ' ug-card--pri' if pri else '' }}">
+  <div class="ug-papel">{{ papel }}</div>
+  <div class="ug-id mono">{{ g.id }} {{ tag_origem(g.origem) }}</div>
+  <div class="ug-meta">
+    <b>{{ g.paciente_nome }}</b> · cód. {{ g.paciente_id }}<br>
+    Lançada em {{ g.data.strftime('%d/%m/%Y %H:%M') if g.data else '—' }}<br>
+    Etapa atual: <b>{{ g.etapa or '—' }}</b><br>
+    {{ g.itens[0].MedicoNome or 'sem médico' }} · {{ g.itens[0].ConvenioNome or 'sem convênio' }}<br>
+    {% for rotulo, n in g.contagem.items() %}{{ n }} {{ rotulo }}{% if not loop.last %} · {% endif %}{% endfor %}
+    {% if g.vinculos %}<br>{% for v in g.vinculos %}{{ v.Tipo|capitalize }}: {{ v.Nome or '—' }}{% if not loop.last %} · {% endif %}{% endfor %}{% endif %}
+  </div>
+  <ol class="ug-itens">
+    {% for i in g.itens %}
+    <li><span class="mono">{{ i.SolicitacaoProcedID }}</span> · {{ i.ProcedimentoNome }}{% if i.Lateralidade %} · {{ i.Lateralidade }}{% endif %}</li>
+    {% endfor %}
+  </ol>
+</div>
+{%- endmacro %}
+
+{% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Sistema</span>
+    <h1 class="cf-topo__titulo">Unificar guias</h1>
+    <p class="cf-topo__desc">Junta duas guias do mesmo paciente lançadas em duplicidade. A <b>principal</b> fica (a que veio do MV, quando houver); a <b>secundária</b> entrega a ela itens, etapas, anexos, agendamentos, comentários, pendências, vínculos e orçamentos, e sai do fluxo. Antes de mexer, tudo o que era da secundária fica guardado.</p>
+  </div>
+</header>
+<div class="cf-corpo">
+
+<section class="ug-bloco">
+  <h2>Comparar duas guias</h2>
+  <form class="ug-busca" method="get" action="/configuracoes/guias/unificar">
+    <input class="field" type="search" name="a" value="{{ a }}" placeholder="Ex.: M97061" aria-label="Primeira guia" required>
+    <input class="field" type="search" name="b" value="{{ b }}" placeholder="Ex.: I00012" aria-label="Segunda guia" required>
+    <button class="btn" type="submit">Comparar</button>
+  </form>
+
+  {% if erro %}<p class="ug-aviso">{{ erro }}</p>{% endif %}
+
+  {% if principal %}
+  <div class="ug-bloco">
+    <div class="ug-lado">
+      {{ cartao(principal, 'Principal — fica', true) }}
+      {{ cartao(secundaria, 'Secundária — será incorporada', false) }}
+    </div>
+    <p class="ug-mini" style="margin-top:8px">
+      <a href="/configuracoes/guias/unificar?a={{ secundaria.id }}&b={{ principal.id }}&fixo=1">Trocar: {{ secundaria.id }} como principal</a>
+    </p>
+
+    {% set impede = principal.bloqueio or secundaria.bloqueio %}
+    {% if secundaria.unificada_em %}
+    <p class="ug-aviso">A guia {{ secundaria.id }} já foi incorporada à {{ secundaria.unificada_em }}.</p>
+    {% elif impede %}
+    <p class="ug-aviso">{{ impede }} Não dá para unificar por aqui.</p>
+    {% else %}
+    <form method="post" action="/configuracoes/guias/unificar"
+          data-confirmar="Unificar a guia {{ secundaria.id }} na {{ principal.id }}? A {{ secundaria.id }} sai do fluxo.">
+      <input type="hidden" name="principal" value="{{ principal.id }}">
+      <input type="hidden" name="secundaria" value="{{ secundaria.id }}">
+
+      <h2 style="margin-top:18px">Itens da {{ secundaria.id }}</h2>
+      <div class="dense dense--ug-plano">
+        <div class="dense__head"><span>Item</span><span>Procedimento</span><span>Olho</span>
+          <span>O que fazer</span><span></span></div>
+        {% for p in plano %}
+        {% set pid = p.item.SolicitacaoProcedID %}
+        <div class="dense__row">
+          <span class="mono">{{ pid }}</span>
+          <span>{{ p.item.ProcedimentoNome }}</span>
+          <span>{{ p.item.Lateralidade or '—' }}</span>
+          <span>
+            <select class="field" name="acao_{{ pid }}" aria-label="O que fazer com o item {{ pid }}">
+              {% for i in principal.itens %}
+              <option value="fundir:{{ i.SolicitacaoProcedID }}" {% if p.acao == 'fundir' and p.alvo == i.SolicitacaoProcedID %}selected{% endif %}>
+                Fundir no {{ i.SolicitacaoProcedID }} · {{ i.ProcedimentoNome|truncate(40, true, '…') }}</option>
+              {% endfor %}
+              <option value="levar" {% if p.acao == 'levar' %}selected{% endif %}>Levar como procedimento novo</option>
+              <option value="descartar">Descartar (lançado errado)</option>
+            </select>
+          </span>
+          <span class="ug-mini">{% if p.acao == 'fundir' and not p.mesmo_codigo %}código diferente — fica o da principal{% endif %}</span>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="ug-opcoes" role="radiogroup" aria-label="Etapa que fica">
+        <strong>Etapa que fica na guia unificada</strong>
+        {% for g in (principal, secundaria) %}
+        <label><input type="radio" name="etapa_de" value="{{ g.id }}" {% if g.id == etapa_sugerida %}checked{% endif %}>
+          <span><b>{{ g.etapa or '—' }}</b> — a da {{ g.id }} ({{ g.contagem['etapas'] }} registro(s) de etapa)</span></label>
+        {% endfor %}
+        <span class="ug-mini">O histórico das duas é juntado em ordem de data; esta passa a ser a etapa atual.</span>
+      </div>
+
+      {% if (principal.paciente_id|string).lstrip('0') != (secundaria.paciente_id|string).lstrip('0') %}
+      <p class="ug-aviso">Os códigos de paciente são diferentes ({{ principal.paciente_id }} e {{ secundaria.paciente_id }}).</p>
+      <label class="ug-opcoes"><span><input type="checkbox" name="confirma_paciente" value="1" required>
+        Conferi: é o mesmo paciente.</span></label>
+      {% endif %}
+
+      <div class="ug-acao">
+        <button class="btn btn--primary" type="submit">Unificar {{ secundaria.id }} na {{ principal.id }}</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+
+<section class="ug-bloco">
+  <h2>Possíveis duplicadas ({{ candidatos|length }})</h2>
+  <p class="ug-mini">Pacientes com uma guia do MV e outra lançada por dentro, as duas em andamento. Duas guias do MV para o mesmo paciente (uma por olho) não entram na lista — compare pelos números acima se precisar.</p>
+  {% if not candidatos %}
+  <p class="muted">Nenhum paciente com guia do MV e guia interna em andamento ao mesmo tempo.</p>
+  {% else %}
+  {% for c in candidatos %}
+  <div class="ug-grupo">
+    <div class="ug-grupo__cab">
+      <strong>{{ c.paciente_nome }}</strong>
+      <span class="ug-mini">cód. {{ c.paciente_id }}{% if c.mesmo_proc %} · mesmo procedimento{% endif %}</span>
+    </div>
+    <ul>
+      {% for g in c.guias %}
+      <li><span class="mono">{{ g.SolicitacaoID }}</span> {{ tag_origem(g.Origem) }} · {{ g.Etapa or '—' }} · {{ g.Procedimentos or '' }}
+        <span class="ug-mini">· {{ g.DataSolicitacao.strftime('%d/%m/%Y') if g.DataSolicitacao else '' }}</span></li>
+      {% endfor %}
+    </ul>
+    <div class="ug-pares">
+      {% for p in c.pares %}
+      <a class="btn btn--sm" href="/configuracoes/guias/unificar?a={{ p.a }}&b={{ p.b }}">Comparar {{ p.a }} × {{ p.b }}</a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  {% endif %}
+</section>
+
+{% if recentes %}
+<section class="ug-bloco">
+  <h2>Unificadas recentemente</h2>
+  <ul>
+    {% for r in recentes %}
+    <li class="ug-mini"><span class="mono">{{ r.Secundaria }} → {{ r.Principal }}</span> — {{ r.PacienteNome or '' }} ·
+      {{ r.UnificadoEm.strftime('%d/%m/%Y %H:%M') }} por {{ r.UnificadoPor or '—' }}<br>{{ r.Resumo or '' }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+</div>
+</div>
+</div>
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base_sga.html" %}
+{% set active = 'historico' %}
+{% block title %}{{ solicitacao_id }} · Histórico · SGA Max Day{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-historico.css', v='20261022o') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+{% endblock %}
+
+{# Página inteira de uma solicitação. Antes era o historico.html antigo; agora é
+   a mesma gaveta da lista do Histórico, aberta como página, com Anexos e
+   Comentar. #}
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <a class="hs-voltar" href="{{ url_for('historico.historico_geral') }}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Histórico</a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{% with pagina = solicitacao_id %}{% include 'historico/_gaveta.html' %}{% endwith %}
+{% include 'componentes/modal_anexos.html' %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/historico-lista.js', v='20261022') }}" defer></script>
+{% endblock %}

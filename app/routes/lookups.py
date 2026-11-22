@@ -10,6 +10,7 @@ bp = Blueprint('lookups', __name__)
 
 
 @bp.route("/buscar_convenio")
+@login_required
 def buscar_convenio():
     """Convênios (tabela local, espelho do MV), por nome ou código.
 
@@ -60,6 +61,7 @@ def listar_marcas_usuario():
 
 # ---------- AUTOCOMPLETES (SQL Server) ----------
 @bp.route("/buscar_paciente")
+@login_required
 def buscar_paciente():
     """Pacientes do MV, por nome OU CPF (11 dígitos aciona a busca por CPF).
 
@@ -71,6 +73,7 @@ def buscar_paciente():
 
 
 @bp.route("/paciente_mv/<int:cd_paciente>")
+@login_required
 def paciente_mv(cd_paciente):
     """Cadastro completo de um paciente do MV (só leitura), para conferência."""
     det = mv_lookups.paciente_detalhe(cd_paciente)
@@ -80,6 +83,7 @@ def paciente_mv(cd_paciente):
 
 
 @bp.route("/paciente_por_cpf")
+@login_required
 def paciente_por_cpf():
     """Todos os pacientes do MV com aquele CPF — base da checagem de duplicidade
     antes de oferecer o cadastro. Lista vazia = não existe, pode cadastrar."""
@@ -88,6 +92,7 @@ def paciente_por_cpf():
 
 
 @bp.route("/buscar_convenio_externo")
+@login_required
 def buscar_convenio_externo():
     """Convênios (tabela local, espelho do MV), por nome ou código."""
     q = (request.args.get("q") or "").strip()
@@ -95,6 +100,7 @@ def buscar_convenio_externo():
 
 
 @bp.route("/buscar_procedimento")
+@login_required
 def buscar_procedimento():
     """Procedimentos cirúrgicos/oftalmo do MV (PRO_FAT), por código ou nome."""
     q = (request.args.get("q") or "").strip()
@@ -106,16 +112,19 @@ def buscar_procedimento():
 # equivalente no MV/local hoje, então retornam vazio — pendente de definir a
 # origem no MV se a busca de empresa voltar a ser necessária.
 @bp.route("/buscar_empresa")
+@login_required
 def buscar_empresa():
     return jsonify([])
 
 
 @bp.route("/buscar_empresa_sus")
+@login_required
 def buscar_empresa_sus():
     return jsonify([])
 
 
 @bp.route("/buscar_medico")
+@login_required     # dados do cadastro de prestadores do MV: só para quem está logado
 def buscar_medico():
     """Médicos ativos do MV (PRESTADOR), por nome ou código."""
     q = (request.args.get("q") or "").strip()
@@ -123,6 +132,7 @@ def buscar_medico():
 
 
 @bp.route("/buscar_cirurgia")
+@login_required
 def buscar_cirurgia():
     """Procedimentos do catálogo cirúrgico do MV (CIRURGIA) — devolve CD_CIRURGIA.
 
@@ -134,6 +144,7 @@ def buscar_cirurgia():
 
 
 @bp.route("/buscar_cid")
+@login_required
 def buscar_cid():
     """CIDs do MV (CID), por código ou descrição — campo CID‑01 do aviso."""
     from app.utils import mv_aviso_cirurgia

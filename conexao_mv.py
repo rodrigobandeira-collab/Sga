@@ -10,6 +10,20 @@ Variáveis de ambiente:
     MV_USER, MV_PASSWORD, MV_HOST, MV_PORT, MV_SERVICE
     ORACLE_CLIENT_LIB_DIR  (opcional — caminho do Instant Client)
     MV_POOL_MAX            (opcional — 0 desliga o pool)
+
+MODO TESTE
+----------
+As mesmas variáveis com o prefixo MV_TESTE_ apontam para o MV de homologação
+(TST14692). Quando o modo teste está ligado, TODA conversa com o MV — leitura e
+escrita — vai para lá, e o de produção não é tocado.
+
+Há dois pools, um por ambiente, escolhidos a cada conexão. Um pool só, trocando
+de DSN, entregaria conexões do banco errado para quem pegasse uma já aberta.
+
+Quem decide o modo é `definir_resolvedor`: o Flask registra uma função que lê a
+sessão do usuário, de modo que uma pessoa testa sem levar o hospital junto.
+Fora do Flask (sincronizadores, scripts) vale só a variável SGC_MV_TESTE, que
+nasce desligada — script nenhum entra em teste por engano.
 """
 import os
 from pathlib import Path
@@ -19,7 +33,63 @@ import oracledb
 BASE_DIR = Path(__file__).resolve().parent
 
 _CLIENT_INICIALIZADO = False
-_POOL = None
+_POOLS = {}          # "producao" | "teste" -> pool
+
+PRODUCAO, TESTE = "producao", "teste"
+
+
+def _ligado(valor):
+    return (valor or "").strip().lower() in ("1", "true", "sim", "on")
+
+
+def _modo_do_ambiente():
+    return TESTE if _ligado(os.getenv("SGC_MV_TESTE", "0")) else PRODUCAO
+
+
+_RESOLVEDOR = _modo_do_ambiente
+
+
+def definir_resolvedor(funcao):
+    """Quem responde 'produção ou teste?' a cada conexão.
+
+    Existe para o Flask poder decidir pela sessão do usuário sem que este
+    módulo precise importar Flask — ele roda também nos scripts.
+    """
+    global _RESOLVEDOR
+    _RESOLVEDOR = funcao or _modo_do_ambiente
+
+
+def modo_atual():
+    try:
+        return TESTE if _RESOLVEDOR() == TESTE else PRODUCAO
+    except Exception as e:
+        # Falhar aqui não pode mandar ninguém para o banco errado: na dúvida,
+        # produção é o ambiente que já estava valendo.
+        print(f"[MV] resolvedor de modo falhou ({e}); usando produção")
+        return PRODUCAO
+
+
+def em_teste():
+    return modo_atual() == TESTE
+
+
+def _var(nome, padrao=""):
+    """Variável do ambiente ativo: MV_TESTE_<nome> em teste, MV_<nome> fora."""
+    if modo_atual() == TESTE:
+        valor = os.getenv(f"MV_TESTE_{nome}", "").strip()
+        if valor:
+            return valor
+    return os.getenv(f"MV_{nome}", padrao).strip()
+
+
+def descricao():
+    """Texto curto do que está valendo, para log e para a tela."""
+    return f"{modo_atual()} · {_var('SERVICE') or '(sem service)'}"
+
+
+def alvo():
+    """(host, porta, service) do ambiente ativo — para diagnóstico."""
+    return _var("HOST"), _var("PORT", "1521"), _var("SERVICE")
 
 # O Instant Client costuma morar num projeto irmão; aceita caminho relativo no .env.
 _RAIZES_INSTANT_CLIENT = (
@@ -105,50 +175,110 @@ def init_client():
 
 
 def mv_dsn() -> str:
-    host = os.getenv("MV_HOST", "").strip()
-    port = int(os.getenv("MV_PORT", "1521"))
-    service = os.getenv("MV_SERVICE", "").strip()
-    return f"//{host}:{port}/{service}"
+    """DSN do ambiente ativo, com teto de espera na conexão.
+
+    O teto vai no DESCRITOR, e não em tcp_connect_timeout: no modo thick o
+    parâmetro do create_pool é ignorado e a espera continuava nos 20s padrão —
+    tempo em que a tela inteira fica parada quando o MV não responde.
+    """
+    host = _var("HOST")
+    port = int(_var("PORT", "1521") or 1521)
+    service = _var("SERVICE")
+    try:
+        espera = max(1, int(float(os.getenv("MV_CONNECT_TIMEOUT", "6"))))
+    except ValueError:
+        espera = 6
+    return (f"(DESCRIPTION=(CONNECT_TIMEOUT={espera})(TRANSPORT_CONNECT_TIMEOUT={espera})"
+            f"(RETRY_COUNT=0)"
+            f"(ADDRESS=(PROTOCOL=TCP)(HOST={host})(PORT={port}))"
+            f"(CONNECT_DATA=(SERVICE_NAME={service})))")
 
 
 def _pool():
-    global _POOL
-    pool_max = int(os.getenv("MV_POOL_MAX", "2"))
+    # Quantas conversas com o MV podem correr ao mesmo tempo.
+    #
+    # Eram 2, e o serviço web roda com --threads=16: a partir da terceira
+    # pessoa usando ao mesmo tempo uma tela que lê o MV (agenda, mapa
+    # cirúrgico, busca de paciente, orçamento), as demais FICAVAM NA FILA
+    # esperando uma conexão se soltar. Medido aqui, com 6 pessoas buscando
+    # paciente ao mesmo tempo:
+    #
+    #     pool 2 -> mediana 507 ms      pool 8 -> mediana 137 ms
+    #
+    # E a fila piora com o que demora: uma consulta lenta ao MV segurava uma
+    # das DUAS conexões e travava todo mundo pelo tempo dela.
+    #
+    # 8 e não 16 porque cada conexão é uma sessão no Oracle do hospital, que
+    # não é só nosso. MV_POOL_MAX ajusta sem mexer no código.
+    pool_max = int(os.getenv("MV_POOL_MAX", "8"))
     if pool_max <= 0:
         return None
-    if _POOL is None:
+    modo = modo_atual()
+    if modo not in _POOLS:
         init_client()
-        _POOL = oracledb.create_pool(
-            user=os.getenv("MV_USER", "").strip(),
-            password=os.getenv("MV_PASSWORD", "").strip(),
-            dsn=mv_dsn(),
-            min=1,
+        dsn = mv_dsn()
+        print(f"[MV] abrindo pool de {modo}: {dsn}")
+        # tcp_connect_timeout curto: se o host não responde — caso típico do
+        # ambiente de treinamento sem liberação de rede — o padrão de 20s
+        # congela a tela inteira antes de dizer qualquer coisa.
+        _POOLS[modo] = oracledb.create_pool(
+            user=_var("USER"),
+            password=_var("PASSWORD"),
+            dsn=dsn,
+            # Duas conexões já abertas e crescimento de duas em duas: cada
+            # conexão nova custa um handshake com o Oracle, e pagá-lo de uma em
+            # uma no meio do expediente é o mesmo atraso repartido em fatias.
+            min=2,
             max=pool_max,
-            increment=1,
-            getmode=oracledb.POOL_GETMODE_WAIT,
+            increment=2,
+            getmode=oracledb.POOL_GETMODE_TIMEDWAIT,
+            # Espera no MÁXIMO 15s por uma conexão livre. Antes a espera era
+            # sem prazo: com o pool ocupado, a tela ficava girando para sempre
+            # em vez de dizer que o MV não respondeu. Falhar em 15s é ruim;
+            # não falhar nunca é pior.
+            wait_timeout=15000,
             timeout=300,
         )
-    return _POOL
+    return _POOLS[modo]
 
 
 def get_mv_connection():
-    """Conexão com o Oracle do MV."""
+    """Conexão com o Oracle do MV do ambiente ATIVO (produção ou teste)."""
     init_client()
     pool = _pool()
     if pool is not None:
         return pool.acquire()
-    return oracledb.connect(
-        user=os.getenv("MV_USER", "").strip(),
-        password=os.getenv("MV_PASSWORD", "").strip(),
-        dsn=mv_dsn(),
-    )
+    return oracledb.connect(user=_var("USER"), password=_var("PASSWORD"), dsn=mv_dsn())
+
+
+def testar(modo=None):
+    """(ok, mensagem) de uma conexão ao ambiente pedido. Não levanta.
+
+    Serve para a tela não deixar alguém entrar num modo que não conversa com
+    nada — o pior dos dois mundos: acha que está treinando e nada funciona.
+    """
+    anterior = _RESOLVEDOR
+    if modo:
+        definir_resolvedor(lambda: modo)
+    try:
+        with get_mv_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT SYS_CONTEXT('USERENV','DB_NAME') FROM DUAL")
+                nome = (cur.fetchone() or [""])[0]
+        return True, nome
+    except Exception as e:
+        return False, str(e).splitlines()[0]
+    finally:
+        definir_resolvedor(anterior)
 
 
 def fechar_pool():
-    global _POOL
-    if _POOL is not None:
-        _POOL.close(force=True)
-        _POOL = None
+    for modo, pool in list(_POOLS.items()):
+        try:
+            pool.close(force=True)
+        except Exception as e:
+            print(f"[MV] falha ao fechar pool de {modo}: {e}")
+        _POOLS.pop(modo, None)
 
 
 def fetch_all(sql, params=None):

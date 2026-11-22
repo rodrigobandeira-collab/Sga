@@ -17,7 +17,7 @@
 {% macro dense_row(c) %}
 {% set sem_convenio = not (c.ConvenioCod and c.ConvenioCod != 0) %}
 {% set eh_sus = c.ConvenioCod in [129, 130, 131, 132] %}
-<div class="dense-row"
+<div class="dense-row{% if c.IsRetorno %} is-retorno{% endif %}{% if c.AtrasoFaixa %} dense-row--atraso-{{ c.AtrasoFaixa }}{% endif %}"
     data-empresa="{{ c.EmpresaNome }}" data-medico="{{ c.MedicoNome }}"
     data-convenio="{{ c.ConvenioNome }}" data-marca="{{ c.Marca }}"
     data-paciente="{{ c.PacienteNome|lower }}" data-cod="{{ c.PacienteID }}"
@@ -32,7 +32,13 @@
     <div>
         {%- set proc = fmt.procedimentos(c.Procedimentos)|trim -%}
         <div title="{{ proc }}">{{ proc }}</div>
+        {# Mesma marca do card: quem alterna para a tabela não pode perder a
+           informação de que a agenda devolveu este paciente. #}
+        {% if c.IsRetorno %}
+        <div class="dense-sub dense-sub--retorno">{{ c.RetornoLabel or 'Devolvido pela agenda' }}</div>
+        {% else %}
         <div class="dense-sub">{{ c.StatusNome }}</div>
+        {% endif %}
     </div>
     <div>{{ c.DataSolicitacao_str or '—' }}</div>
     <div title="{{ c.MedicoNome }}">{{ c.MedicoNome or '—' }}</div>
@@ -40,7 +46,7 @@
         <div title="{{ c.ConvenioNome }}">{% if sem_convenio %}<span class="chip chip-warn">Sem convênio</span>{% else %}{{ c.ConvenioNome }}{% endif %}</div>
         <div class="dense-sub" title="{{ c.Unidade }}">{{ c.Unidade or ([c.EmpresaNome, c.Marca]|select|join(' · ')) or '—' }}</div>
     </div>
-    <div>{{ ui.chip(c.EsperaFmt or c.DuracaoAtual or '—', 'alert' if c.IsUrgente else 'mute') }}</div>
+    <div class="dense-espera">{{ ui.chip(c.EsperaFmt or c.DuracaoAtual or '—', 'alert' if c.IsUrgente else 'mute') }}</div>
     <div class="dense-actions">
         {% if sem_convenio %}
             {% if not eh_sus %}
@@ -48,7 +54,7 @@
                title="Informe o convênio na solicitação">Agendar</a>
             {% endif %}
             <button type="button" class="btn btn-secondary btn-sm" disabled
-                title="Informe o convênio na solicitação">Autorizar agora</button>
+                title="Informe o convênio na solicitação">Autorizar</button>
         {% else %}
             {% if not eh_sus %}
             <button type="button" class="btn btn-success btn-sm js-agendar"
@@ -63,13 +69,13 @@
                 <input type="hidden" name="SolicitacaoID" value="{{ c.SolicitacaoID }}">
                 <button type="submit"
                     class="btn btn-sm {{ 'btn-success' if eh_sus else 'btn-secondary' }}"
-                    title="Envia para autorização na etapa de Documentação">Autorizar agora</button>
+                    title="Envia para autorização na etapa de Documentação">Autorizar</button>
             </form>
         {% endif %}
         {{ ui.icon_button('fa-pen', 'Editar', "abrirModalEdicao('" ~ c.SolicitacaoID ~ "')") }}
         {# Comentar existe no card e precisa existir aqui também: alternar para a
-           tabela não pode tirar uma ação. Como ícone, para caber nos 152px da
-           coluna; a contagem vai no title e no badge. #}
+           tabela não pode tirar uma ação. Como ícone, para caber na coluna
+           junto dos dois botões; a contagem vai no title e no badge. #}
         <button type="button"
             class="icon-btn btn-comentar {% if sem_convenio %}is-disabled{% endif %}"
             data-status="{{ c.StatusHistoricoID }}" data-solicitacao="{{ c.SolicitacaoID }}"

@@ -8,7 +8,10 @@
 {% set sem_convenio = not (c.ConvenioCod and c.ConvenioCod != 0) %}
 {% set eh_sus = c.ConvenioCod in [129, 130, 131, 132] %}
 {% set n_proc = (c.Procedimentos or [])|length %}
-<article class="rec-card"
+{# is-retorno: a agenda devolveu este paciente (não compareceu, ou agendamento
+   sem baixa passado o prazo de Configurações › Tempos e alertas). Vermelho e
+   no topo da lista, porque ele voltou para ser tratado, não para esperar. #}
+<article class="rec-card{% if c.IsRetorno %} is-retorno{% endif %}{% if c.AtrasoFaixa %} rec-card--atraso-{{ c.AtrasoFaixa }}{% endif %}"
     data-empresa="{{ c.EmpresaNome }}" data-medico="{{ c.MedicoNome }}"
     data-convenio="{{ c.ConvenioNome }}" data-marca="{{ c.Marca }}"
     data-paciente="{{ c.PacienteNome|lower }}" data-cod="{{ c.PacienteID }}"
@@ -24,13 +27,27 @@
         <div class="rec-actions-top">
             {{ ui.icon_button('fa-clock-rotate-left', 'Histórico de auditoria',
                               "abrirModalAuditoria('" ~ c.SolicitacaoID ~ "')") }}
-            {{ ui.icon_button('fa-clone',
-                              'Informe o convênio na solicitação' if sem_convenio else 'Duplicar solicitação',
-                              "abrirModalDuplicar('" ~ c.SolicitacaoID ~ "')", sem_convenio) }}
             {{ ui.icon_button('fa-pen', 'Editar dados do paciente',
                               "abrirModalEdicao('" ~ c.SolicitacaoID ~ "')") }}
+            {# Só um destino: "Tratando por outro sistema" (StatusID 37). #}
+            <form method="POST" action="{{ url_for('solicitacao.enviar_outro_sistema', solicitacao_id=c.SolicitacaoID) }}"
+                  class="form-outro-sistema" data-nome="{{ c.PacienteNome }}" data-cod="{{ c.SolicitacaoID }}"
+                  style="display:contents">
+                <input type="hidden" name="motivo" value="">
+                <button type="submit" class="icon-btn" title="Enviar para Tratando por outro sistema"
+                        aria-label="Enviar para Tratando por outro sistema">
+                    <i class="fa-solid fa-share-from-square"></i>
+                </button>
+            </form>
         </div>
     </header>
+
+    {% if c.IsRetorno %}
+    <div class="rec-retorno">
+        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+        <span>{{ c.RetornoLabel or 'Devolvido pela agenda' }}</span>
+    </div>
+    {% endif %}
 
     <div class="rec-chips">
         {{ ui.chip(c.StatusNome, c.StatusVariant or 'info') }}
@@ -44,13 +61,16 @@
         <div class="rec-highlight-value">
             {{ fmt.procedimentos(c.Procedimentos) }}
         </div>
+        {% if c.TUSS %}<div class="rec-codes">TUSS {{ c.TUSS|join(', ') }}</div>{% endif %}
     </div>
 
     {# Lateralidade sai da listagem: vem vazia na maioria dos casos (README,
        "Dados exibidos"). Aparece só quando tem valor. #}
     <dl class="rec-fields">
         <dt>Data</dt><dd>{{ c.DataSolicitacao_str or '—' }}</dd>
-        <dt>Médico</dt><dd>{{ c.MedicoNome or '—' }}</dd>
+        <dt>Médico</dt><dd>{{ c.MedicoNome or '—' }}{% if c.MedicoCRM %} <span class="rec-codes">· {{ c.MedicoCRM }}</span>{% endif %}</dd>
+        <dt>CID</dt><dd>{% if c.CID %}<span class="mono">{{ c.CID }}</span>{% else %}<span class="chip chip-warn" title="Informe em Ajustar dados (lápis) — obrigatório para autorizar">Não informado</span>{% endif %}</dd>
+        {% if c.OrientadorNome %}<dt>Orientador</dt><dd>{{ c.OrientadorNome }}</dd>{% endif %}
         <dt>Convênio</dt>
         <dd>{% if sem_convenio %}<span class="chip chip-warn">Não informado</span>
             {% else %}{{ c.ConvenioNome }}{% endif %}</dd>
@@ -70,7 +90,7 @@
                title="Informe o convênio na solicitação">Agendar</a>
             {% endif %}
             <button type="button" class="btn btn-secondary" disabled
-                title="Informe o convênio na solicitação">Autorizar agora</button>
+                title="Informe o convênio na solicitação">Autorizar</button>
         {% else %}
             {% if not eh_sus %}
             <button type="button" class="btn btn-success js-agendar"
@@ -85,7 +105,8 @@
                 <input type="hidden" name="SolicitacaoID" value="{{ c.SolicitacaoID }}">
                 <button type="submit"
                     class="btn {{ 'btn-success' if eh_sus else 'btn-secondary' }}"
-                    title="Envia para autorização na etapa de Documentação">Autorizar agora</button>
+                    {% if c.SemCID %}disabled title="Informe o CID em Ajustar dados (lápis) antes de autorizar"
+                    {% else %}title="Envia para autorização na etapa de Documentação"{% endif %}>Autorizar</button>
             </form>
         {% endif %}
         <a href="javascript:void(0)"

@@ -1,9 +1,11 @@
-from flask import Blueprint, request, jsonify, render_template
+from flask import Blueprint, request, jsonify, render_template, session
 from app.utils.database import get_mysql_connection
-from app.utils.decorators import perfil_required  # ✅ garante o controle de perfis
+from app.utils.decorators import perfil_required, login_required as login_sessao  # ✅ garante o controle de perfis
 from flask_login import login_required, current_user
 from datetime import datetime
 import os
+import re
+import unicodedata
 
 # ======================================================
 # 🔹 Criação do Blueprint
@@ -86,6 +88,8 @@ def sincronizar_anexos(solicitacao_id, cir_num, conn_sql=None, cur_sql=None):
 # 🔹 Tela de Agendamento — apenas exibe dados (sem mover status)
 # ======================================================
 @bp.route('/agendar/<solicitacao_id>')
+@login_sessao       # aceita a sessão do SGA, como as telas de onde se chega aqui
+@perfil_required("Solicitacao")     # a mesma regra de /inserir, para onde o formulário envia
 def agendar_cirurgia(solicitacao_id):
     autorizacao_id = request.args.get("autorizacao")
     origem_raw = request.args.get("origem", "")  # Captura página de origem
@@ -162,28 +166,20 @@ def agendar_cirurgia(solicitacao_id):
         print(f"[OK] Carregado: {len(procedimentos)} procedimentos para a solicitação {solicitacao_id}")
 
         # =====================================================
-        # 🔹 4) Buscar COMENTÁRIOS da solicitação (apenas usuários; sem "Sistema"/Status alterado)
+        # 🔹 4) Comentários de toda a jornada do paciente (guias e exames)
         # =====================================================
-        cur.execute("""
-            SELECT
-                sc.ComentarioID,
-                sc.ComentarioTexto,
-                sc.DataRegistro,
-                u.Nome AS UsuarioNome
-            FROM autorizacaostatushistorico ash
-            INNER JOIN statuscomentario sc
-                ON sc.StatusHistoricoID = ash.StatusHistoricoID
-            LEFT JOIN usuarios u
-                ON u.UsuarioID = sc.UsuarioID
-            WHERE ash.SolicitacaoID = %s
-            ORDER BY sc.DataRegistro ASC
-        """, (solicitacao_id,))
+        solicitacao["Comentarios"] = comentarios_jornada(
+            cur, solicitacao_id, solicitacao.get("PacienteCodigo"))
+        grupos = {}
+        for c in solicitacao["Comentarios"]:
+            grupos.setdefault(c["OrigemRotulo"], {"rotulo": c["OrigemRotulo"],
+                                                  "atual": c["Atual"], "itens": []})["itens"].append(c)
+        solicitacao["ComentariosGrupos"] = list(grupos.values())
 
-        raw = cur.fetchall()
-        for c in raw:
-            dr = c.get("DataRegistro")
-            c["DataRegistroStr"] = dr.strftime("%Y-%m-%d %H:%M:%S") if dr and hasattr(dr, "strftime") else (str(dr) if dr else "")
-        solicitacao["Comentarios"] = raw
+        try:
+            _preencher_da_solicitacao(cur, solicitacao)
+        except Exception as e:
+            print(f"[CIRURGIA] pré-preenchimento de {solicitacao_id}: {e}")
 
         return render_template("agendar_cirurgia.html", solicitacao=solicitacao, origem=origem)
 
@@ -194,6 +190,156 @@ def agendar_cirurgia(solicitacao_id):
     finally:
         cur.close()
         conn.close()
+
+_SO_OLHO = re.compile(
+    r"^(NO |EM |DO )?(OLHOS? )?(DIREIT[OA]|ESQUERD[OA]|OD|OE|AO|BILATERAL|"
+    r"AMBOS( OS)*( OLHOS)?|DIREIT[OA] E ESQUERD[OA]|ESQUERD[OA] E DIREIT[OA])$")
+
+
+def _so_lateralidade(linha):
+    """A linha só diz o olho ("Olho esquerdo", "OE", "AMBOS OS OLHOS")?
+
+    É o que o médico escreve na observação do pedido no PEP em 2 de cada 3
+    guias. O olho que vale é a Lateralidade da guia, que o orientador confere e
+    corrige — a observação fica como veio. Repetida no aviso e no mapa, ela
+    contradizia a lateralidade corrigida: "Olho esquerdo" + "FACO OD"
+    (EDILOURDES, M101391), "EYLIA OD" + "OLHO ESQUERDO" (VILMA, M95816).
+    """
+    t = unicodedata.normalize("NFKD", linha or "").encode("ascii", "ignore").decode()
+    t = re.sub(r"[^A-Z ]", " ", t.upper())
+    return bool(_SO_OLHO.match(re.sub(r"\s+", " ", t).strip()))
+
+
+def observacoes_sga(cur, solicitacao_ids):
+    """Observação da guia no SGA, por solicitação: {SolicitacaoID: texto}.
+
+    Cada procedimento da guia tem a sua ObservacaoSolicitacao e quase sempre
+    repetem; junta as diferentes, uma por linha. Linha que só diz o olho fica
+    de fora (ver _so_lateralidade): o olho do aviso e do mapa é o da
+    lateralidade da guia, não o da observação do PEP.
+    """
+    ids = [str(i) for i in (solicitacao_ids or []) if i]
+    if not ids:
+        return {}
+    cur.execute(f"""SELECT SolicitacaoID, ObservacaoSolicitacao FROM solicitacoes
+                     WHERE SolicitacaoID IN ({', '.join(['%s'] * len(ids))})
+                     ORDER BY SolicitacaoProcedID""", ids)
+    out = {}
+    for r in cur.fetchall():
+        linhas = out.setdefault(str(r["SolicitacaoID"]), [])
+        # O PEP separa linhas com \r sozinho; sem normalizar, o PDF e o aviso
+        # recebiam tudo colado numa linha só.
+        for txt in re.split(r"[\r\n]+", r["ObservacaoSolicitacao"] or ""):
+            txt = txt.strip()
+            if txt and not _so_lateralidade(txt) and txt not in linhas:
+                linhas.append(txt)
+    return {k: "\n".join(v) for k, v in out.items() if v}
+
+
+def comentarios_jornada(cur, solicitacao_id, paciente_id):
+    """Comentários de toda a jornada do paciente, para escolher os que vão ao aviso.
+
+    Junta os comentários das etapas de todas as guias do paciente (não só a que
+    está sendo agendada) e os dos pedidos de exame. O prontuário vem com e sem
+    zeros à esquerda (guias '21297', exames '028988'), por isso a comparação é
+    sem os zeros. A guia atual vem primeiro; dentro de cada origem, por data.
+    """
+    pac = str(paciente_id or "").strip().lstrip("0")
+    cur.execute("""
+        SELECT sc.ComentarioID, sc.ComentarioTexto, sc.DataRegistro,
+               u.Nome AS UsuarioNome, ash.SolicitacaoID AS Origem,
+               st.StatusNome AS Etapa, 'guia' AS Tipo
+          FROM autorizacaostatushistorico ash
+          JOIN statuscomentario sc ON sc.StatusHistoricoID = ash.StatusHistoricoID
+          LEFT JOIN statusautorizacao st ON st.StatusID = ash.StatusID
+          LEFT JOIN usuarios u ON u.UsuarioID = sc.UsuarioID
+         WHERE ash.SolicitacaoID = %s
+            OR (%s <> '' AND ash.SolicitacaoID IN (
+                    SELECT SolicitacaoID FROM solicitacoes
+                     WHERE TRIM(LEADING '0' FROM PacienteID) = %s))
+        UNION ALL
+        SELECT sc.ComentarioID, sc.ComentarioTexto, sc.DataRegistro,
+               u.Nome, sc.PedidoChave, NULL, 'exame'
+          FROM statuscomentario sc
+          LEFT JOIN usuarios u ON u.UsuarioID = sc.UsuarioID
+         WHERE %s <> '' AND sc.PedidoChave IN (
+                SELECT CONCAT('EX', UPPER(LEFT(TipoExame, 1)), PedidoID)
+                  FROM solicitacoes_exames
+                 WHERE TRIM(LEADING '0' FROM PacienteID) = %s)
+    """, (solicitacao_id, pac, pac, pac, pac))
+    vistos, saida = set(), []
+    for c in cur.fetchall():
+        texto = (c.get("ComentarioTexto") or "").strip()
+        if not texto or c["ComentarioID"] in vistos:
+            continue
+        vistos.add(c["ComentarioID"])
+        dr = c.get("DataRegistro")
+        c["ComentarioTexto"] = texto
+        c["DataRegistroStr"] = dr.strftime("%Y-%m-%d %H:%M:%S") if hasattr(dr, "strftime") else str(dr or "")
+        c["DataCurta"] = dr.strftime("%d/%m/%Y %H:%M") if hasattr(dr, "strftime") else ""
+        c["Atual"] = str(c.get("Origem")) == str(solicitacao_id)
+        c["OrigemRotulo"] = (("Esta guia" if c["Atual"] else f"Guia {c['Origem']}")
+                             if c["Tipo"] == "guia" else f"Pedido de exame {c['Origem']}")
+        saida.append(c)
+    saida.sort(key=lambda c: (not c["Atual"], c["Tipo"] != "guia", str(c["Origem"]),
+                              c.get("DataRegistroStr") or ""))
+    return saida
+
+
+def _preencher_da_solicitacao(cur, solicitacao):
+    """O que a solicitação e o cadastro do MV já sabem, para o formulário vir pronto.
+
+    Médico, lateralidade de cada item, o procedimento do MV já vinculado e os
+    dados do paciente no MV. Antes o formulário abria com cirurgião, vínculo e
+    cadastro em branco, e a lateralidade nunca vinha marcada: a guia guarda
+    OD/OE e o formulário só reconhecia D/E.
+    """
+    from app.utils import mv_aviso_cirurgia, mv_lookups
+    sid = solicitacao["SolicitacaoID"]
+    cur.execute("""SELECT MedicoCod, MedicoNome, Origem,
+                          (SELECT MAX(NULLIF(x.CID, '')) FROM solicitacoes x
+                            WHERE x.SolicitacaoID = solicitacoes.SolicitacaoID) AS CID
+                     FROM solicitacoes
+                    WHERE SolicitacaoID = %s ORDER BY SolicitacaoProcedID LIMIT 1""", (sid,))
+    r = cur.fetchone() or {}
+    # CID da guia (o mesmo cobrado para autorizar) já vem no CID-01 do aviso.
+    solicitacao["CID"] = r.get("CID") or ""
+    # Observação da guia já vem no campo que vai para o aviso. Antes o campo
+    # abria vazio e o aviso saía só com "Aviso gerado pelo SGC — solicitação X":
+    # o mapa impresso (que lê o MV) nunca mostrava o que a equipe escreveu.
+    solicitacao["ObservacaoSGA"] = observacoes_sga(cur, [sid]).get(str(sid), "")
+    if r.get("MedicoCod"):
+        solicitacao["Cirurgiao"] = f'{r["MedicoCod"]} - {r.get("MedicoNome") or ""}'.strip()
+    origem = r.get("Origem")
+    lado = {"OD": "D", "D": "D", "DIREITO": "D", "RTE": "D",
+            "OE": "E", "E": "E", "ESQUERDO": "E", "LFT": "E",
+            "AO": "A", "A": "A", "AMBOS": "A"}
+    for p in solicitacao.get("Procedimentos", []):
+        p["Lado"] = lado.get(str(p.get("Lateralidade") or "").strip().upper(), "")
+        p["Vinculado"] = mv_aviso_cirurgia.vinculo_sugerido(p.get("ProcedimentoID"), origem)
+
+    pac = {}
+    try:
+        if str(solicitacao.get("PacienteCodigo") or "").isdigit():
+            pac = mv_lookups.paciente_detalhe(int(solicitacao["PacienteCodigo"])) or {}
+    except Exception as e:
+        print(f"[CIRURGIA] cadastro do paciente no MV não lido: {e}")
+    nasc = pac.get("Nascimento") or ""
+    if len(nasc) == 10 and nasc[2] == "/":
+        nasc = f"{nasc[6:]}-{nasc[3:5]}-{nasc[:2]}"
+    solicitacao["PacienteMV"] = {
+        "cpf": "".join(ch for ch in (pac.get("CPF") or "") if ch.isdigit()),
+        "nascimento": nasc,
+        "sexo": {"Masculino": "M", "Feminino": "F"}.get(pac.get("Sexo") or "", ""),
+        "mae": pac.get("Mae") or "",
+        "cep": "".join(ch for ch in (pac.get("CEP") or "") if ch.isdigit()),
+        "endereco": pac.get("Logradouro") or pac.get("Endereco") or "",
+        "numero": "".join(ch for ch in (pac.get("Numero") or "") if ch.isdigit()),
+        "bairro": pac.get("Bairro") or "",
+        "celular": "".join(ch for ch in (pac.get("Telefone") or "") if ch.isdigit())[:11],
+        "email": pac.get("Email") or "",
+    }
+
 
 @bp.route('/agendar_sus/<solicitacao_id>')
 @login_required
@@ -342,6 +488,20 @@ def inserir_cirurgia():
 
     cd_aviso = resultado["cd_aviso"]
 
+    # Registro de que este aviso nasceu no SGA (é o que o painel de cirurgias
+    # conta como "pelo SGA"). Falhar aqui não pode desfazer o aviso já criado.
+    try:
+        from app.utils import painel_cirurgias
+        _c = get_mysql_connection(); _cur = _c.cursor()
+        try:
+            painel_cirurgias.registrar(_cur, cd_aviso, solicitacao_id,
+                                       (session.get("user") or {}).get("Nome"))
+            _c.commit()
+        finally:
+            _cur.close(); _c.close()
+    except Exception as e:
+        print(f"[CIRURGIA] aviso {cd_aviso} criado, mas não registrado como do SGA: {e}")
+
     # Aviso criado no MV → move 12 → 14 (mesmo padrão de autorizacao.vincular_cirurgia).
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True, buffered=True)
@@ -378,7 +538,7 @@ def inserir_cirurgia():
         # O aviso JÁ foi criado no MV; avisa para não perder o rastro.
         return jsonify({"status": "error",
                         "msg": (f"Aviso nº {cd_aviso} criado no MV, mas falhou ao mover o "
-                                f"status no SGC: {e}. Ajuste o status manualmente.")}), 500
+                                f"status no SGA: {e}. Ajuste o status manualmente.")}), 500
     finally:
         cur.close()
         conn.close()

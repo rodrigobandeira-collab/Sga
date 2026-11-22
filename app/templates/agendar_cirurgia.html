@@ -1,7 +1,7 @@
 {% import '_macros/fmt.html' as fmt %}
 {% extends "base.html" %}
 
-{% block title %}Agendar Cirurgia{% endblock %}
+{% block title %}Agendar Cirurgia · SGA Max Day{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/agendar_cirurgia.css') }}">
@@ -78,6 +78,38 @@
               font:600 12px/1 'IBM Plex Sans'; color:#fff; cursor:pointer; }
 
   @media (max-width:1000px){ .sca-cols{grid-template-columns:1fr;} }
+
+  /* Comentários da jornada: diálogo do padrão .dlg (sem padding próprio). */
+  .sca-cmt { width:min(860px,100%); display:flex; flex-direction:column; max-height:calc(100vh - 40px); }
+  .sca-cmt-cab { padding:20px 20px 0; display:flex; flex-direction:column; gap:6px; }
+  .sca-cmt-cab .dlg-texto { margin:0; font-size:12.5px; color:#5b6472; }
+  .sca-cmt-lista { margin:14px 20px 0; padding-right:4px; overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:12px; min-height:0; }
+  /* flex-shrink:0: com overflow:hidden o grupo encolhia dentro da lista e
+     cortava os comentários em vez de a lista rolar. */
+  .sca-cmt-grupo { border:1px solid #e3e6ea; border-radius:8px; overflow:hidden; flex-shrink:0; }
+  .sca-cmt-grupo.is-atual { border-color:#c9d8f6; }
+  .sca-cmt-grupo header { display:flex; align-items:center; justify-content:space-between; gap:10px;
+                          padding:7px 10px; background:#f7f8fa; border-bottom:1px solid #eef0f3;
+                          font:600 11px/1.2 'IBM Plex Sans'; color:#2a4a86; text-transform:uppercase; letter-spacing:.05em; }
+  .sca-cmt-grupo.is-atual header { background:#eef3fd; }
+  .sca-cmt-grupo header small { font:500 10.5px/1 'IBM Plex Mono'; color:#8a919d; margin-left:4px; }
+  .sca-cmt-todos { border:0; background:none; padding:2px 4px; cursor:pointer;
+                   font:500 11px/1 'IBM Plex Sans'; color:#2f6fe4; text-transform:none; letter-spacing:0; }
+  .sca-cmt-todos:hover { text-decoration:underline; }
+  .sca-cmt-item { display:flex; gap:10px; align-items:flex-start; padding:9px 10px; cursor:pointer; }
+  .sca-cmt-item + .sca-cmt-item { border-top:1px solid #f0f2f5; }
+  .sca-cmt-item:hover { background:#fafbfc; }
+  /* agendar_cirurgia.css dá width:100% a todo input e display:block a todo label:
+     sem isto a caixa ocupava a linha inteira e o texto sumia. */
+  .sca-cmt-item { margin:0; font-size:inherit; }
+  .sca-cmt-item input[type="checkbox"] { width:16px; height:16px; padding:0; margin:2px 0 0; flex:0 0 auto; accent-color:#2f6fe4; }
+  .sca-cmt-corpo { display:flex; flex-direction:column; gap:3px; min-width:0; flex:1 1 auto; }
+  .sca-cmt-meta { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:baseline; font:400 11px/1.3 'IBM Plex Sans'; color:#8a919d; }
+  .sca-cmt-meta strong { font-weight:600; color:#1c2128; }
+  .sca-cmt-meta em { font-style:normal; padding:1px 6px; border-radius:10px; background:#eef0f3; color:#5b6472; }
+  .sca-cmt-texto { font:400 12.5px/1.45 'IBM Plex Sans'; color:#1c2128; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .sca-cmt-vazio { margin:0; padding:18px; text-align:center; font-size:12.5px; color:#8a919d; }
+  @media (max-width:520px) { .sca-cmt-lista { margin:12px 12px 0; } .sca-cmt-cab { padding:16px 12px 0; } }
 </style>
 {% endblock %}
 
@@ -109,7 +141,7 @@
               <input type="text" name="hospital" value="MAX DAY HOSPITAL" readonly></div>
             <div class="sca-field" data-req="cirurgiao"><label>Médico (cirurgião) <span class="req">*</span></label>
               <div class="campo-busca">
-                <input type="text" class="autocomplete" data-tipo="medico" id="cirurgiao" name="cirurgiao" placeholder="Buscar médico no MV…">
+                <input type="text" class="autocomplete" data-tipo="medico" id="cirurgiao" name="cirurgiao" value="{{ solicitacao.Cirurgiao or '' }}" placeholder="Buscar médico no MV…">
                 <button type="button" class="btn-clear" onclick="this.previousElementSibling.value=''">×</button>
               </div></div>
             <div class="sca-field"><label>Canal de Atendimento</label>
@@ -124,31 +156,31 @@
               <input type="text" name="pacienteCodigo" value="{{ solicitacao.PacienteCodigo }}" readonly></div>
             <div class="sca-field span3"><label>Paciente <span class="req">*</span></label>
               <input type="text" name="pacienteNome" value="{{ solicitacao.PacienteNome }}" readonly></div>
-            <div class="sca-field"><label>Sexo</label>
-              <select id="sexo" name="sexo"><option value="">—</option><option value="M">Masculino</option><option value="F">Feminino</option></select></div>
+            <div class="sca-field"><label>Sexo <span class="req">*</span></label>
+              <select id="sexo" name="sexo"><option value="">—</option><option value="M" {% if (solicitacao.PacienteMV or {}).sexo == 'M' %}selected{% endif %}>Masculino</option><option value="F" {% if (solicitacao.PacienteMV or {}).sexo == 'F' %}selected{% endif %}>Feminino</option></select></div>
             <div class="sca-field"><label>Dt. de nascimento</label>
-              <input type="date" id="nascimento" name="nascimentoInput"></div>
+              <input type="date" id="nascimento" name="nascimentoInput" value="{{ (solicitacao.PacienteMV or {}).nascimento or '' }}"></div>
             <div class="sca-field"><label>CPF</label>
-              <input type="text" id="cpf" name="cpf" maxlength="11" inputmode="numeric" pattern="\d*" placeholder="somente números"></div>
+              <input type="text" id="cpf" name="cpf" value="{{ (solicitacao.PacienteMV or {}).cpf or '' }}" maxlength="11" inputmode="numeric" pattern="\d*" placeholder="somente números"></div>
             <div class="sca-field"><label>Nome da mãe</label>
-              <input type="text" id="mae" name="mae" placeholder="Nome completo da mãe"></div>
+              <input type="text" id="mae" name="mae" value="{{ (solicitacao.PacienteMV or {}).mae or '' }}" placeholder="Nome completo da mãe"></div>
           </div>
           <div class="sca-note">Se o paciente ainda não existir no MV, preencha o cadastro abaixo — ele é criado automaticamente ao enviar.</div>
           <div class="sca-grid sg4">
             <div class="sca-field"><label>CEP</label>
-              <input type="text" id="cep" name="cep" maxlength="8" inputmode="numeric" pattern="\d*" placeholder="somente números"></div>
+              <input type="text" id="cep" name="cep" value="{{ (solicitacao.PacienteMV or {}).cep or '' }}" maxlength="8" inputmode="numeric" pattern="\d*" placeholder="somente números"></div>
             <div class="sca-field"><label>Número</label>
-              <input type="text" id="numero" name="numero" inputmode="numeric" pattern="\d*"></div>
+              <input type="text" id="numero" name="numero" value="{{ (solicitacao.PacienteMV or {}).numero or '' }}" inputmode="numeric" pattern="\d*"></div>
             <div class="sca-field span2"><label>Endereço</label>
-              <input type="text" id="endereco" name="endereco"></div>
+              <input type="text" id="endereco" name="endereco" value="{{ (solicitacao.PacienteMV or {}).endereco or '' }}"></div>
             <div class="sca-field span2"><label>Bairro</label>
-              <input type="text" id="bairro" name="bairro"></div>
-            <div class="sca-field"><label>Telefone</label>
+              <input type="text" id="bairro" name="bairro" value="{{ (solicitacao.PacienteMV or {}).bairro or '' }}"></div>
+            <div class="sca-field"><label>Telefone (DDD) <span class="req">*</span></label>
               <input type="text" id="telefonePaciente" name="telefonePaciente" value="{{ fmt.telefone(solicitacao.PacienteTelefone) }}" maxlength="11" inputmode="numeric" pattern="\d*"></div>
             <div class="sca-field"><label>Celular</label>
-              <input type="text" id="celular" name="celular" maxlength="11" inputmode="numeric" pattern="\d*"></div>
-            <div class="sca-field span2"><label>E-mail</label>
-              <input type="email" id="emailPaciente" name="emailPaciente" placeholder="email@exemplo.com"></div>
+              <input type="text" id="celular" name="celular" value="{{ (solicitacao.PacienteMV or {}).celular or '' }}" maxlength="11" inputmode="numeric" pattern="\d*"></div>
+            <div class="sca-field span2"><label>E-mail <span class="req">*</span></label>
+              <input type="email" id="emailPaciente" name="emailPaciente" value="{{ (solicitacao.PacienteMV or {}).email or '' }}" placeholder="email@exemplo.com"></div>
           </div>
           <input type="hidden" id="ibge" name="ibge">
         </div>
@@ -179,9 +211,9 @@
           <div class="sca-ctitle">Agenda</div>
           <div class="sca-grid sg4">
             <div class="sca-field" data-req="dataCirurgia"><label>Data prevista <span class="req">*</span></label>
-              <input type="date" id="dataCirurgia" name="dataCirurgia"></div>
+              <input type="date" id="dataCirurgia" name="dataCirurgia" value="{{ request.args.get('data', '') }}"></div>
             <div class="sca-field" data-req="horaInicio"><label>Hora prevista <span class="req">*</span></label>
-              <input type="time" id="horaInicio" name="horaInicio"></div>
+              <input type="time" id="horaInicio" name="horaInicio" value="{{ request.args.get('hora', '') }}"></div>
             <div class="sca-field"><label>Hora fim</label>
               <input type="time" id="horaFim" name="horaFim"></div>
             <div class="sca-field"><label>Duração</label>
@@ -190,7 +222,7 @@
               <select id="carater" name="carater"><option value="L" selected>Eletiva</option><option value="U">Urgência</option><option value="E">Emergência</option></select></div>
             <div class="sca-field" data-req="salaCodigo"><label>Bloco / Sala <span class="req">*</span></label>
               <select id="salaCodigo" name="salaCodigo"><option value="">Selecione…</option>
-                {% for sala in solicitacao.SalasCirurgia %}<option value="{{ sala.SalaCodigo }}">{{ sala.SalaCodigo }} - {{ sala.SalaDescricao }}</option>{% endfor %}
+                {% for sala in solicitacao.SalasCirurgia %}<option value="{{ sala.SalaCodigo }}"{% if request.args.get('sala') and request.args.get('sala')|string == sala.SalaCodigo|string %} selected{% endif %}>{{ sala.SalaCodigo }} - {{ sala.SalaDescricao }}</option>{% endfor %}
               </select></div>
             <div class="sca-field"><label>Reserva de UTI</label>
               <select id="reservaUti" name="reservaUti"><option value="N" selected>Não</option><option value="S">Sim</option></select></div>
@@ -202,9 +234,9 @@
         <div class="sca-card">
           <div class="sca-ctitle">Ficha clínica</div>
           <div class="sca-grid sg3">
-            <div class="sca-field"><label>CID-01</label>
+            <div class="sca-field" data-req="cid"><label>CID-01 <span class="req">*</span></label>
               <div class="campo-busca">
-                <input type="text" class="autocomplete" data-tipo="cid" id="cid" name="cid" placeholder="Buscar CID…">
+                <input type="text" class="autocomplete" data-tipo="cid" id="cid" name="cid" placeholder="Buscar CID…" value="{{ solicitacao.CID or '' }}">
                 <button type="button" class="btn-clear" onclick="this.previousElementSibling.value=''">×</button>
               </div></div>
             <div class="sca-field"><label>Tipo de anestesia</label>
@@ -218,10 +250,11 @@
               </div></div>
           </div>
           <div class="sca-field" style="margin-top:10px;"><label>Observações do médico</label>
-            <textarea id="observacao" name="observacao" rows="3" placeholder="Observações que vão para o aviso…"></textarea></div>
+            <textarea id="observacao" name="observacao" rows="3" placeholder="Observações que vão para o aviso…">{{ solicitacao.ObservacaoSGA or '' }}</textarea></div>
           <div style="display:flex;align-items:center;gap:10px;margin-top:9px;">
-            <button type="button" id="btnSelecionarComentarios" class="sca-btn-ghost">Selecionar comentários do histórico</button>
-            <span id="contadorComentarios" style="font:400 11px/1.2 'IBM Plex Sans';color:#8a919d;">Nenhum comentário selecionado (pode enviar sem anotação)</span>
+            <button type="button" id="btnSelecionarComentarios" class="sca-btn-ghost">Incluir comentários da jornada do paciente</button>
+            <button type="button" id="btnLimparObservacao" class="sca-btn-ghost">Limpar observações</button>
+            <span id="contadorComentarios" style="font:400 11px/1.2 'IBM Plex Sans';color:#8a919d;">{{ solicitacao.Comentarios|length }} comentário(s) registrado(s)</span>
           </div>
           <div id="comentariosHidden"></div>
         </div>
@@ -237,14 +270,14 @@
                   <input type="text" name="procedimentoSolicitado" value="{{ p.ProcedimentoID }} - {{ p.ProcedimentoNome }}" readonly></div>
                 <div class="sca-field span2"><label>Procedimento cirúrgico (MV)</label>
                   <div class="campo-busca">
-                    <input type="text" class="autocomplete" data-tipo="cirurgia" name="procedimentoVinculado" placeholder="Buscar no catálogo de cirurgias do MV…">
+                    <input type="text" class="autocomplete" data-tipo="cirurgia" name="procedimentoVinculado" value="{{ p.Vinculado or '' }}" placeholder="Buscar no catálogo de cirurgias do MV…">
                     <button type="button" class="btn-clear" onclick="this.previousElementSibling.value=''">×</button>
                   </div></div>
                 <div class="sca-field"><label>Lateralidade</label>
                   <select name="lateralidadeItem"><option value="">—</option>
-                    <option value="D" {% if p.Lateralidade in ['D','DIREITO','RTE'] %}selected{% endif %}>Direito</option>
-                    <option value="E" {% if p.Lateralidade in ['E','ESQUERDO','LFT'] %}selected{% endif %}>Esquerdo</option>
-                    <option value="A">Ambos</option></select></div>
+                    <option value="D" {% if p.Lado == 'D' %}selected{% endif %}>Direito</option>
+                    <option value="E" {% if p.Lado == 'E' %}selected{% endif %}>Esquerdo</option>
+                    <option value="A" {% if p.Lado == 'A' %}selected{% endif %}>Ambos</option></select></div>
                 <div class="sca-field span3" style="justify-content:flex-end;">
                   <div style="display:flex;gap:16px;align-items:center;height:30px;">
                     <label class="sca-toggle"><input type="checkbox" name="particularItem" value="1"> Particular</label>
@@ -272,40 +305,47 @@
   </form>
 </div>
 
-<div id="modalComentariosAgendamento" class="modal-overlay" style="display:none;">
-  <div class="modal modal-comentarios">
-    <div class="modal-header">
-      <h3>Selecionar itens para a anotação</h3>
-      <p class="modal-subtitle">Escolha os comentários que irão para a anotação (opcional; pode não enviar nenhum).</p>
+<div class="dlg-fundo" id="modalComentariosAgendamento" hidden>
+  <div class="dlg sca-cmt" role="dialog" aria-modal="true" aria-labelledby="scaCmtTitulo">
+    <div class="sca-cmt-cab">
+      <h3 id="scaCmtTitulo" class="dlg-titulo">Comentários da jornada do paciente</h3>
+      <p class="dlg-texto">Marque os que devem ir para as observações do aviso. Eles entram no fim do campo e ainda podem ser editados.</p>
     </div>
-    <div class="modal-body modal-body-comentarios">
-      {% if solicitacao.Comentarios %}
-        {% for comentario in solicitacao.Comentarios %}
-        {% set usuario = comentario.UsuarioNome or 'Usuário' %}
-        {% set data_str = comentario.DataRegistroStr or '' %}
-        <label class="comentario-item" data-usuario="{{ usuario }}" data-data="{{ data_str }}" data-texto="{{ (comentario.ComentarioTexto or '')|e }}">
-          <input type="checkbox" class="chkComentarioAgendamento" value="">
-          <div class="comentario-content">
-            <div class="comentario-meta">
-              <strong>{{ usuario }}</strong>
-              {% if data_str %}<span class="comentario-data">{{ data_str }}</span>{% endif %}
-            </div>
-            <div class="comentario-texto">{{ comentario.ComentarioTexto or '' }}</div>
-          </div>
+    <div class="sca-cmt-lista">
+      {% for grupo in solicitacao.ComentariosGrupos %}
+      <section class="sca-cmt-grupo{{ ' is-atual' if grupo.atual }}">
+        <header>
+          <span>{{ grupo.rotulo }} <small>{{ grupo.itens|length }}</small></span>
+          <button type="button" class="sca-cmt-todos">Marcar todos</button>
+        </header>
+        {% for c in grupo.itens %}
+        <label class="sca-cmt-item">
+          <input type="checkbox" class="chkComentarioAgendamento"
+                 data-usuario="{{ c.UsuarioNome or 'Usuário' }}" data-data="{{ c.DataRegistroStr }}"
+                 data-texto="{{ c.ComentarioTexto }}">
+          <span class="sca-cmt-corpo">
+            <span class="sca-cmt-meta">
+              <strong>{{ c.UsuarioNome or 'Usuário' }}</strong>
+              {% if c.Etapa %}<em>{{ c.Etapa }}</em>{% endif %}
+              <time>{{ c.DataCurta }}</time>
+            </span>
+            <span class="sca-cmt-texto">{{ c.ComentarioTexto }}</span>
+          </span>
         </label>
         {% endfor %}
+      </section>
       {% else %}
-        <div class="comentarios-vazio">Nenhum comentário encontrado.</div>
-      {% endif %}
+      <p class="sca-cmt-vazio">Nenhum comentário registrado para este paciente.</p>
+      {% endfor %}
     </div>
-    <div class="modal-actions">
-      <button type="button" id="btnCancelarComentariosAgendamento" class="btn-cancelar">Cancelar</button>
-      <button type="button" id="btnConfirmarComentariosAgendamento" class="btn-salvar">Confirmar</button>
+    <div class="dlg-acoes">
+      <button type="button" id="btnCancelarComentariosAgendamento" class="dlg-btn">Cancelar</button>
+      <button type="button" id="btnConfirmarComentariosAgendamento" class="dlg-btn dlg-btn--ok">Incluir nas observações</button>
     </div>
   </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/agendar_cirurgia.js') }}"></script>
+<script src="{{ url_for('static', filename='js/agendar_cirurgia.js', v='20261029b') }}"></script>
 {% endblock %}

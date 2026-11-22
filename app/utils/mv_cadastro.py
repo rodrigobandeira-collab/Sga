@@ -10,7 +10,7 @@ gravar paciente (não um INSERT direto). Ela valida os campos obrigatórios e
 preenche DT_CADASTRO_MANUAL; a PRC_CADASTRA_PACIENTE deixava esse campo nulo e
 o INSERT falhava com ORA-01400 (neste MV a coluna é NOT NULL sem default).
 
-A equipe informa nome, nascimento, sexo, telefone, nome da mãe e endereço (CEP
+A equipe informa nome, nascimento, sexo, telefone, e-mail, nome da mãe e endereço (CEP
 + logradouro; a cidade é resolvida pelo IBGE que o ViaCEP traz). O resto que é
 obrigatório para o MV mas não é decisão do usuário vai com valor padrão: situação
 'N', empresa 1 (Max Day), país Brasil, data de cadastro e data de cadastro manual
@@ -19,6 +19,7 @@ de CPF (já há repetidos lá).
 """
 import os
 import re
+import unicodedata
 from datetime import datetime
 
 
@@ -31,9 +32,23 @@ def _so_digitos(t):
     return re.sub(r"\D", "", t or "")
 
 
+def _nome_mv(t):
+    """Nome no padrão do MV: maiúsculo, sem acento e só letras, números e espaço.
+
+    O PKG_PACIENTE recusa qualquer outro caractere (isNomeValido:
+    '^[A-Za-z0-9[:space:]]+$') — "José" dava ORA-20008, que o MV ainda mostra
+    com o texto errado ("O Código do paciente informado não existe", a tradução
+    MSG_2 é a mesma para várias mensagens). Ç vira C, apóstrofo e hífen viram espaço.
+    """
+    t = unicodedata.normalize("NFD", (t or "").upper())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    t = re.sub(r"[^A-Z0-9\s]", " ", t)
+    return " ".join(t.split())
+
+
 def _valida(dados):
     """Devolve (limpos, erro). Erro preenchido = não passa."""
-    nome = (dados.get("nome") or "").strip()
+    nome = _nome_mv(dados.get("nome"))
     if len(nome) < 5 or " " not in nome:
         return None, "Informe o nome completo do paciente."
 
@@ -59,7 +74,13 @@ def _valida(dados):
     if len(ddd) != 2 or len(cel) < 8:
         return None, "Telefone é obrigatório (DDD com 2 dígitos e número com 8 ou 9)."
 
-    mae = (dados.get("mae") or "").strip().upper()
+    # E-mail: o aviso de cirurgia do MV não aceita paciente sem e-mail de
+    # contato; cadastrar sem ele só adiaria o problema para o agendamento.
+    email = (dados.get("email") or "").strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or len(email) > 100:
+        return None, "Informe um e-mail válido (obrigatório para o aviso de cirurgia)."
+
+    mae = _nome_mv(dados.get("mae"))
     if len(mae) < 5 or " " not in mae:
         return None, "Nome da mãe é obrigatório (nome completo)."
 
@@ -72,13 +93,14 @@ def _valida(dados):
         return None, "Endereço é obrigatório."
 
     return {
-        "nome": nome.upper(),
+        "nome": nome,
         "nascimento": dt,
         "sexo": sexo,
         "cpf": cpf or None,
         "mae": mae,
         "ddd": ddd,
         "celular": cel[:9],
+        "email": email,
         "cep": cep,
         "endereco": endereco,
         "numero": (_so_digitos(dados.get("numero")) or None),
@@ -154,6 +176,7 @@ def registrar(dados):
                 "NM_MAE": limpos["mae"],
                 "NR_DDD_CELULAR": int(limpos["ddd"]) if limpos["ddd"] else None,
                 "NR_CELULAR": limpos["celular"],
+                "EMAIL": limpos["email"],
                 # Endereço (o MV grava junto no mesmo PERSISTIRPACIENTE):
                 "NR_CEP": limpos["cep"],
                 "DS_ENDERECO": limpos["endereco"],

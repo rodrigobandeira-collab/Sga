@@ -15,6 +15,46 @@
 
       <p class="agmv-erro" id="agmv-erro" hidden></p>
 
+      {# Pedido que só existe na prescrição: agendar aqui também gera o pedido
+         no MV. Sem dizer isto, quem agenda não tem como saber que o exame
+         passou a existir para o setor — e é essa a parte que faltava. #}
+      <p class="agmv-info" id="agmv-info" hidden></p>
+
+      {# O que este paciente já tem marcado no hospital, na mesma janela. Sem
+         isto, quem agenda exame não enxerga a consulta que já existe e manda o
+         paciente vir duas vezes. #}
+      <div class="agmv-javem" id="agmv-javem" hidden></div>
+
+      {# Data e TURNO valem para todos os exames do pedido. Antes havia um par
+         data/hora por exame: num pedido de cinco exames eram dez escolhas, e
+         nada impedia marcar o paciente em três dias diferentes.
+
+         As agendas de exame do MV são por ORDEM DE CHEGADA (TP_HORARIO='C'):
+         o turno tem um número de vagas — 24 pela manhã, 24 à tarde — e quem
+         chega primeiro é atendido primeiro. Por isso a escolha é dia + turno,
+         e não um horário: o horário que o MV grava internamente é só a ordem
+         da vaga, e mostrá-lo seria prometer uma hora que ninguém cumpre. #}
+      <div class="agmv-geral" id="agmv-geral" hidden>
+        {# Separar: cada exame ganha o próprio dia e turno. O padrão é junto,
+           porque poupar uma viagem ao paciente é o caso comum; separar existe
+           para quando não cabe tudo no mesmo dia ou o paciente pede. #}
+        <div class="agmv-geral__topo">
+          <span class="agmv-geral__titulo" id="agmv-geral-titulo">Mesmo dia para todos os exames</span>
+          <button type="button" class="agmv-separar" id="agmv-separar" hidden>Separar agendamento</button>
+        </div>
+        <div class="agmv-geral__campos" id="agmv-geral-campos">
+          <div>
+            <label for="agmv-data-geral">Data para todos os exames</label>
+            <select class="agmv-input" id="agmv-data-geral"><option>Carregando…</option></select>
+          </div>
+          <div>
+            <label for="agmv-hora-geral">Turno</label>
+            <select class="agmv-input" id="agmv-hora-geral" disabled><option>Selecione a data</option></select>
+          </div>
+        </div>
+        <p class="agmv-geral__nota" id="agmv-geral-nota"></p>
+      </div>
+
       <div id="agmv-exames"><!-- um bloco por exame, montado pelo JS --></div>
     </div>
 

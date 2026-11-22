@@ -1,3 +1,4 @@
+{% import '_macros/ui.html' as ui %}
 {% for a in agendamentos %}
   <article class="slot {% if a.id == selecionado.id %}is-selected{% endif %}"
            data-id="{{ a.id }}"
@@ -14,6 +15,15 @@
             <span class="slot__nome">{{ a.paciente }}</span>
             <span class="chip chip--{{ a.status_tom }}">{{ a.status }}</span>
             {% if not a.confirmado %}<span class="chip chip--alert">sem confirmação</span>{% endif %}
+            {# Etapa da SOLICITAÇÃO e há quanto tempo está nela. O chip ao lado
+               diz em que ponto do processo a pessoa está — o status acima é só
+               sobre a orientação de hoje. Vermelho quando passa do limite da
+               própria etapa (Configurações › Tempos e alertas). #}
+            {% if a.etapa %}
+              <span class="chip chip--{{ 'alert' if a.etapa.alerta else 'muted' }}"
+                    title="Na etapa &quot;{{ a.etapa.nome }}&quot; há {{ a.etapa.tempo }}{% if a.etapa.limite %} · alerta a partir de {{ a.etapa.limite }}h{% endif %}">
+                {{ a.etapa.nome }} · {{ a.etapa.tempo }}</span>
+            {% endif %}
             {# Vínculo do orçamento com o paciente: o número é do MV, o vínculo
                com este agendamento é o que o SGC guarda ao gerar. #}
             {% if a.orcamento %}
@@ -33,6 +43,15 @@
           </div>
         </div>
 
+        {# Ícones do canto superior direito, como no card de Solicitações:
+           auditoria e edição não competem por espaço com as ações do fluxo. #}
+        <div class="slot__icones">
+          {{ ui.icon_button('fa-clock-rotate-left', 'Histórico de auditoria',
+                            "abrirModalAuditoria('" ~ a.codigo ~ "')", a.bloqueado) }}
+          {{ ui.icon_button('fa-pen', 'Editar dados do paciente',
+                            "abrirModalEdicao('" ~ a.codigo ~ "')", a.bloqueado) }}
+        </div>
+
         {% if a.negociacao %}
           <div class="slot__valores">
             <div class="slot__valores-label">{{ 'Proposta' if a.negociacao.proposta_fmt else 'Valor de tabela' }}</div>
@@ -45,36 +64,78 @@
         {% endif %}
       </div>
 
+      {# Atendimento CONCLUÍDO fica todo desligado: nenhum botão habilitado.
+         Os botões continuam visíveis, e não escondidos, para a ação não
+         parecer que sumiu por engano — o title de cada um diz o motivo. #}
+      {% set _off = a.bloqueado %}
+      {% set _porque = 'Atendimento concluído' %}
       <div class="slot__acoes">
-        <form method="post" action="{{ url_for('agenda.acao_agenda', id=a.id) }}">
-          <input type="hidden" name="acao" value="{{ a.acao_primaria.chave }}">
-          <button class="btn btn--primary btn--sm" type="submit">{{ a.acao_primaria.label }}</button>
-        </form>
-        <button class="btn btn--sm js-contato" type="button" data-id="{{ a.id }}">Registrar contato</button>
-        <a class="btn btn--sm btn--outline-primary"
-           href="{{ url_for('orcamento.novo', agendamento=a.id) }}">Novo orçamento</a>
-        {% if a.orcamento %}
-          {# Abre o orçamento do MV pelo número que o SGC guardou ao gerar. #}
-          <a class="btn btn--sm" target="_blank"
-             href="/orcamento/{{ a.orcamento.numero }}/impressao">
-            Ver orçamento{% if a.orcamento.quantos > 1 %} ({{ a.orcamento.quantos }}){% endif %}</a>
-          {% if not a.orcamento.credito_id %}
-          <form method="post" action="/orcamento/{{ a.orcamento.numero }}/credito">
-            <input type="hidden" name="agendamento" value="{{ a.id }}">
-            <button class="btn btn--sm btn--ok" type="submit">Gerar crédito</button>
+        {% if _off %}
+          <span class="chip chip--ok" title="Atendimento encerrado">{{ a.status }}</span>
+          <button class="btn btn--sm" type="button" disabled title="{{ _porque }}">Registrar contato</button>
+          <button class="btn btn--sm btn--outline-primary" type="button" disabled title="{{ _porque }}">Novo orçamento</button>
+          {% if a.orcamento %}
+            <button class="btn btn--sm" type="button" disabled title="{{ _porque }}">Ver orçamentos</button>
+          {% endif %}
+          <button class="btn btn--sm" type="button" disabled title="{{ _porque }}">Reagendar</button>
+          <button class="btn btn--sm" type="button" disabled title="{{ _porque }}">Anexos <span class="muted">{{ a.anexos }}</span></button>
+        {% else %}
+          <form method="post" action="{{ url_for('agenda.acao_agenda', id=a.id) }}">
+            <input type="hidden" name="acao" value="{{ a.acao_primaria.chave }}">
+            <button class="btn btn--primary btn--sm" type="submit">{{ a.acao_primaria.label }}</button>
           </form>
+          <button class="btn btn--sm js-contato" type="button" data-id="{{ a.id }}">Registrar contato</button>
+          <a class="btn btn--sm btn--outline-primary"
+             href="{{ url_for('orcamento.novo', agendamento=a.id) }}">Novo orçamento</a>
+          {% if a.orcamento %}
+            {# Abre o modal com TODOS os orçamentos do atendimento; clicar numa
+               linha abre o PDF. #}
+            <button type="button" class="btn btn--sm js-orcamentos"
+                    data-id="{{ a.id }}" data-paciente="{{ a.paciente }}">Ver orçamentos</button>
+          {% endif %}
+          <button class="btn btn--sm js-reagendar" type="button"
+                  data-id="{{ a.id }}" data-paciente="{{ a.paciente }}"
+                  data-orientador="{{ a.orientador }}">Reagendar</button>
+          <button class="btn btn--sm js-anexos" type="button"
+                  data-codigo="{{ a.codigo }}" data-paciente-id="{{ a.cd_paciente }}"
+                  data-paciente="{{ a.paciente }}">Anexos <span class="muted">{{ a.anexos }}</span></button>
+        {% endif %}
+
+        {# Resumo do orçamento: informação, não ação — fica nos dois casos. #}
+        {% if a.orcamento %}
+          <span class="orc-resumo">
+            <span class="chip chip--info" title="Orçamentos válidos deste atendimento">
+              {{ a.orcamento.quantos }} orçamento{{ 's' if a.orcamento.quantos != 1 }}</span>
+            {% if a.orcamento.cancelados %}
+              <span class="chip chip--muted" title="Orçamentos cancelados">
+                {{ a.orcamento.cancelados }} cancelado{{ 's' if a.orcamento.cancelados != 1 }}</span>
+            {% endif %}
+            {% if a.orcamento.creditos_quantos %}
+              <span class="chip chip--{{ a.orcamento.credito_tom }}"
+                    title="Crédito em aberto do paciente ({{ a.orcamento.creditos_quantos }} lançamento(s), {{ a.orcamento.creditos_pagos }} pago(s))">
+                crédito {{ a.orcamento.credito_total_fmt }}</span>
+            {% else %}
+              <span class="chip chip--muted" title="Nenhum crédito gerado para este paciente">sem crédito</span>
+            {% endif %}
+          </span>
+          {% if not a.orcamento.credito_id %}
+            {% if _off %}
+              <button class="btn btn--sm btn--ok" type="button" disabled title="{{ _porque }}">Gerar crédito</button>
+            {% else %}
+              <form method="post" action="/orcamento/{{ a.orcamento.numero }}/credito">
+                <input type="hidden" name="agendamento" value="{{ a.id }}">
+                <button class="btn btn--sm btn--ok" type="submit">Gerar crédito</button>
+              </form>
+            {% endif %}
           {% endif %}
         {% endif %}
-        <button class="btn btn--sm js-reagendar" type="button"
-                data-id="{{ a.id }}" data-paciente="{{ a.paciente }}"
-                data-orientador="{{ a.orientador }}">Reagendar</button>
-        <button class="btn btn--sm js-anexos" type="button"
-                data-codigo="{{ a.codigo }}" data-paciente-id="{{ a.cd_paciente }}"
-                data-paciente="{{ a.paciente }}">Anexos <span class="muted">{{ a.anexos }}</span></button>
+
+        {% if not _off %}
         <form method="post" action="{{ url_for('agenda.acao_agenda', id=a.id) }}" class="slot__acoes-fim">
           <input type="hidden" name="acao" value="falta">
           <button class="btn btn--sm btn--danger" type="submit">Não compareceu</button>
         </form>
+        {% endif %}
       </div>
     </div>
   </article>

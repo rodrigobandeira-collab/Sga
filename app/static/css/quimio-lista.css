@@ -1,0 +1,169 @@
+/* =============================================================================
+   Quimio ocular — lista (templates/quimio/index.html)
+   Classes ql-*. O quimio.css segue servindo a tela do paciente (tratamento.html)
+   e o modal "Novo tratamento" (qm-*).
+============================================================================= */
+.ql-topo { padding-bottom: 0; display: flex; flex-direction: column; gap: 12px; }
+.ql-linha { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.ql-linha .page-sub { margin: 2px 0 0; }
+.ql-acoes { display: flex; align-items: center; gap: 8px; }
+.ql-busca { width: 280px; height: 36px; }
+
+/* Números em uma linha. */
+.ql-numeros { display: flex; align-items: baseline; gap: 24px; flex-wrap: wrap; }
+.ql-num { display: inline-flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--ink-3); text-decoration: none;
+  padding-bottom: 2px; border-bottom: 2px solid transparent; }
+.ql-num strong { font-size: 18px; font-weight: 600; color: var(--ink); }
+.ql-num:hover { color: var(--ink); text-decoration: none; }
+.ql-num.is-zero strong { color: #b8bfc8; }
+.ql-num.is-alerta, .ql-num.is-alerta strong { color: var(--alert-ink); }
+.ql-num.is-on { border-bottom-color: var(--primary); color: var(--ink); }
+.ql-limpar { font-size: 12.5px; }
+.ql-topo .tabs-wrap { margin-top: 2px; }
+
+/* Aba Tratamentos. */
+.ql-tabela { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.ql-cab, .ql-linha-t { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) 260px 170px 130px; gap: 16px; align-items: center; }
+.ql-cab { padding: 10px 18px; border-bottom: 1px solid var(--divider); font-size: 11px; font-weight: 600; letter-spacing: .05em;
+  text-transform: uppercase; color: var(--label); }
+.ql-linha-t { padding: 14px 18px; border-bottom: 1px solid #f2f3f5; font-size: 13px; }
+.ql-linha-t:last-of-type { border-bottom: 0; }
+.ql-linha-t[hidden] { display: none; }
+.ql-linha-t:hover { background: #fafbfc; }
+.ql-pac { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ql-pac__nome { align-self: flex-start; border: 0; background: none; padding: 0; font: inherit; font-size: 13.5px; font-weight: 600;
+  color: var(--primary); text-align: left; cursor: pointer; }
+.ql-pac__nome:hover { text-decoration: underline; }
+.ql-pac__nome:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 3px; }
+.ql-pac__nome--card { color: inherit; font-size: inherit; font-weight: inherit; }
+.ql-fraco { font-size: 12px; color: var(--label); }
+.ql-trat { color: var(--ink-2); }
+.ql-trat strong { color: var(--ink); font-weight: 600; }
+.ql-aplic { display: flex; align-items: center; gap: 10px; }
+.ql-bolas { display: flex; gap: 4px; flex-wrap: wrap; }
+.ql-prox { color: var(--ink-2); }
+.ql-fim { display: flex; justify-content: flex-end; }
+.ql-faltam { font-size: 12.5px; font-weight: 600; color: var(--alert-ink); padding: 3px 10px; border-radius: 999px; background: #fff5f2; white-space: nowrap; }
+
+/* Bolinha de cada aplicação: a cor é a situação. */
+.ql-bola { display: inline-block; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box; border: 2px solid; flex-shrink: 0; }
+.ql-bola.is-nao_solicitada { border-style: dashed; border-color: #af2c1f; background: transparent; }
+.ql-bola.is-em_triagem { border-color: var(--qm-tri, #5b6b7c); background: var(--qm-tri-bg, #eef1f5); }
+.ql-bola.is-aguardando { border-color: #c58a1e; background: #c58a1e; }
+.ql-bola.is-autorizada { border-color: #2a75ba; background: #2a75ba; }
+.ql-bola.is-agendada { border-color: #6a4bc4; background: #6a4bc4; }
+.ql-bola.is-realizada { border-color: #00723b; background: #00723b; }
+.ql-bola.is-negada { border-color: #af2c1f; background: #af2c1f; }
+.ql-bola.is-cancelada { border-color: #b8bfc8; background: #eef0f3; }
+.ql-legenda { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; font-size: 11.5px; color: var(--label); }
+.ql-legenda span { display: inline-flex; align-items: center; gap: 6px; }
+.ql-legenda .ql-bola { width: 11px; height: 11px; }
+.ql-vazio { margin: 40px 0; text-align: center; font-size: 13px; color: var(--label); }
+
+/* Modal do paciente. */
+.ql-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; }
+.ql-modal[hidden] { display: none; }
+.ql-modal__fundo { position: absolute; inset: 0; background: rgba(20, 28, 38, .45); }
+.ql-modal__caixa { position: relative; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); background: #fff;
+  border-radius: 12px; box-shadow: 0 24px 60px rgba(20, 28, 38, .35); display: flex; flex-direction: column; overflow: hidden; }
+.ql-modal__topo { display: flex; align-items: flex-start; gap: 14px; padding: 18px 22px 14px; border-bottom: 1px solid var(--divider); }
+.ql-modal__ini { width: 44px; height: 44px; border-radius: 50%; background: var(--primary); color: #fff; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ql-modal__quem { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ql-modal__quem h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.ql-modal__quem span { font-size: 12.5px; color: var(--ink-3); font-family: var(--mono); }
+.ql-modal__x { width: 32px; height: 32px; border: 0; background: none; border-radius: 6px; font-size: 22px; line-height: 1; color: var(--label); cursor: pointer; }
+.ql-modal__x:hover { background: var(--surface-2); color: var(--ink); }
+.ql-modal__corpo { padding: 16px 22px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+.ql-modal__dados { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ql-modal__dados dt { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--label); }
+.ql-modal__dados dd { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.ql-modal__aplic-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ql-rotulo { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--label); }
+.ql-alerta { font-size: 12.5px; font-weight: 600; color: var(--alert-ink); }
+.ql-ok { font-size: 12.5px; font-weight: 600; color: #00723b; }
+.ql-modal__aplic { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.ql-ap { display: grid; grid-template-columns: 30px minmax(0, 1fr) 160px 100px; gap: 12px; align-items: center; padding: 10px 14px;
+  border-bottom: 1px solid #f2f3f5; font-size: 12.5px; }
+.ql-ap:last-child { border-bottom: 0; }
+.ql-ap__n { width: 26px; height: 26px; border-radius: 50%; box-sizing: border-box; border: 2px solid; display: inline-flex;
+  align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; }
+.ql-ap.is-nao_solicitada .ql-ap__n { border-style: dashed; border-color: #af2c1f; color: #af2c1f; }
+.ql-ap.is-em_triagem .ql-ap__n { border-color: var(--qm-tri, #5b6b7c); background: var(--qm-tri-bg, #eef1f5); color: #3d4a57; }
+.ql-ap.is-aguardando .ql-ap__n { border-color: #c58a1e; background: #c58a1e; }
+.ql-ap.is-autorizada .ql-ap__n { border-color: #2a75ba; background: #2a75ba; }
+.ql-ap.is-agendada .ql-ap__n { border-color: #6a4bc4; background: #6a4bc4; }
+.ql-ap.is-realizada .ql-ap__n { border-color: #00723b; background: #00723b; }
+.ql-ap.is-negada .ql-ap__n { border-color: #af2c1f; background: #af2c1f; }
+.ql-ap.is-cancelada .ql-ap__n { border-color: #b8bfc8; background: #eef0f3; color: var(--label); }
+.ql-ap__meio { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ql-ap__meio strong { font-size: 13px; font-weight: 600; }
+.ql-ap__meio span { font-size: 12px; color: var(--ink-3); }
+.ql-ap__quando { text-align: right; color: var(--ink-2); }
+.ql-selo { justify-self: start; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid; }
+.ql-selo.is-nao_solicitada { border-style: dashed; color: #af2c1f; }
+.ql-selo.is-em_triagem { color: #3d4a57; border-color: var(--qm-tri, #5b6b7c); }
+.ql-selo.is-aguardando { color: #8a5a00; border-color: #c58a1e; }
+.ql-selo.is-autorizada { color: #12609f; border-color: #2a75ba; }
+.ql-selo.is-agendada { color: #4f2d9e; border-color: #6a4bc4; }
+.ql-selo.is-realizada { color: #00723b; border-color: #00723b; }
+.ql-selo.is-negada { color: #af2c1f; border-color: #af2c1f; }
+.ql-selo.is-cancelada { color: var(--label); border-color: #d7dbe1; }
+.ql-modal__pe { display: flex; align-items: center; gap: 8px; padding: 12px 22px; background: var(--surface-2); border-top: 1px solid var(--divider); }
+.ql-espaco { flex: 1; }
+
+@media (max-width: 1100px) {
+  .ql-cab { display: none; }
+  .ql-linha-t { grid-template-columns: minmax(0, 1fr) auto; }
+  .ql-trat, .ql-prox { grid-column: 1 / -1; }
+  .ql-modal__dados { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ql-ap { grid-template-columns: 30px minmax(0, 1fr); }
+  .ql-selo, .ql-ap__quando { grid-column: 2; justify-self: start; text-align: left; }
+}
+
+/* Formulário "Novo tratamento": sessões fixas em 3 (bloco do tratamento). */
+.qm-bloco3 { display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.qm-bloco3 strong { font-size: 14px; color: var(--ink); height: 36px; display: flex; align-items: center; }
+.qm-bloco3 .qm-sub { font-weight: 400; margin-top: -8px; }
+.ql-ciclo { display: inline-block; margin-right: 6px; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 5px;
+  background: var(--info-bg); color: var(--info-ink); vertical-align: 1px; }
+
+/* Indicadores: barra do ciclo + chips-filtro (substituem a linha de números). */
+.ql-kpis { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px;
+  display: flex; flex-direction: column; gap: 10px; }
+.ql-kpis__cab { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ql-kpis__tit { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--label); }
+.ql-kpis__prog { font-size: 12.5px; color: var(--ink-3); }
+.ql-kpis__prog strong { font-size: 15px; font-weight: 600; color: var(--ink); }
+.ql-kpis__pct { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #e8f4ec; color: #00723b; font-weight: 600; font-size: 11.5px; }
+.ql-barra { display: flex; gap: 2px; height: 10px; border-radius: 999px; overflow: hidden; background: #eef0f3; }
+.ql-barra__seg { flex-basis: 0; min-width: 6px; }
+.ql-barra__seg.is-nao_solicitada { background: repeating-linear-gradient(135deg, #f6d9d5 0 5px, #fbeeec 5px 10px); }
+.ql-barra__seg.is-em_triagem { background: #9aa6b3; }
+.ql-barra__seg.is-aguardando { background: #c58a1e; }
+.ql-barra__seg.is-autorizada { background: #2a75ba; }
+.ql-barra__seg.is-agendada { background: #6a4bc4; }
+.ql-barra__seg.is-realizada { background: #00723b; }
+.ql-barra__seg.is-negada { background: #af2c1f; }
+.ql-barra__seg.is-cancelada { background: #d3d8de; }
+.ql-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ql-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px;
+  font-size: 12.5px; color: var(--ink-3); text-decoration: none; background: var(--surface); }
+.ql-chip strong { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.ql-chip .ql-bola { width: 10px; height: 10px; }
+.ql-chip:hover { border-color: #c9ced6; background: #fafbfc; color: var(--ink); text-decoration: none; }
+.ql-chip:focus-visible { outline: none; box-shadow: var(--focus); }
+.ql-chip.is-zero { color: #9aa3ad; }
+.ql-chip.is-zero strong { color: #b8bfc8; }
+.ql-chip.is-zero .ql-bola { opacity: .45; }
+.ql-chip.is-on { border-color: var(--primary); background: #eef5fc; color: var(--ink); }
+@media (max-width: 640px) { .ql-kpis { padding: 10px 12px; } }
+.ql-chip { white-space: nowrap; }
+@media (max-width: 640px) {
+  .ql-acoes { width: 100%; flex-wrap: wrap; }
+  .ql-busca { width: 100%; flex: 1 1 100%; }
+  .ql-chip { padding: 3px 8px; font-size: 12px; }
+}
+
+/* Celular: chips de filtro com área de toque. */
+@media (max-width: 640px) { .ql-chip { min-height: 36px; } }
