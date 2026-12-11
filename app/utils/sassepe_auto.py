@@ -35,12 +35,18 @@ import time
 import traceback
 from datetime import datetime, timedelta
 
+from app.utils import irh_guias as ig
+from app.utils import operadora
 from app.utils.database import get_mysql_connection
 from app.utils.esquema import uma_vez
 
 CONVENIO = 39
 EM_ANALISE, PENDENTE, EXIGENCIA, AUTORIZADA, AUTORIZADA_PARCIAL, NEGADA = 6, 7, 8, 9, 10, 11
 ACOMPANHADAS = (EM_ANALISE, PENDENTE, EXIGENCIA)
+# Geral (fluxo do NEOH, app/utils/fluxo_geral.py): NA OPERADORA é o 6 e só vai para AUTORIZADO (9) ou NEGADO (11).
+MARCA_GERAL = "MAX DAY HOSPITAL"
+# Etapas em que a guia só tem a família (internação, OPME, medicamento) atualizada para a tela, sem mover.
+REFRESCAR = (9, 10, 12, 14, 13, 28, 29, 30)
 USUARIO = "Automação IRH Sassepe"
 LOGIN_USUARIO = "automacao.irh_sassepe"
 _iniciado = False
@@ -137,18 +143,26 @@ def _numero(texto):
 
 
 def _guias_sga(cur):
-    """Guias do IRH nas etapas acompanhadas, com o número do portal."""
-    ph = ",".join(["%s"] * len(ACOMPANHADAS))
+    """Guias do IRH nas etapas acompanhadas e nas de só atualizar OPME/medicamento, com o número do portal."""
+    etapas = ACOMPANHADAS + REFRESCAR
+    ph = ",".join(["%s"] * len(etapas))
     cur.execute(f"""
-        SELECT s.SolicitacaoID, h.StatusID, MIN(s.DataSolicitacao) AS Data, o.NumeroPedido, o.NumeroAutorizacao
+        SELECT s.SolicitacaoID, h.StatusID, MIN(s.DataSolicitacao) AS Data, o.NumeroPedido, o.NumeroAutorizacao,
+               MAX(s.Marca) AS Marca, MAX(s.PacienteID) AS PacienteID,
+               GROUP_CONCAT(DISTINCT s.CodigoTUSS) AS TUSS
           FROM solicitacoes s
           JOIN (SELECT SolicitacaoID, MAX(StatusHistoricoID) m FROM autorizacaostatushistorico GROUP BY SolicitacaoID) u
             ON u.SolicitacaoID = s.SolicitacaoID
           JOIN autorizacaostatushistorico h ON h.StatusHistoricoID = u.m
           LEFT JOIN solicitacao_operadora o ON o.SolicitacaoID = s.SolicitacaoID
-         WHERE s.ConvenioCod = %s AND h.StatusID IN ({ph})
-         GROUP BY s.SolicitacaoID, h.StatusID, o.NumeroPedido, o.NumeroAutorizacao""", [CONVENIO, *ACOMPANHADAS])
-    return cur.fetchall()
+         WHERE s.ConvenioCod = %s AND h.StatusID IN ({ph}) AND s.DataSolicitacao >= NOW() - INTERVAL 180 DAY
+         GROUP BY s.SolicitacaoID, h.StatusID, o.NumeroPedido, o.NumeroAutorizacao""", [CONVENIO, *etapas])
+    linhas = cur.fetchall()
+    for r in linhas:
+        r["geral"] = (r.get("Marca") or "").strip().upper() == MARCA_GERAL
+    # Geral só com a chave SASSEPE_GERAL; Oftalmo como antes (só as etapas acompanhadas).
+    geral = chave("SASSEPE_GERAL")
+    return [r for r in linhas if (geral and r["geral"]) or (not r["geral"] and r["StatusID"] in ACOMPANHADAS)]
 
 
 def _opme_vivo(cur, sid):
@@ -255,12 +269,20 @@ def _sincronizar_opme(cur, opme, go):
 # --------------------------------------------------------------------------- ciclo
 
 def _acompanhar(conn, cur, p, r, por_num, por_benef, resumo):
-    from app.utils import operadora
     from app.utils.sauderecife_auto import _mover, _nome_status
     sid, status = r["SolicitacaoID"], r["StatusID"]
     mover = chave("SASSEPE_MOVER")
     num = _numero(r["NumeroPedido"])
     if not num:
+        return
+    if status not in ACOMPANHADAS or (r.get("geral") and status != EM_ANALISE):
+        # Só a família (internação, OPME, medicamento) para a tela; a etapa não é mexida aqui.
+        g = por_num.get(num)
+        if g:
+            det = ig.internacao(p, g["idGuia"]) if g["tipoGuia"] == "SOLICITACAO_INTERNACAO" else None
+            ig.gravar(cur, sid, ig.familia(p, g, por_num, por_benef, det))
+            conn.commit()
+            resumo["familias"] += 1
         return
     resumo["acompanhadas"] += 1
     if mover:
@@ -273,7 +295,8 @@ def _acompanhar(conn, cur, p, r, por_num, por_benef, resumo):
         conn.commit()
         return
     sit = g["situacaoAtual"]
-    det = p.guia_spsadt(g["idGuia"]) if g["tipoGuia"] == "SP_SADT" else None
+    det = (p.guia_spsadt(g["idGuia"]) if g["tipoGuia"] == "SP_SADT" else
+           ig.internacao(p, g["idGuia"]) if g["tipoGuia"] == "SOLICITACAO_INTERNACAO" else None)
     para = _destino(sit, det)
     nota = ""
     if sit == "CANCELADA":
@@ -292,6 +315,13 @@ def _acompanhar(conn, cur, p, r, por_num, por_benef, resumo):
             para = None  # não manda para Pendente: a autorização pode estar seguindo em outra guia
     if status == PENDENTE and para == PENDENTE:
         para = None
+    geral = bool(r.get("geral"))
+    if geral:
+        # Geral (NEOH): de NA OPERADORA só para AUTORIZADO ou NEGADO; exigência e cancelada ficam e aparecem na tela.
+        para = {AUTORIZADA: AUTORIZADA, AUTORIZADA_PARCIAL: AUTORIZADA, NEGADA: NEGADA}.get(para)
+    # Internação/SP-SADT com as guias de OPME e de medicamento ligadas: grava para a tela e segura a autorização.
+    fam = ig.familia(p, g, por_num, por_benef, det if g["tipoGuia"] == "SOLICITACAO_INTERNACAO" else None)
+    ig.gravar(cur, sid, fam)
     # OPME: só autoriza quando a SP/SADT e o OPME estiverem autorizados.
     go, opme = None, (_opme_vivo(cur, sid) if para in (AUTORIZADA, AUTORIZADA_PARCIAL) or sit in SIT_AUTORIZADA else None)
     if opme:
@@ -316,6 +346,27 @@ def _acompanhar(conn, cur, p, r, por_num, por_benef, resumo):
                 return
             if go["situacaoAtual"] == "AUTORIZADA_PARCIALMENTE":
                 para = AUTORIZADA_PARCIAL
+    elif para in (AUTORIZADA, AUTORIZADA_PARCIAL):
+        # Sem pedido de OPME no SGI: valem as guias de OPME e de medicamento ligadas à internação no portal.
+        pend = ig.pendentes_da_familia(fam)
+        if pend:
+            lista = "; ".join(f"{ig.NOME_TIPO[x['tipo']]} {x['guia']} {sit_nome(x['situacao'])}" for x in pend)
+            txt = f"{'Internação' if g['tipoGuia'] == 'SOLICITACAO_INTERNACAO' else 'SP/SADT'} {num} {sit_nome(sit)} no portal; " \
+                  f"aguardando {lista}. A guia vai para Autorizada quando sair."
+            cur.execute("SELECT Etapa, Mensagem FROM irh_portal WHERE SolicitacaoID = %s", (sid,))
+            antes = cur.fetchone() or {}
+            if mover and (antes.get("Etapa"), antes.get("Mensagem")) != ("aguardando_opme", txt):
+                _comentar(cur, sid, f"Portal IRH Sassepe — {txt}")
+            _registrar(cur, sid, "aguardando_opme", txt, guia=num, situacao=sit,
+                       guia_opme=pend[0]["guia"], situacao_opme=pend[0]["situacao"])
+            conn.commit()
+            resumo["aguardando_opme"] += 1
+            return
+        if not geral and any(x["tipo"] in (ig.OPME, ig.MEDICAMENTO) and x["situacao"] == "AUTORIZADA_PARCIALMENTE"
+                             for x in fam):
+            para = AUTORIZADA_PARCIAL
+        go = next((x for x in fam if x["tipo"] == ig.OPME), None)
+        go = {"numeroGuia": go["guia"], "situacaoAtual": go["situacao"]} if go else None
     gop = {"guia_opme": go["numeroGuia"] if go else None, "situacao_opme": go["situacaoAtual"] if go else None}
     if not para or para == status:
         _registrar(cur, sid, "acompanhando", nota or f"Portal: guia {num} {sit_nome(sit)}.", guia=num, situacao=sit, **gop)
@@ -332,7 +383,7 @@ def _acompanhar(conn, cur, p, r, por_num, por_benef, resumo):
         return
     if para in (AUTORIZADA, AUTORIZADA_PARCIAL):
         operadora.salvar(cur, sid, num, g.get("senha") or num, USUARIO)
-    erro = _mover(cur, sid, status, para, comentario)
+    erro = _mover(cur, sid, status, para, comentario, geral=geral)
     if not erro:
         # Sempre comenta na etapa nova (o "Comentar (n)" do card): quem abre a guia vê que a mudança foi automática.
         _comentar(cur, sid, _texto_mudanca(num, sit, g, status, para, _nome_status, cur, go=go, nota=nota, motivo=motivo, det=det))
@@ -344,6 +395,98 @@ def _acompanhar(conn, cur, p, r, por_num, por_benef, resumo):
         resumo["nao_movidas"].append(f"{sid}: {erro}")
     else:
         resumo["movidas"].append(f"{sid}: {_nome_status(cur, status)} -> {_nome_status(cur, para)} (guia {num})")
+
+
+def _cpfs_mv(pacientes):
+    """{CD_PACIENTE: dígitos do CPF} no MV."""
+    cods = sorted({int(x) for x in pacientes if str(x or "").isdigit()})
+    if not cods:
+        return {}
+    from conexao_mv import fetch_all
+    out = {}
+    for i in range(0, len(cods), 900):
+        for x in fetch_all(f"SELECT CD_PACIENTE, NR_CPF FROM DBAMV.PACIENTE WHERE CD_PACIENTE IN "
+                           f"({','.join(map(str, cods[i:i + 900]))})"):
+            if x.get("NR_CPF"):
+                out[x["CD_PACIENTE"]] = re.sub(r"\D", "", str(x["NR_CPF"]))
+    return out
+
+
+def _carteirinha_neoh(cur, sid):
+    """Carteirinha anotada na migração do NEOH ("Dados do pedido no NEOH — … Carteirinha: X"), só dígitos."""
+    cur.execute("""SELECT sc.ComentarioTexto t FROM statuscomentario sc
+                     JOIN autorizacaostatushistorico h ON h.StatusHistoricoID = sc.StatusHistoricoID
+                    WHERE h.SolicitacaoID = %s AND sc.ComentarioTexto LIKE %s LIMIT 1""", (sid, "%Carteirinha:%"))
+    r = cur.fetchone()
+    m = re.search(r"Carteirinha:\s*([^·]+)", r["t"]) if r else None
+    return re.sub(r"\D", "", m.group(1)) if m else ""
+
+
+def _ligar_geral(conn, cur, p, sem_num, lista, resumo):
+    """Liga a guia do Geral sem Nº do pedido à SOLICITACAO_INTERNACAO do portal: mesmo CPF (MV) ou carteirinha
+    (NEOH), aberta a partir de 15 dias antes, ainda sem dono no SGI e com um procedimento do mesmo TUSS.
+    Uma candidata só: grava o Nº do pedido (com SASSEPE_MOVER) e comenta. Várias ou nenhuma: fica para a equipe,
+    com as candidatas na tela de OPME e Medicamentos. Devolve as guias ligadas, prontas para o acompanhamento."""
+    mover = chave("SASSEPE_MOVER")
+    cpf = _cpfs_mv(r["PacienteID"] for r in sem_num)
+    cur.execute("SELECT NumeroPedido FROM solicitacao_operadora WHERE NumeroPedido IS NOT NULL AND NumeroPedido <> ''")
+    donas = {_numero(x["NumeroPedido"]) for x in cur.fetchall()} - {None}
+    cache = {}
+
+    def codigos(x):
+        if x["idGuia"] not in cache:
+            procs = p._get(f"{ig.INTERNACAO_API}/v2/internacao/{x['idGuia']}/procedimentos") or []
+            cache[x["idGuia"]] = {str((i.get("procedimento") or {}).get("codigoProcedimento")) for i in procs}
+        return cache[x["idGuia"]]
+
+    ligadas, achadas = [], []
+    if mover:
+        cur.execute("SET @usuario_id = %s", (_usuario_automacao(cur),))
+    for r in sem_num:
+        sid = r["SolicitacaoID"]
+        cart = _carteirinha_neoh(cur, sid)
+        c = cpf.get(int(r["PacienteID"])) if str(r.get("PacienteID") or "").isdigit() else None
+        sol = {"SolicitacaoID": sid, "Data": r.get("Data"),
+               "TUSS": {t.strip() for t in (r.get("TUSS") or "").split(",") if t.strip()},
+               "CPF": {x for x in (c, cart) if x}, "Carteira": {cart} if cart else set()}
+        if sol["CPF"] and sol["TUSS"]:
+            achadas.append((r, ig.candidatas(cur, sol, lista, codigos, donas)))
+    # A mesma internação como única candidata de duas guias do SGI: nenhuma é ligada sozinha.
+    unicas = {}
+    for r, cands in achadas:
+        if len(cands) == 1:
+            unicas.setdefault(cands[0]["numeroGuia"], []).append(r["SolicitacaoID"])
+    for r, cands in achadas:
+        sid = r["SolicitacaoID"]
+        if len(cands) == 1 and len(unicas[cands[0]["numeroGuia"]]) > 1:
+            outras = ", ".join(x for x in unicas[cands[0]["numeroGuia"]] if x != sid)
+            _registrar(cur, sid, "ligar", f"A internação {cands[0]['numeroGuia']} do portal serve para esta guia e "
+                                          f"para {outras}. Informe o Nº do pedido no card da certa.")
+            resumo["ligar_manual"] += 1
+            conn.commit()
+            continue
+        if len(cands) == 1:
+            x = cands[0]
+            txt = (f"Internação {x['numeroGuia']} do portal ligada a esta guia (mesmo paciente e procedimento, "
+                   f"{sit_nome(x['situacaoAtual'])}).")
+            if mover:
+                operadora.salvar(cur, sid, x["numeroGuia"], r.get("NumeroAutorizacao"), USUARIO)
+                _comentar(cur, sid, f"Portal IRH Sassepe — {txt} O SGI passou a acompanhá-la.")
+                _registrar(cur, sid, "acompanhando", txt, guia=x["numeroGuia"], situacao=x["situacaoAtual"])
+                r["NumeroPedido"] = x["numeroGuia"]
+                ligadas.append(r)
+            else:
+                _registrar(cur, sid, "ligar", txt + " (SASSEPE_MOVER desligado: não gravado.)",
+                           guia=x["numeroGuia"], situacao=x["situacaoAtual"])
+            resumo["ligadas"].append(f"{sid}: {x['numeroGuia']}")
+        elif len(cands) > 1:
+            lista_c = ", ".join(f"{x['numeroGuia']} ({sit_nome(x['situacaoAtual'])}, {str(x.get('data'))[:10]})"
+                                for x in cands)
+            _registrar(cur, sid, "ligar", f"Mais de uma internação no portal pode ser desta guia: {lista_c}. "
+                                          f"Informe o Nº do pedido no card.")
+            resumo["ligar_manual"] += 1
+        conn.commit()
+    return ligadas
 
 
 def _validade(det):
@@ -379,26 +522,35 @@ def _texto_mudanca(num, sit, g, de, para, nome_status, cur, go=None, nota="", mo
 
 def _rodar():
     from app.utils.sassepe_portal import PortalErro, sessao
-    resumo = {"acompanhadas": 0, "aguardando_opme": 0, "movidas": [], "moveria": [], "nao_movidas": [], "erros": 0,
-              "inicio": datetime.now()}
+    resumo = {"acompanhadas": 0, "aguardando_opme": 0, "familias": 0, "ligadas": [], "ligar_manual": 0,
+              "movidas": [], "moveria": [], "nao_movidas": [], "erros": 0, "inicio": datetime.now()}
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True, buffered=True)
     try:
         garantir(cur)
         conn.commit()
-        guias = [r for r in _guias_sga(cur) if _numero(r["NumeroPedido"])]
-        if not guias:
+        todas = _guias_sga(cur)
+        guias = [r for r in todas if _numero(r["NumeroPedido"])]
+        # Geral sem Nº do pedido (o NEOH não guardava): tenta ligar à internação do portal.
+        sem_num = [r for r in todas if r["geral"] and not _numero(r["NumeroPedido"])]
+        if not guias and not sem_num:
             return resumo
         alvo = {_numero(r["NumeroPedido"]) for r in guias}
-        mais_antiga = min((r["Data"] for r in guias if r["Data"]), default=datetime.now())
+        mais_antiga = min((r["Data"] for r in guias + sem_num if r["Data"]), default=datetime.now())
         corte = (mais_antiga - timedelta(days=60)).strftime("%Y-%m-%d")
         with sessao() as p:
-            lista = p.historico(parar=lambda t: alvo <= {x["numeroGuia"] for x in t} and
-                                len(t) >= 300, antes_de=corte)
+            lista = p.historico(parar=None if sem_num else (lambda t: alvo <= {x["numeroGuia"] for x in t} and
+                                                            len(t) >= 300), antes_de=corte)
             por_num = {x["numeroGuia"]: x for x in lista}
             por_benef = {}
             for x in lista:
                 por_benef.setdefault(x.get("codBeneficiario"), []).append(x)
+            if sem_num:
+                try:
+                    guias += _ligar_geral(conn, cur, p, sem_num, lista, resumo)
+                except Exception as e:
+                    conn.rollback()
+                    print(f"[IRH_PORTAL] ligar Geral: {type(e).__name__}: {str(e)[:200]}")
             for r in guias:
                 try:
                     _acompanhar(conn, cur, p, r, por_num, por_benef, resumo)

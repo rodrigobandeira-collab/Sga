@@ -331,6 +331,8 @@ def create_app(config_class=Config):
     # /health/live e /health/ready, sem login, para o monitoramento.
     from app.routes import saude
     app.register_blueprint(saude.bp)
+    from app.routes import irh as _irh
+    app.register_blueprint(_irh.bp)
     
     # Garante tabelas essenciais (perfil_modulo para menus por perfil)
     try:

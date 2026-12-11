@@ -190,7 +190,13 @@ def bloqueio_da_guia(cur, solicitacao_id):
 
 # --------------------------------------------------------------------------- movimentação
 
-def _permitido(cur, de, para):
+def _permitido(cur, de, para, geral=False):
+    if geral:  # Geral: as passagens do NEOH (app/utils/fluxo_geral.py)
+        try:
+            from app.utils import fluxo_geral
+            return para in (fluxo_geral.transicoes(cur).get(de) or [])
+        except Exception:
+            return False
     try:
         from app.utils import fluxo
         cur.execute("SELECT 1 FROM status_transicao WHERE StatusOrigemID=%s AND StatusDestinoID=%s AND Modo=%s LIMIT 1",
@@ -206,11 +212,11 @@ def _nome_status(cur, st):
     return r["StatusNome"] if r else str(st)
 
 
-def _mover(cur, sid, de, para, comentario, automacao=False):
+def _mover(cur, sid, de, para, comentario, automacao=False, geral=False):
     """Move como a tela (histórico + autorizacao + agendamentos), com o comentário da automação.
     automacao=True: a auditoria (gravada pelos gatilhos com @usuario_id) sai no nome da Automação Saúde Recife,
     e não como "Sistema"."""
-    if not _permitido(cur, de, para):
+    if not _permitido(cur, de, para, geral):
         return f"o fluxo não permite ir de {_nome_status(cur, de)} para {_nome_status(cur, para)}"
     from app.utils import operadora
     msg = operadora.checar(cur, sid, para)

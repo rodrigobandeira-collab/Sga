@@ -80,7 +80,7 @@ def bloquear():
         pass
 
     # Automações dos portais nunca ligam, qualquer que seja o .env herdado.
-    for var in ("SR_PORTAL_AUTOMACAO", "SR_PORTAL_PEDIR", "SASSEPE_AUTOMACAO", "SASSEPE_MOVER",
+    for var in ("SR_PORTAL_AUTOMACAO", "SR_PORTAL_PEDIR", "SASSEPE_AUTOMACAO", "SASSEPE_MOVER", "SASSEPE_GERAL",
                 "MEDSENIOR_AUTOMACAO", "MEDSENIOR_MOVER", "SGC_TREINAMENTO"):
         os.environ[var] = "0"
 

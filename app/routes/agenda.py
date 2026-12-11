@@ -1703,12 +1703,36 @@ def acao_agenda(id):
         # O botão bloqueado no card é conveniência; a regra tem de valer aqui.
         # Um POST direto (ou uma tela aberta desde antes de concluir) passaria
         # pela tela e reabriria um atendimento encerrado.
-        cur.execute("""SELECT StatusAgendamento, NovoAgendamentoID
+        cur.execute("""SELECT StatusAgendamento, NovoAgendamentoID, DevolvidoEm, SolicitacaoID, DataAgendamento
                          FROM agendamentos WHERE AgendamentoID=%s""", (id,))
         atual = cur.fetchone() or {}
         if _ag_status(atual) in ("Concluído", "Reagendado"):
             flash("Atendimento já encerrado: não é possível alterá-lo.", "danger")
             return redirect(request.referrer or url_for("agenda.agenda"))
+
+        # Baixa num atendimento que o sistema já devolveu por falta de baixa (11/12/2026: a M98562 teve o
+        # "Realizado" dado no atendimento de 01/12, devolvido em 03/12, e a etapa não andou). Realizado vale
+        # enquanto a guia ainda está na agenda (Solicitação Agendada ou Faltou): a devolução deste é desfeita
+        # para o desfecho mover a guia, e os agendamentos abertos depois dele são cancelados — senão voltariam
+        # a devolver a guia por falta de baixa. Com a guia já em outra etapa, recusa: não mudaria nada.
+        if atual.get("DevolvidoEm") and novo == "Realizado":
+            cur.execute("""SELECT StatusID FROM autorizacaostatushistorico WHERE SolicitacaoID=%s
+                            ORDER BY StatusHistoricoID DESC LIMIT 1""", (atual["SolicitacaoID"],))
+            etapa = (cur.fetchone() or {}).get("StatusID")
+            quando = atual["DataAgendamento"].strftime("%d/%m/%Y %H:%M") if atual.get("DataAgendamento") else ""
+            if etapa not in (2, 18):
+                flash(f"O atendimento de {quando} já tinha sido devolvido e a guia seguiu para outra etapa: "
+                      f"dar baixa nele não muda nada. Use o atendimento atual da guia.", "danger")
+                return redirect(request.referrer or url_for("agenda.agenda"))
+            cur.execute("UPDATE agendamentos SET DevolvidoEm=NULL, DevolvidoMotivo=NULL WHERE AgendamentoID=%s", (id,))
+            cur.execute("""UPDATE agendamentos SET StatusAgendamento='Cancelado', DevolvidoEm=NOW(),
+                                  DevolvidoMotivo='substituido'
+                            WHERE SolicitacaoID=%s AND AgendamentoID<>%s AND DevolvidoEm IS NULL
+                              AND DataAgendamento > %s""",
+                        (atual["SolicitacaoID"], id, atual["DataAgendamento"]))
+            if cur.rowcount:
+                flash(f"Baixa no atendimento de {quando}: {cur.rowcount} agendamento(s) posterior(es) da guia "
+                      f"cancelado(s).")
 
         cur.execute("UPDATE agendamentos SET StatusAgendamento=%s WHERE AgendamentoID=%s",
                     (novo, id))

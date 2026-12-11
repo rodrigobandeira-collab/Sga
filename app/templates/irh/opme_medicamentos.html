@@ -1,0 +1,86 @@
+{% extends "base_sga.html" %}
+{% set active = 'irh_opme' %}
+{% block title %}OPME e Medicamentos (IRH) · SGI Saúde Integrada{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-opme.css', v='20261204c') }}">
+<style>
+  .irh-abas { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 12px; }
+  .irh-abas a { padding: 6px 12px; border: 1px solid var(--border, #d3d8de); border-radius: 999px; text-decoration: none;
+                color: inherit; font-size: 13px; background: #fff; }
+  .irh-abas a.is-active { border-color: #0f6e84; color: #0f6e84; font-weight: 600; }
+  .irh-abas b { margin-left: 4px; }
+  .irh-guia { display: block; margin: 0 0 4px; }
+  .irh-guia small { display: block; color: #4f5965; }
+  .irh-alerta { color: #8a5300; background: #fdf3e1; border-radius: 4px; padding: 4px 6px; margin: 2px 0; font-size: 12.5px; }
+  .irh-nota { color: #4f5965; font-size: 12.5px; }
+  .op-tabela td { vertical-align: top; }
+</style>
+{% endblock %}
+
+{% macro guia(g) %}
+<span class="irh-guia">
+  <strong>{{ g.Guia }}</strong> <span class="chip chip--{{ variante(g.Situacao) }}">{{ sit(g.Situacao) }}</span>
+  {% if g.DataPedido %}<small>pedida em {{ g.DataPedido.strftime('%d/%m/%Y %H:%M') }}</small>{% endif %}
+  {% if g.Itens %}<small>{{ g.Itens }}</small>{% endif %}
+</span>
+{% endmacro %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div>
+      <h1 class="page-title">OPME e Medicamentos (IRH)</h1>
+      <div class="page-counters">
+        <span>Guias do IRH Sassepe com a internação (Geral) ou a SP/SADT (Oftalmo) e as guias de OPME e de medicamento ligadas a ela no portal.</span>
+      </div>
+    </div>
+  </div>
+  <form class="filters" method="get">
+    <input type="hidden" name="aba" value="{{ aba }}">
+    <input type="text" name="q" class="field field--grow" value="{{ q }}" placeholder="Buscar paciente, guia do SGI ou nº de guia do portal">
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+<nav class="irh-abas" aria-label="Filtro">
+  {% for k, nome in abas %}
+  <a href="?aba={{ k }}{{ '&q=' ~ (q|urlencode) if q }}" class="{{ 'is-active' if k == aba }}">{{ nome }}<b>{{ contagem.get(k, 0) }}</b></a>
+  {% endfor %}
+</nav>
+<p class="irh-nota">Regra do IRH: OPME e medicamento podem ser pedidos no mesmo dia da internação, antes da autorização, mas
+  cada um com o nº da guia de internação; o medicamento vai em guia separada do OPME. A guia só vai para Autorizada
+  quando o OPME e o medicamento pedidos também estiverem autorizados. Atualizado pela automação do IRH a cada 30 minutos.</p>
+
+{% if not linhas %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhuma guia neste filtro</div>
+  <p class="empty__text">Escolha outro filtro acima ou ajuste a busca.</p>
+</div>
+{% else %}
+<div class="op-tabela-wrap">
+<table class="op-tabela">
+  <thead><tr><th>Paciente</th><th>Etapa no SGI</th><th>Guia principal</th><th>OPME</th><th>Medicamento</th><th>Alertas</th></tr></thead>
+  <tbody>
+  {% for r in linhas %}
+    <tr>
+      <td><strong>{{ r.PacienteNome }}</strong>
+        <small>{{ r.SolicitacaoID }}{{ ' · pront. ' ~ r.PacienteID if r.PacienteID }} · {{ 'Geral' if r.geral else 'Oftalmo' }}</small>
+        <small>{{ r.MedicoNome or '' }}</small></td>
+      <td>{{ r.Etapa or '—' }}
+        {% if r.lido %}<small>lido em {{ r.lido.strftime('%d/%m %H:%M') }}</small>{% endif %}</td>
+      <td>{% if r.principal %}<small>{{ 'Internação' if r.principal.Tipo == 'internacao' else 'SP/SADT' }}</small>{{ guia(r.principal) }}
+          {% elif r.NumeroPedido %}{{ r.NumeroPedido }}<small>ainda não lida no portal</small>
+          {% else %}<span class="chip chip--warn">sem Nº do pedido</span>{% endif %}</td>
+      <td>{% for g in r.opme %}{{ guia(g) }}{% else %}<span class="irh-nota">nenhuma</span>{% endfor %}</td>
+      <td>{% for g in r.med %}{{ guia(g) }}{% else %}<span class="irh-nota">nenhuma</span>{% endfor %}</td>
+      <td>{% for a in r.alertas %}<div class="irh-alerta">{{ a }}</div>{% endfor %}
+          {% if r.Acomp in ('aguardando_opme', 'ligar', 'erro') and r.Mensagem %}<div class="irh-nota">{{ r.Mensagem }}</div>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

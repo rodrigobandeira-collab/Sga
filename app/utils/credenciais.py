@@ -40,6 +40,8 @@ INTEGRACOES = {
               "Lê o portal a cada 30 minutos (6h às 22h). O portal do Sassepe só é lido; nada é enviado a ele."),
              ("SASSEPE_MOVER", "Atualizar o SGI",
               "Move as etapas conforme a situação no portal, grava números, comentários e trava de OPME. Desligada, só registra o que faria."),
+             ("SASSEPE_GERAL", "Acompanhar o Geral (internação)",
+              "Acompanha também as cirurgias do Geral: liga a guia sem Nº do pedido à internação do portal (mesmo CPF e procedimento, uma só candidata), lê a internação com as guias de OPME e de medicamento ligadas a ela e move NA OPERADORA para AUTORIZADO ou NEGADO."),
          ]},
     61: {"chave": "medsenior", "portal": "Portal do credenciado MedSênior (TopSaúde)",
          "env": ("MEDSENIOR_LOGIN", "MEDSENIOR_SENHA"), "url": "https://ptlmedsenior.topsaude.com.br/PortalCredenciado",
