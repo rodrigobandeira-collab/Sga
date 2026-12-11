@@ -1,9 +1,10 @@
 {% extends "base_sga.html" %}
 {% set active = 'painel_etapas' %}
-{% block title %}Painel por etapa · SGA Max Day{% endblock %}
+{% block title %}Painel por etapa · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/filtro-multi.css', v='20261203a') }}">
 {% endblock %}
 
 {% block header %}
@@ -48,36 +49,37 @@
 {% block content %}
 <form class="filtros-card" id="filtros" method="get" action="{{ url_for('painel.etapas') }}">
   <input type="hidden" name="escopo" value="{{ escopo }}">
-  {% if visao == 'atual' %}<input type="hidden" name="visao" value="atual">{% endif %}
+  {# Status atual é o padrão; o histórico precisa ir junto ao filtrar. #}
+  {% if visao == 'periodo' %}<input type="hidden" name="visao" value="periodo">{% endif %}
   <div class="filtros-card__grid">
     <label class="fld">
       <span class="fld__label">Médico</span>
-      <select class="field" name="medico">
+      <select class="field js-multi" name="medico" multiple data-todos="Todos" data-rotulo="Médicos" aria-label="Médicos">
         <option value="">Todos</option>
-        {% for m in medicos %}<option value="{{ m.id }}" {% if query.medico == m.id %}selected{% endif %}>{{ m.nome }}</option>{% endfor %}
+        {% for m in medicos %}<option value="{{ m.id }}" {% if m.id in (query.medico or []) %}selected{% endif %}>{{ m.nome }}</option>{% endfor %}
       </select>
     </label>
     <label class="fld">
       <span class="fld__label">Convênio</span>
-      <select class="field" name="convenio">
+      <select class="field js-multi" name="convenio" multiple data-todos="Todos" data-rotulo="Convênios" aria-label="Convênios">
         <option value="">Todos</option>
-        {% for c in convenios %}<option value="{{ c.id }}" {% if query.convenio == c.id %}selected{% endif %}>{{ c.nome }}</option>{% endfor %}
+        {% for c in convenios %}<option value="{{ c.id }}" {% if c.id in (query.convenio or []) %}selected{% endif %}>{{ c.nome }}</option>{% endfor %}
       </select>
     </label>
     {% if empresas %}
     <label class="fld">
       <span class="fld__label">Empresa</span>
-      <select class="field" name="empresa">
+      <select class="field js-multi" name="empresa" multiple data-todos="Todas" data-rotulo="Empresas" aria-label="Empresas">
         <option value="">Todas</option>
-        {% for e in empresas %}<option value="{{ e.id }}" {% if query.empresa == e.id %}selected{% endif %}>{{ e.nome }}</option>{% endfor %}
+        {% for e in empresas %}<option value="{{ e.id }}" {% if e.id in (query.empresa or []) %}selected{% endif %}>{{ e.nome }}</option>{% endfor %}
       </select>
     </label>
     {% endif %}
     <label class="fld">
       <span class="fld__label">Marca</span>
-      <select class="field" name="marca">
+      <select class="field js-multi" name="marca" multiple data-todos="Todas" data-rotulo="Marcas" aria-label="Marcas">
         <option value="">Todas</option>
-        {% for m in marcas %}<option value="{{ m.id }}" {% if query.marca == m.id %}selected{% endif %}>{{ m.nome }}</option>{% endfor %}
+        {% for m in marcas %}<option value="{{ m.id }}" {% if m.id in (query.marca or []) %}selected{% endif %}>{{ m.nome }}</option>{% endfor %}
       </select>
     </label>
     {% if visao != 'atual' %}
@@ -117,7 +119,7 @@
       {% endfor %}
     </div>
     {% endif %}
-    <a class="link-btn" href="{{ url_for('painel.etapas', visao='atual') if visao == 'atual' else url_for('painel.etapas') }}">Limpar filtros</a>
+    <a class="link-btn" href="{{ url_for('painel.etapas') if visao == 'atual' else url_for('painel.etapas', visao='periodo') }}">Limpar filtros</a>
     <button type="submit" class="btn btn--primary">Filtrar</button>
   </div>
 </form>
@@ -133,4 +135,5 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/painel.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/filtro-multi.js', v='20261203a') }}" defer></script>
 {% endblock %}

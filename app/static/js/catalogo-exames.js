@@ -1,5 +1,5 @@
 /* =============================================================================
-   SGA — Catálogo de exames
+   SGI — Catálogo de exames
    -----------------------------------------------------------------------------
    Regra do produto (handoff_exames/README.md):
      - ABRIR o painel nunca cria regra. Clicar na linha só mostra os convênios.

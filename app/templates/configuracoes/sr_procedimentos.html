@@ -1,0 +1,174 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'sr_procedimentos' %}
+{% block title %}Saúde Recife: procedimentos · SGI Saúde Integrada{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-convenios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-tipos-anexo.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+<style>
+  .srp-bloco { margin-bottom: 22px; }
+  .srp-bloco h2 { font-size: 14px; margin: 0 0 4px; }
+  .srp-dica { font-size: 12.5px; color: var(--label, #6b7480); margin: 0 0 10px; }
+  .srp-tab { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface, #fff);
+             border: 1px solid var(--border, #e3e6ea); border-radius: 10px; overflow: hidden; }
+  .srp-tab th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--label, #6b7480);
+                padding: 8px 10px; background: #f7f8fa; border-bottom: 1px solid var(--border, #e3e6ea); }
+  .srp-tab td { padding: 8px 10px; border-top: 1px solid #f0f1f3; vertical-align: middle; }
+  .srp-tab .mono { font-family: ui-monospace, monospace; }
+  .srp-off td { opacity: .55; }
+  .srp-falta { background: #fffaf0; }
+  .srp-guias { font-size: 11.5px; color: var(--label, #6b7480); }
+  .srp-input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--border, #d6dae0); border-radius: 7px; font: inherit; }
+  .srp-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .srp-sug button { border: 1px solid #b9cbe0; background: #eef5ff; color: #23466e; border-radius: 999px; padding: 3px 10px;
+                    font-size: 12px; cursor: pointer; text-align: left; }
+  .srp-sug button:hover { background: #dceafc; }
+  .srp-msg { font-size: 12.5px; margin-top: 6px; }
+  .srp-msg--erro { color: #af2c1f; }
+  .srp-vazio { padding: 14px; font-size: 13px; color: var(--label, #6b7480); text-align: center; }
+  .srp-acoes { display: flex; gap: 6px; justify-content: flex-end; }
+</style>
+{% endblock %}
+
+{% block header %}{% endblock %}
+
+{% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Integrações</span>
+    <h1 class="cf-topo__titulo">Saúde Recife: procedimentos</h1>
+    <p class="cf-topo__desc">De-para do código TUSS da guia para o código da tabela do Saúde Recife. A automação só pede no portal
+      o procedimento que está aqui; ao cadastrar, as guias que esperam em Pré Autorização são pedidas na próxima rodada (até 30 min).</p>
+  </div>
+</header>
+<div class="cf-corpo">
+
+<section class="srp-bloco">
+  <h2>Falta o código ({{ faltam|length }})</h2>
+  <p class="srp-dica">TUSS das guias do Saúde Recife em Pré Autorização ou Pendente que ainda não têm código. Quando o TUSS já foi pedido
+    antes no portal (pela automação ou à mão) sempre com o mesmo código, a automação grava esse código sozinha.
+    {% if pode_editar %}"Buscar no portal" procura o TUSS e o nome na tabela do Saúde Recife (só consulta, leva até 1 minuto); clique numa sugestão para preencher.{% endif %}</p>
+  <table class="srp-tab">
+    <thead><tr><th style="width:110px">TUSS</th><th>Procedimento (na guia)</th><th style="width:190px">Código Saúde Recife</th>
+      <th style="width:90px">Anestesia</th><th style="width:220px"></th></tr></thead>
+    <tbody>
+    {% for f in faltam %}
+      <tr class="srp-falta" data-tuss="{{ f.CodigoTUSS }}" data-nome="{{ f.Procedimento or '' }}">
+        <td class="mono">{{ f.CodigoTUSS }}</td>
+        <td>{{ f.Procedimento or '—' }}<div class="srp-guias">{{ f.Qtd }} guia{{ 's' if f.Qtd != 1 }}: {{ f.Guias }}</div>
+            {# Códigos que pedidos anteriores no portal usaram para este TUSS (quando divergem; se todos usaram o
+               mesmo, a automação já grava sozinha). Clicar preenche, como as sugestões da busca. #}
+            <div class="srp-sug"{% if not f.Anteriores %} hidden{% endif %}>{% for a in f.Anteriores %}<button type="button" data-codigo="{{ a.codigo }}" data-desc="{{ a.descricao }}" title="Usado antes nas guias {{ a.guias|join(', ') }}">Usado antes: {{ a.codigo }} · {{ a.descricao }} ({{ a.guias|length }} guia{{ 's' if a.guias|length != 1 }})</button>{% endfor %}</div><div class="srp-msg" hidden></div></td>
+        <td>{% if pode_editar %}<input class="srp-input srp-codigo" inputmode="numeric" placeholder="código">{% else %}—{% endif %}</td>
+        <td>{% if pode_editar %}<label><input type="checkbox" class="srp-anest" checked> sim</label>{% endif %}</td>
+        <td>{% if pode_editar %}<div class="srp-acoes">
+          <button type="button" class="btn btn--sm srp-buscar">Buscar no portal</button>
+          <button type="button" class="btn btn--sm btn--primary srp-salvar">Salvar</button></div>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="srp-vazio">Nenhuma guia parada por falta de código.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="srp-bloco">
+  <h2>Cadastrados ({{ itens|length }})</h2>
+  <p class="srp-dica">Procedimento unilateral pedido em ambos os olhos (AO) vai marcado como bilateral no portal. Guia com mais de um
+    procedimento é pedida com todos na mesma guia.</p>
+  <table class="srp-tab">
+    <thead><tr><th style="width:110px">TUSS</th><th style="width:150px">Código Saúde Recife</th><th>Descrição</th>
+      <th style="width:90px">Anestesia</th><th style="width:70px">Guias</th><th style="width:80px">Ativo</th><th style="width:90px"></th></tr></thead>
+    <tbody>
+    {% for i in itens %}
+      <tr class="{{ 'srp-off' if not i.Ativo }}" data-tuss="{{ i.CodigoTUSS }}" data-nome="{{ i.Descricao or '' }}">
+        <td class="mono">{{ i.CodigoTUSS }}</td>
+        <td>{% if pode_editar %}<input class="srp-input srp-codigo" value="{{ i.CodigoSR }}" inputmode="numeric">{% else %}<span class="mono">{{ i.CodigoSR }}</span>{% endif %}</td>
+        <td>{% if pode_editar %}<input class="srp-input srp-desc" value="{{ i.Descricao or '' }}">{% else %}{{ i.Descricao or '—' }}{% endif %}</td>
+        <td><label><input type="checkbox" class="srp-anest" {{ 'checked' if i.Anestesia }} {{ '' if pode_editar else 'disabled' }}> sim</label></td>
+        <td>{{ i.Guias }}</td>
+        <td><label><input type="checkbox" class="srp-ativo" {{ 'checked' if i.Ativo }} {{ '' if pode_editar else 'disabled' }}> sim</label></td>
+        <td>{% if pode_editar %}<button type="button" class="btn btn--sm srp-salvar">Salvar</button>{% endif %}<div class="srp-msg" hidden></div></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="srp-vazio">Nenhum procedimento cadastrado.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+</div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  function url(p) { return window.SGA_URL ? window.SGA_URL(p) : p; }
+  function msg(tr, texto, erro) {
+    var m = tr.querySelector('.srp-msg'); if (!m) return;
+    m.textContent = texto; m.hidden = !texto; m.classList.toggle('srp-msg--erro', !!erro);
+  }
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+
+  document.addEventListener('click', function (ev) {
+    var tr = ev.target.closest('tr[data-tuss]'); if (!tr) return;
+    var sug = ev.target.closest('.srp-sug button');
+    if (sug) {
+      tr.querySelector('.srp-codigo').value = sug.dataset.codigo;
+      tr.dataset.desc = sug.dataset.desc;
+      msg(tr, 'Código ' + sug.dataset.codigo + ' escolhido. Confira e salve.');
+      return;
+    }
+    if (ev.target.closest('.srp-buscar')) {
+      var b = ev.target.closest('.srp-buscar'); b.disabled = true; b.textContent = 'Buscando…';
+      var nome = (tr.dataset.nome || '').replace(/[^A-Za-zÀ-ú ]/g, ' ').trim().split(/\s+/).slice(0, 2).join(' ');
+      var textos = [tr.dataset.tuss]; if (nome.length >= 4) textos.push(nome);
+      msg(tr, 'Abrindo o portal do Saúde Recife…');
+      fetch(url('/sauderecife/procedimentos/buscar'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+                                                        body: JSON.stringify({ textos: textos }) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          b.disabled = false; b.textContent = 'Buscar no portal';
+          if (!d.ok) { msg(tr, d.erro || 'Falha na busca.', true); return; }
+          var vistos = {}, h = '';
+          textos.forEach(function (t) {
+            (d.achados[t] || []).forEach(function (a) {
+              if (vistos[a.codigo]) return; vistos[a.codigo] = 1;
+              h += '<button type="button" data-codigo="' + esc(a.codigo) + '" data-desc="' + esc(a.descricao) + '">' +
+                   esc(a.codigo) + ' · ' + esc(a.descricao) + '</button>';
+            });
+          });
+          var box = tr.querySelector('.srp-sug'); box.innerHTML = h; box.hidden = !h;
+          msg(tr, h ? 'Escolha o código certo:' : 'Nada encontrado no portal para "' + textos.join('" nem "') + '". Informe o código à mão.', !h);
+        })
+        .catch(function () { b.disabled = false; b.textContent = 'Buscar no portal'; msg(tr, 'Falha na busca.', true); });
+      return;
+    }
+    if (ev.target.closest('.srp-salvar')) {
+      var desc = tr.querySelector('.srp-desc');
+      var ativo = tr.querySelector('.srp-ativo');
+      var dados = { tuss: tr.dataset.tuss, codigo_sr: tr.querySelector('.srp-codigo').value,
+                    descricao: desc ? desc.value : (tr.dataset.desc || tr.dataset.nome || ''),
+                    anestesia: tr.querySelector('.srp-anest').checked, ativo: ativo ? ativo.checked : true };
+      fetch(url('/sauderecife/procedimentos/salvar'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+                                                        body: JSON.stringify(dados) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d.ok) { msg(tr, d.erro || 'Não gravou.', true); return; }
+          msg(tr, 'Gravado.');
+          setTimeout(function () { location.reload(); }, 700);
+        })
+        .catch(function () { msg(tr, 'Não gravou.', true); });
+    }
+  });
+})();
+</script>
+{% endblock %}

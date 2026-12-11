@@ -25,8 +25,23 @@ from app.utils import mv_auth
 bp = Blueprint('auth', __name__)
 
 
+# Perfis que não veem a auditoria das guias (linha do tempo com usuários, valores antigos etc.).
+PERFIS_SEM_AUDITORIA = {12}  # Secretária de médico
+
+
+def pode_ver_auditoria():
+    try:
+        return int(session.get("perfil_id") or 0) not in PERFIS_SEM_AUDITORIA
+    except (TypeError, ValueError):
+        return True
+
+
 def init_context_processors(app):
     """Registra context processors para templates"""
+
+    @app.context_processor
+    def _ver_auditoria():
+        return {"ver_auditoria": pode_ver_auditoria()}
     
     @app.before_request
     def _aplicar_duracao_sessao():
@@ -41,6 +56,16 @@ def init_context_processors(app):
             app.permanent_session_lifetime = timedelta(days=7)
         else:
             app.permanent_session_lifetime = Config.PERMANENT_SESSION_LIFETIME
+
+    @app.before_request
+    def _exigir_troca_de_senha():
+        """Quem recebeu uma senha inicial (usuarios.TrocarSenha=1) só usa o sistema
+        depois de trocá-la em Minha conta. Sair e arquivos estáticos continuam livres."""
+        if not session.get("trocar_senha_obrigatoria"):
+            return None
+        if request.endpoint in ("auth.trocar_senha", "auth.logout", "static") or (request.endpoint or "").endswith(".static"):
+            return None
+        return redirect(url_for("auth.trocar_senha"))
 
     @app.context_processor
     def inject_user():
@@ -157,6 +182,9 @@ def _fazer_login_usuario(cursor, user, password):
         return False, "Usuário não encontrado."
     if not user.get("Ativo", 1):
         return False, "Usuário desativado."
+    # Avisos "faça login para continuar" acumulados antes de entrar (a tela de
+    # login não os mostra): sem isto apareciam todos de uma vez, logo depois do login.
+    session.pop("_flashes", None)
     session["usuario_id"] = user["UsuarioID"]
     session["perfil_id"] = user.get("PerfilID")
     session["user"] = user
@@ -299,11 +327,33 @@ def login():
             ok, err = _fazer_login_usuario(cursor, user_clean, password)
             if not ok:
                 return render_template("login.html", **_ctx_login(), erro=err or "Erro ao fazer login.")
+            # Entrada registrada para "Minha conta" (últimos acessos) e para a auditoria.
+            try:
+                from app.routes.auditoria import auditar_acao
+                ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "").split(",")[0].strip()
+                auditar_acao(modulo="Login", acao="ENTRAR", origem="SGC",
+                             descricao=f"{'Senha do MV' if via_mv else 'Senha local'}"
+                                       f"{' · ' + ip if ip else ''}")
+            except Exception as e:
+                print(f"[LOGIN] auditoria: {e}")
+
+            # Senha inicial entregue pelo administrador: troca antes de qualquer tela
+            # (o before_request _exigir_troca_de_senha segura as outras rotas).
+            session.pop("trocar_senha_obrigatoria", None)
+            if not via_mv:
+                try:
+                    cursor.execute("SELECT TrocarSenha FROM usuarios WHERE UsuarioID = %s", (user["UsuarioID"],))
+                    if (cursor.fetchone() or {}).get("TrocarSenha"):
+                        session["trocar_senha_obrigatoria"] = True
+                except Exception as e:
+                    print(f"[LOGIN] TrocarSenha: {e}")
 
             if not user.get("Nome") or not user.get("Email") or not user.get("Telefone"):
                 return redirect(url_for("auth.preencher_dados"))
 
             login_user(UsuarioLogin(user["UsuarioID"], user["Nome"], user["Email"]))
+            if session.get("trocar_senha_obrigatoria"):
+                return redirect(url_for("auth.trocar_senha"))
             return redirect(url_for("core.index"))
 
         except Exception as e:
@@ -332,22 +382,38 @@ def logout():
 @bp.route("/trocar_senha", methods=["GET", "POST"])
 @login_required
 def trocar_senha():
-    """Cada usuário troca a própria senha local (item "Trocar senha" do menu).
+    """Minha conta (item "Minha conta" do menu, antes "Trocar senha"): cada usuário
+    vê e corrige os próprios dados de contato, troca a senha local e confere o que
+    o perfil dele libera, de onde entrou por último e o que fez no sistema.
 
     Quem não tem senha local entra só com a senha do MV — essa se troca no MV,
-    e a tela apenas avisa."""
+    e a tela apenas avisa. Perfil, módulos e vínculos só um administrador muda
+    (Configurações); aqui é só consulta."""
+    import re
     from app.routes.auditoria import auditar_acao
+    from app.utils.modulos import MODULOS
     uid = session.get("usuario_id")
     if not uid:
         return redirect(url_for("auth.login"))
     db = get_mysql_connection()
     cursor = db.cursor(dictionary=True)
     erro = ok = None
+    secao = None          # qual cartão a mensagem acompanha: 'senha' ou 'dados'
     try:
-        cursor.execute("SELECT Nome, Login, SenhaHash FROM usuarios WHERE UsuarioID = %s", (uid,))
+        cursor.execute("""
+            SELECT u.Nome, u.Login, u.SenhaHash, u.Email, u.Telefone, u.UsuarioMV,
+                   p.PerfilNome, o.OrientadorNome, a.AutorizadorNome
+            FROM usuarios u
+            LEFT JOIN perfis p ON p.PerfilID = u.PerfilID
+            LEFT JOIN orientadores o ON o.OrientadorID = u.OrientadorID
+            LEFT JOIN autorizadores a ON a.AutorizadorID = u.AutorizadorID
+            WHERE u.UsuarioID = %s""", (uid,))
         user = cursor.fetchone() or {}
         tem_local = bool(user.get("SenhaHash") and user.get("Login"))
-        if request.method == "POST" and tem_local:
+        acao = request.form.get("acao") or "senha"
+
+        if request.method == "POST" and acao == "senha" and tem_local:
+            secao = "senha"
             atual = request.form.get("atual") or ""
             nova = request.form.get("nova") or ""
             confirma = request.form.get("confirma") or ""
@@ -359,21 +425,103 @@ def trocar_senha():
                 erro = "A confirmação não é igual à nova senha."
             elif nova == atual:
                 erro = "A nova senha precisa ser diferente da atual."
+            elif user.get("Login") and nova.strip().lower() == user["Login"].strip().lower():
+                erro = "A nova senha não pode ser igual ao seu usuário."
             else:
                 cursor.execute("UPDATE usuarios SET SenhaHash = %s WHERE UsuarioID = %s",
                                (generate_password_hash(nova, method="pbkdf2:sha256"), uid))
+                try:
+                    cursor.execute("UPDATE usuarios SET TrocarSenha = 0 WHERE UsuarioID = %s", (uid,))
+                except Exception as e:
+                    print(f"[TROCAR_SENHA] TrocarSenha: {e}")
                 db.commit()
+                session.pop("trocar_senha_obrigatoria", None)
                 ok = "Senha alterada. Use a nova senha no próximo login."
                 try:
                     auditar_acao(modulo="Usuarios", acao="TROCAR_SENHA",
                                  descricao=f"{user.get('Nome')} trocou a própria senha.", origem="SGC")
                 except Exception as e:
                     print(f"[TROCAR_SENHA] auditoria: {e}")
+
+        elif request.method == "POST" and acao == "dados":
+            secao = "dados"
+            nome = " ".join((request.form.get("nome") or "").split())
+            email = (request.form.get("email") or "").strip()
+            telefone = " ".join((request.form.get("telefone") or "").split())
+            digitos = re.sub(r"\D", "", telefone)
+            if not nome:
+                erro = "Informe o seu nome."
+            elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+                erro = "Informe um e-mail válido."
+            elif not 10 <= len(digitos) <= 13:
+                erro = "Informe o telefone com DDD."
+            else:
+                antes = {k: user.get(k) for k in ("Nome", "Email", "Telefone")}
+                depois = {"Nome": nome, "Email": email, "Telefone": telefone}
+                mudou = {k: {"de": antes[k], "para": v} for k, v in depois.items() if (antes[k] or "") != v}
+                if not mudou:
+                    ok = "Nada mudou nos seus dados."
+                else:
+                    cursor.execute("UPDATE usuarios SET Nome=%s, Email=%s, Telefone=%s WHERE UsuarioID=%s",
+                                   (nome, email, telefone, uid))
+                    db.commit()
+                    user.update(depois)
+                    if isinstance(session.get("user"), dict):
+                        session["user"].update(depois)
+                        session.modified = True
+                    ok = "Dados atualizados."
+                    try:
+                        auditar_acao(modulo="Usuarios", acao="MEUS_DADOS",
+                                     descricao=f"{nome} atualizou os próprios dados: {', '.join(mudou)}.",
+                                     campos=mudou, origem="SGC")
+                    except Exception as e:
+                        print(f"[MEUS_DADOS] auditoria: {e}")
+
+        elif request.method == "POST" and acao == "inicio":
+            from app.utils import tela_inicial
+            secao = "inicio"
+            rotulo = tela_inicial.salvar(uid, session.get("perfil_id"), request.form.get("tela"))
+            if rotulo is None:
+                erro = "Essa tela não está liberada para o seu perfil."
+            else:
+                ok = f"Tela inicial: {rotulo}. Vale a partir do próximo login."
+
+        # Acesso: o que o perfil libera, na ordem e com os nomes da grade de Perfis.
+        modulos = []
+        if session.get("perfil_id"):
+            cursor.execute("SELECT Modulo FROM perfil_modulo WHERE PerfilID = %s", (session["perfil_id"],))
+            meus = {r["Modulo"] for r in cursor.fetchall()}
+            modulos = [{"rotulo": r, "desc": d} for k, r, d in MODULOS if k in meus]
+        cursor.execute("SELECT MedicoNome FROM usuario_medico WHERE UsuarioID = %s ORDER BY MedicoNome", (uid,))
+        medicos = [r["MedicoNome"] for r in cursor.fetchall() if r.get("MedicoNome")]
+
+        # Entradas (gravadas a partir de 04/12/2026) e o que a pessoa fez.
+        cursor.execute("""
+            SELECT Descricao, DataHora FROM auditoria
+            WHERE UsuarioID = %s AND Modulo = 'Login' ORDER BY DataHora DESC LIMIT 6""", (uid,))
+        acessos = cursor.fetchall()
+        cursor.execute("""
+            SELECT Modulo, Acao, Descricao, SolicitacaoID, DataHora FROM auditoria
+            WHERE UsuarioID = %s AND Modulo <> 'Login' ORDER BY DataHora DESC LIMIT 12""", (uid,))
+        atividade = cursor.fetchall()
+        cursor.execute("""
+            SELECT COUNT(*) AS n FROM auditoria
+            WHERE UsuarioID = %s AND Modulo <> 'Login' AND DataHora >= NOW() - INTERVAL 30 DAY""", (uid,))
+        acoes_30d = (cursor.fetchone() or {}).get("n", 0)
+        from app.utils import tela_inicial
+        telas_inicio = tela_inicial.opcoes(session.get("perfil_id"))
+        tela_atual = tela_inicial.escolhida(uid)
     finally:
         cursor.close()
         db.close()
-    return render_template("trocar_senha.html", tem_local=tem_local, login=user.get("Login"),
-                           erro=erro, ok=ok)
+    return render_template(
+        "trocar_senha.html", user=user, tem_local=tem_local, login=user.get("Login"),
+        erro=erro, ok=ok, secao=secao, meus_modulos=modulos, medicos=medicos,
+        telas_inicio=telas_inicio, tela_atual=tela_atual,
+        marcas=session.get("marcas_permitidas") or [], acessos=acessos, atividade=atividade,
+        acoes_30d=acoes_30d, via_mv=bool(session.get("login_via_mv")),
+        manter=bool(session.get("manter_conectado")),
+        trocar_obrigatoria=bool(session.get("trocar_senha_obrigatoria")))
 
 
 @bp.route("/preencher_dados", methods=["GET", "POST"])

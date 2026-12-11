@@ -18,9 +18,14 @@
   }
   function ler(id) { try { return JSON.parse(($(id) || {}).textContent || "null"); } catch (e) { return null; } }
 
-  var dados = {};
-  (ler("qlDados") || []).forEach(function (d) { if (d) { dados[d.codigo] = d; } });
-  var rotulos = ler("qlRotulos") || {};
+  var dados = {}, rotulos = {};
+  // Relido depois que a busca troca a lista sem recarregar a página.
+  function lerDados() {
+    dados = {};
+    (ler("qlDados") || []).forEach(function (d) { if (d) { dados[d.codigo] = d; } });
+    rotulos = ler("qlRotulos") || {};
+  }
+  lerDados();
 
   // ------------------------------------------------------------ modal do paciente
   var modal = $("qlModal"), anterior = null;
@@ -28,7 +33,7 @@
     var d = dados[codigo];
     if (!d || !modal) {
       // Paciente fora da lista atual (filtro): a tela do tratamento resolve.
-      window.location.href = "/quimio/" + encodeURIComponent(codigo);
+      window.location.href = (window.SGA_URL||String)("/quimio/" + encodeURIComponent(codigo));
       return;
     }
     anterior = document.activeElement;
@@ -83,7 +88,7 @@
   function normal(t) { return (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); }
   function filtrar() {
     var t = normal(busca.value.trim()), n = 0;
-    document.querySelectorAll(".ql-linha-t").forEach(function (l) {
+    document.querySelectorAll(".ql-grupo").forEach(function (l) {
       var ok = !t || normal(l.dataset.busca).indexOf(t) >= 0;
       l.hidden = !ok; if (ok) { n++; }
     });
@@ -94,14 +99,43 @@
                            (c.dataset.convenio || "")).indexOf(t) >= 0;
       c.style.display = ok ? "" : "none";
     });
-    var vazio = $("qlSemBusca"); if (vazio) { vazio.hidden = n > 0 || !document.querySelector(".ql-linha-t"); }
+    var vazio = $("qlSemBusca"); if (vazio) { vazio.hidden = n > 0 || !document.querySelector(".ql-grupo"); }
   }
   if (busca) { busca.addEventListener("input", filtrar); if (busca.value) { filtrar(); } }
+  // A busca também vai ao servidor, para as contagens das etapas contarem só
+  // o buscado — sem recarregar a página, que tirava o campo de quem digitava
+  // (busca-sem-recarregar.js). Só a lista e os contadores são trocados.
+  if (busca && busca.form && window.sgaBuscaSemRecarregar) {
+    window.sgaBuscaSemRecarregar({
+      form: busca.form, campo: busca,
+      trocar: ["#areaResultado", ".page-counters"],
+      depois: function () { lerDados(); decorarCards(); filtrar(); }
+    });
+  }
+
+  // ------------------------------------------------------------ paciente: expandir procedimentos
+  function alternar(linha) {
+    var alvo = $(linha.getAttribute("aria-controls"));
+    if (!alvo) { return; }
+    var abrir = linha.getAttribute("aria-expanded") !== "true";
+    linha.setAttribute("aria-expanded", abrir ? "true" : "false");
+    alvo.hidden = !abrir;
+  }
+  document.addEventListener("click", function (ev) {
+    var l = ev.target.closest(".ql-linha-p");
+    if (l) { alternar(l); }
+  });
+  document.addEventListener("keydown", function (ev) {
+    var l = ev.target.closest && ev.target.closest(".ql-linha-p");
+    if (l && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); alternar(l); }
+  });
 
   // ------------------------------------------------------------ cards das etapas
+  function decorarCards() {
   document.querySelectorAll("#lista .card[data-solicitacao]").forEach(function (c) {
     var r = rotulos[c.dataset.solicitacao];
-    if (!r) { return; }
+    if (!r || c.dataset.qlFeito) { return; }
+    c.dataset.qlFeito = "1";
     var chips = c.querySelector(".chips");
     // Guia dividida por olho traz um rótulo por tratamento: um chip cada.
     // Card de um olho só (guia separada): só o rótulo daquele olho.
@@ -116,6 +150,8 @@
       nome.replaceChildren(b);
     }
   });
+  }
+  decorarCards();
 
   // ------------------------------------------------------------ abas roláveis
   var wrap = document.querySelector(".tabs-wrap"), tabs = wrap && wrap.querySelector(".tabs");

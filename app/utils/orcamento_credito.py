@@ -21,6 +21,10 @@ from datetime import datetime
 from app.utils.database import get_mysql_connection
 
 AGUARDANDO, PAGO, CANCELADO = "Aguardando", "Pago", "Cancelado"
+# Situação do ORÇAMENTO (orcamentos_gerados.Status): Ativo → Finalizado quando o
+# crédito gerado por ele é pago; ou Cancelado. O MV não tem onde guardar isso:
+# VAL_PROC_ORCAMENTO não tem coluna de situação e nenhuma tabela aponta para ele.
+FINALIZADO = "Finalizado"
 
 # De onde o orçamento nasceu. O SGA tem dois modos de trabalho e eles não se
 # misturam: orçamento de cirurgia é assunto de quem cuida da agenda cirúrgica,
@@ -96,6 +100,8 @@ def garantir_tabelas():
             # Quem criou, pelo ID: só o autor edita/cancela o orçamento e
             # cancela o crédito. O nome (CriadoPor) continua para exibição.
             ("orcamentos_gerados", "CriadoPorID", "INT NULL"),
+            ("orcamentos_gerados", "FinalizadoEm", "DATETIME NULL"),
+            ("orcamentos_gerados", "FinalizadoPor", "VARCHAR(100) NULL"),
             ("creditos_pacientes", "CriadoPorID", "INT NULL"),
         )
         for tabela, coluna, tipo in novas:
@@ -222,6 +228,40 @@ def orcamentos_por_solicitacao(ids):
             r["tom"] = STATUS_TOM.get(r.get("CreditoStatus"), "muted")
             por_guia.setdefault(r["SolicitacaoID"], []).append(r)
         return por_guia
+    finally:
+        cur.close()
+        conn.close()
+
+
+def vincular_solicitacao(numero_mv, solicitacao_id, paciente_id=None, paciente_nome=None,
+                         valor=0, origem=ORIGEM_CIRURGIA, usuario=None):
+    """Liga um orçamento já emitido a uma solicitação (ou troca a ligação).
+
+    Orçamento feito pela tela do MV, ou no SGA sem partir de uma solicitação,
+    não tem registro aqui: ele é criado só com o vínculo, sem autor (quem
+    vincula não vira dono — editar/cancelar continua com quem criou)."""
+    garantir_tabelas()
+    conn = get_mysql_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT 1 FROM orcamentos_gerados WHERE NumeroMV = %s", (int(numero_mv),))
+        if cur.fetchone():
+            cur.execute("UPDATE orcamentos_gerados SET SolicitacaoID = %s WHERE NumeroMV = %s",
+                        (solicitacao_id, int(numero_mv)))
+        else:
+            cur.execute("""INSERT INTO orcamentos_gerados
+                               (NumeroMV, SolicitacaoID, PacienteID, PacienteNome, ValorTotal,
+                                CriadoEm, CriadoPor, Origem)
+                           VALUES (%s, %s, %s, %s, %s, NOW(), '', %s)""",
+                        (int(numero_mv), solicitacao_id, paciente_id or None,
+                         (paciente_nome or "")[:150], float(valor or 0),
+                         origem if origem in (ORIGEM_CIRURGIA, ORIGEM_EXAMES) else ORIGEM_CIRURGIA))
+        conn.commit()
+        return True, None
+    except Exception as e:
+        conn.rollback()
+        print(f"[ORCAMENTO_CREDITO] vincular {numero_mv} -> {solicitacao_id}: {e}")
+        return False, "Não foi possível gravar o vínculo."
     finally:
         cur.close()
         conn.close()
@@ -462,9 +502,11 @@ def baixar_credito(credito_id, usuario=None, forma=None, observacao=None):
              WHERE CreditoID = %s AND Status = %s
         """, (PAGO, datetime.now(), (usuario or "")[:100], (forma or "")[:40] or None,
               (observacao or "")[:255] or None, int(credito_id), AGUARDANDO))
-        conn.commit()
         if cur.rowcount == 0:
+            conn.rollback()
             return False, "Este crédito não está aguardando pagamento."
+        finalizar_pagos(cur)
+        conn.commit()
         return True, None
     except Exception as e:
         conn.rollback()
@@ -488,7 +530,9 @@ def cancelar_credito(credito_id, usuario=None, motivo=None):
     if credito["Status"] != AGUARDANDO:
         return False, "Só é possível cancelar crédito que está aguardando pagamento."
 
-    if credito.get("ContratoMV"):
+    # Contrato que a própria tesouraria fez no MV (pagamento pelo nº do
+    # orçamento): o SGI só desliga aqui, nunca cancela o contrato dela.
+    if credito.get("ContratoMV") and credito.get("CriadoPor") != PELA_TESOURARIA:
         from app.utils import mv_credito
         ok, erro = mv_credito.cancelar(credito["ContratoMV"], usuario=usuario,
                                        motivo=motivo)
@@ -576,6 +620,8 @@ def sincronizar_status(limite=500):
                                       ConRecMV = COALESCE(ConRecMV, %s)
                                 WHERE CreditoID = %s""",
                             (agora, est.get("con_rec"), r["CreditoID"]))
+        if pagos:
+            finalizar_pagos(cur)
         conn.commit()
         return pagos, None
     except Exception as e:
@@ -834,6 +880,38 @@ def origens_dos_orcamentos(numeros):
         conn.close()
 
 
+def finalizar_pagos(cur):
+    """Orçamento ativo cujo crédito foi PAGO vira Finalizado (com a data e quem
+    recebeu). Vale para a baixa na tesouraria do SGA e para a que vem do MV
+    (sincronizar_status). Não faz commit. Devolve quantos finalizou."""
+    cur.execute("""
+        UPDATE orcamentos_gerados o
+          JOIN creditos_pacientes c ON c.NumeroMV = o.NumeroMV AND c.Status = %s
+           SET o.Status = %s, o.FinalizadoEm = COALESCE(c.PagoEm, NOW()),
+               o.FinalizadoPor = LEFT(COALESCE(c.PagoPor, 'Tesouraria'), 100)
+         WHERE o.Status = 'Ativo'""", (PAGO, FINALIZADO))
+    return cur.rowcount
+
+
+def orcamentos_finalizados(numeros):
+    """{NumeroMV: registro} dos finalizados (crédito pago), para a lista marcar."""
+    codigos = [int(n) for n in numeros if n]
+    if not codigos:
+        return {}
+    garantir_tabelas()
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        marcas = ",".join(["%s"] * len(codigos))
+        cur.execute(f"""SELECT * FROM orcamentos_gerados
+                         WHERE Status = %s AND NumeroMV IN ({marcas})""",
+                    [FINALIZADO] + codigos)
+        return {r["NumeroMV"]: r for r in cur.fetchall()}
+    finally:
+        cur.close()
+        conn.close()
+
+
 def orcamentos_cancelados(numeros):
     """{NumeroMV: registro} dos que estão cancelados, para a lista marcar."""
     codigos = [int(n) for n in numeros if n]
@@ -877,6 +955,175 @@ def orcamentos_das_solicitacoes(solicitacao_ids):
         for r in cur.fetchall():
             out.setdefault(r["Sol"], []).append(r)
         return out
+    finally:
+        cur.close()
+        conn.close()
+
+
+# ------------------------------------------- pagamento direto pelo nº do orçamento
+#
+# Desde 04/12/2026 o SGI não gera mais o crédito (o contrato de adiantamento no
+# MV). A tesouraria recebe direto, no MV, e escreve o NÚMERO DO ORÇAMENTO na
+# descrição do contrato de adiantamento — "ORCAMENTO 687", "ORÇ 687", "ORC. Nº 687".
+# O SGI lê esses contratos, liga cada um ao orçamento citado e, quando a parcela
+# é quitada, o orçamento passa a pago (Finalizado) na tela de Orçamentos.
+#
+# Conferência antes de ligar: o paciente do contrato tem de ser o do orçamento
+# (um número digitado errado não pode dar baixa no orçamento de outra pessoa).
+# O que não fecha vira aviso na tela de Créditos, e nada é gravado.
+
+import re as _re
+
+PELA_TESOURARIA = "Tesouraria (MV)"
+_RE_ORCAMENTO = _re.compile(
+    r"OR[CÇ](?:AMENTO)?\s*\.?\s*(?:N\s*[º°O.]?\s*)?[:#\-]?\s*(\d{2,8})", _re.IGNORECASE)
+
+
+def numeros_citados(texto):
+    """Números de orçamento citados num texto livre ("ORCAMENTO 687 E 690")."""
+    achados = []
+    for m in _RE_ORCAMENTO.finditer(texto or ""):
+        achados.append(int(m.group(1)))
+        # "ORCAMENTO 687 E 690" / "687/690": os números logo em seguida também valem.
+        resto = (texto or "")[m.end():m.end() + 30]
+        for extra in _re.findall(r"^\s*(?:[,/e&]|E)\s*(\d{2,8})", resto):
+            achados.append(int(extra))
+    return list(dict.fromkeys(achados))
+
+
+def vincular_pagamentos_mv(dias=180):
+    """Liga ao orçamento os contratos de adiantamento que citam o número dele.
+
+    Devolve (ligados, avisos). Contrato já ligado (ou gerado pelo SGI antes)
+    não é lido de novo; o pago/aberto de quem já está ligado é o
+    sincronizar_status que acompanha.
+    """
+    garantir_tabelas()
+    from app.utils import mv_credito
+    try:
+        contratos = mv_credito._fetch("""
+            SELECT ca.CD_CONTRATO_ADIANT COD, ca.DS_CONTRATO_ADIANT DS, ca.CD_PACIENTE PAC,
+                   ca.NM_CONTRATANTE NOME, ca.VL_CONTRATO_ADIANT VL, ca.DT_CONTRATO_ADIANT DT,
+                   ca.ST_CONTRATO_ADIANT ST, ca.DT_CANCELAMENTO CANC,
+                   cr.CD_CON_REC CON_REC, it.TP_QUITACAO QUIT,
+                   (SELECT MAX(rc.DT_RECEBIMENTO) FROM DBAMV.RECCON_REC rc
+                     WHERE rc.CD_ITCON_REC = it.CD_ITCON_REC AND rc.DT_ESTORNO IS NULL) RECEBIDO_EM
+              FROM DBAMV.CONTRATO_ADIANTAMENTO ca
+              LEFT JOIN DBAMV.CON_REC cr ON cr.CD_CONTRATO_ADIANT = ca.CD_CONTRATO_ADIANT
+              LEFT JOIN DBAMV.ITCON_REC it ON it.CD_CON_REC = cr.CD_CON_REC
+             WHERE ca.DT_CONTRATO_ADIANT >= TRUNC(SYSDATE) - :dias
+               AND REGEXP_LIKE(ca.DS_CONTRATO_ADIANT, 'OR(C|Ç)', 'i')
+        """, {"dias": int(dias)})
+    except Exception as e:
+        return 0, [f"Não foi possível ler os pagamentos no MV: {str(e).splitlines()[0]}"]
+    if not contratos:
+        return 0, []
+
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cods = [c["COD"] for c in contratos]
+        marcas = ",".join(["%s"] * len(cods))
+        cur.execute(f"SELECT ContratoMV FROM creditos_pacientes WHERE ContratoMV IN ({marcas})", cods)
+        ja = {r["ContratoMV"] for r in cur.fetchall()}
+        novos = [c for c in contratos if c["COD"] not in ja]
+        citados = {}
+        for c in novos:
+            for n in numeros_citados(c["DS"]):
+                citados.setdefault(n, []).append(c)
+        if not citados:
+            return 0, []
+
+        # O orçamento no MV (vale também o feito na tela do MV) e a situação aqui.
+        nums = list(citados)
+        binds = ", ".join(f":n{i}" for i in range(len(nums)))
+        orcs = {r["NUM"]: r for r in mv_credito._fetch(
+            f"SELECT CD_VAL_PROC_ORCAMENTO NUM, CD_PACIENTE PAC, NM_PACIENTE NOME "
+            f"FROM DBAMV.VAL_PROC_ORCAMENTO WHERE CD_VAL_PROC_ORCAMENTO IN ({binds})",
+            {f"n{i}": v for i, v in enumerate(nums)})}
+        m2 = ",".join(["%s"] * len(nums))
+        cur.execute(f"SELECT NumeroMV, Status FROM orcamentos_gerados WHERE NumeroMV IN ({m2})", nums)
+        situacao = {r["NumeroMV"]: r["Status"] for r in cur.fetchall()}
+
+        ligados, avisos = 0, []
+        agora = datetime.now()
+        for num, lista in citados.items():
+            o = orcs.get(num)
+            for c in lista:
+                cancelado = bool(c["CANC"]) or (c["QUIT"] or c["ST"]) in mv_credito.BAIXADOS_SEM_PAGAR
+                if cancelado:
+                    continue
+                if not o:
+                    avisos.append(f"Contrato {c['COD']} ({c['NOME'] or 'sem nome'}) cita o orçamento "
+                                  f"{num}, que não existe no MV.")
+                    continue
+                if o["PAC"] and c["PAC"] and int(o["PAC"]) != int(c["PAC"]):
+                    avisos.append(f"Contrato {c['COD']} cita o orçamento {num}, mas é de outro paciente "
+                                  f"({c['NOME']} × {o['NOME']}). Não foi ligado.")
+                    continue
+                if situacao.get(num) == CANCELADO:
+                    avisos.append(f"Contrato {c['COD']} cita o orçamento {num}, que está cancelado. Não foi ligado.")
+                    continue
+                pago = (c["QUIT"] or c["ST"]) in mv_credito.RECEBIDOS
+                cur.execute("""
+                    INSERT INTO creditos_pacientes
+                        (NumeroMV, PacienteID, PacienteNome, Valor, Status, CriadoEm, CriadoPor,
+                         PagoEm, PagoPor, Observacao, ContratoMV, ConRecMV, SincronizadoEm)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """, (num, c["PAC"] or o["PAC"], (c["NOME"] or o["NOME"] or "")[:150],
+                      float(c["VL"] or 0), PAGO if pago else AGUARDANDO, c["DT"] or agora,
+                      PELA_TESOURARIA, (c["RECEBIDO_EM"] or agora) if pago else None,
+                      PELA_TESOURARIA if pago else None, (c["DS"] or "")[:255],
+                      c["COD"], c["CON_REC"], agora))
+                ligados += 1
+        if ligados:
+            finalizar_pagos(cur)
+        conn.commit()
+        return ligados, avisos
+    except Exception as e:
+        conn.rollback()
+        return 0, [f"Falha ao ligar os pagamentos do MV: {str(e).splitlines()[0]}"]
+    finally:
+        cur.close()
+        conn.close()
+
+
+def registrar_pagamento(numero_mv, valor, usuario=None, usuario_id=None, forma=None,
+                        observacao=None, paciente_id=None, paciente_nome=None):
+    """Baixa manual pela tela de Créditos: o orçamento foi pago e só se tem o número.
+
+    Grava o pagamento já como PAGO e finaliza o orçamento. (credito_id, erro)."""
+    garantir_tabelas()
+    if not valor or float(valor) <= 0:
+        return None, "Informe o valor pago."
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT Status FROM orcamentos_gerados WHERE NumeroMV = %s", (int(numero_mv),))
+        r = cur.fetchone()
+        if r and r["Status"] == CANCELADO:
+            return None, f"O orçamento {numero_mv} está cancelado."
+        cur.execute("SELECT CreditoID FROM creditos_pacientes WHERE NumeroMV = %s AND Status = %s",
+                    (int(numero_mv), PAGO))
+        ja = cur.fetchone()
+        if ja:
+            return None, f"O orçamento {numero_mv} já está pago (#{ja['CreditoID']})."
+        agora = datetime.now()
+        cur.execute("""
+            INSERT INTO creditos_pacientes
+                (NumeroMV, PacienteID, PacienteNome, Valor, Status, CriadoEm, CriadoPor,
+                 PagoEm, PagoPor, FormaPagamento, Observacao, CriadoPorID)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """, (int(numero_mv), paciente_id or None, (paciente_nome or "")[:150], float(valor),
+              PAGO, agora, (usuario or "")[:100], agora, (usuario or "")[:100],
+              (forma or "")[:40] or None, (observacao or "")[:255] or None, usuario_id or None))
+        novo = cur.lastrowid
+        finalizar_pagos(cur)
+        conn.commit()
+        return novo, None
+    except Exception as e:
+        conn.rollback()
+        return None, f"Falha ao registrar o pagamento: {str(e).splitlines()[0]}"
     finally:
         cur.close()
         conn.close()

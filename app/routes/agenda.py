@@ -1272,6 +1272,70 @@ def _ag_orcamentos(cards):
     return cards
 
 
+def _ag_negociacao(cards, dia):
+    """O dinheiro do dia (sobre todos os atendimentos filtrados, não só a
+    página): quanto foi orçado, quanto virou crédito pago, o que espera
+    pagamento e quem foi atendido e saiu sem orçamento — a oportunidade que
+    ainda dá para recuperar.
+
+    O orçamento quase nunca guarda o agendamento de origem (é emitido pela tela
+    de orçamentos), então casa também pela solicitação e pelo paciente, desde
+    que emitido no dia do atendimento ou depois."""
+    r = {"total_fmt": _ag_brl(0), "com": 0, "pagos": 0, "pagos_fmt": _ag_brl(0),
+         "aguardando": 0, "aguardando_fmt": _ag_brl(0), "sem_credito": 0, "sem_orcamento": 0}
+    if not cards:
+        return r
+    ags = [c["id"] for c in cards]
+    sols = list({c["codigo"] for c in cards if c.get("codigo")})
+    pacs = list({str(c["cd_paciente"]).lstrip("0") for c in cards if c.get("cd_paciente")})
+    try:
+        from app.utils import orcamento_credito as oc
+        conn = get_mysql_connection(); cur = conn.cursor(dictionary=True)
+        try:
+            cond, params = ["o.AgendamentoID IN (%s)" % ",".join(["%s"] * len(ags))], list(ags)
+            if sols:
+                cond.append("o.SolicitacaoID IN (%s)" % ",".join(["%s"] * len(sols))); params += sols
+            if pacs:
+                cond.append("(TRIM(LEADING '0' FROM o.PacienteID) IN (%s) AND DATE(o.CriadoEm) >= %%s)"
+                            % ",".join(["%s"] * len(pacs)))
+                params += pacs + [dia.isoformat()]
+            cur.execute(f"""
+                SELECT o.NumeroMV, o.AgendamentoID, o.SolicitacaoID,
+                       TRIM(LEADING '0' FROM o.PacienteID) AS Pac, o.ValorTotal,
+                       c.Status AS CreditoStatus, c.Valor AS CreditoValor
+                  FROM orcamentos_gerados o
+                  LEFT JOIN creditos_pacientes c ON c.NumeroMV = o.NumeroMV AND c.Status <> %s
+                 WHERE o.Status <> %s AND ({" OR ".join(cond)})
+            """, [oc.CANCELADO, oc.CANCELADO] + params)
+            linhas = cur.fetchall()
+        finally:
+            cur.close(); conn.close()
+    except Exception as e:
+        print(f"[AGENDA] negociação do dia: {e}")
+        return r
+    vistos = {}
+    for l in linhas:
+        vistos.setdefault(l["NumeroMV"], l)
+    total = pagos_v = aguard_v = 0.0
+    for l in vistos.values():
+        total += float(l["ValorTotal"] or 0)
+        if l["CreditoStatus"] == oc.PAGO:
+            r["pagos"] += 1; pagos_v += float(l["CreditoValor"] or 0)
+        elif l["CreditoStatus"] == oc.AGUARDANDO:
+            r["aguardando"] += 1; aguard_v += float(l["CreditoValor"] or 0)
+        else:
+            r["sem_credito"] += 1
+    r["com"] = len(vistos)
+    for c in cards:
+        pac = str(c.get("cd_paciente") or "").lstrip("0")
+        tem = any(l["AgendamentoID"] == c["id"] or (c.get("codigo") and l["SolicitacaoID"] == c["codigo"])
+                  or (pac and l["Pac"] == pac) for l in vistos.values())
+        if not tem and c.get("status") in ("Concluído", "Em atendimento"):
+            r["sem_orcamento"] += 1
+    r.update(total_fmt=_ag_brl(total), pagos_fmt=_ag_brl(pagos_v), aguardando_fmt=_ag_brl(aguard_v))
+    return r
+
+
 def _ag_base_where(dia, filtros, com_dia=True):
     """WHERE e params comuns: dia, marcas do usuário, busca, convênio, orientador.
 
@@ -1298,11 +1362,13 @@ def _ag_base_where(dia, filtros, com_dia=True):
         # Por código, não por nome: o <select> da tela sempre mandou o código
         # (option value="{{ c.codigo }}"), então comparar com ConvenioNome nunca
         # casava e o filtro devolvia lista vazia.
-        where.append("s.ConvenioCod = %s")
-        params.append(filtros["convenio"])
+        vals = filtros["convenio"] if isinstance(filtros["convenio"], list) else [filtros["convenio"]]
+        where.append("s.ConvenioCod IN (%s)" % ",".join(["%s"] * len(vals)))
+        params += vals
     if filtros.get("orientador"):
-        where.append("a.OrientadorID = %s")
-        params.append(filtros["orientador"])
+        vals = filtros["orientador"] if isinstance(filtros["orientador"], list) else [filtros["orientador"]]
+        where.append("a.OrientadorID IN (%s)" % ",".join(["%s"] * len(vals)))
+        params += vals
     return where, params
 
 
@@ -1507,8 +1573,9 @@ def agenda():
     # "OrientadorID = ''", que zera a lista.
     filtros = {"status": request.args.get("status", "todos") or "todos",
                "q": request.args.get("q", "").strip(),
-               "orientador": request.args.get("orientador", "").strip(),
-               "convenio": request.args.get("convenio", "").strip()}
+               # Vários de uma vez: ?orientador=1&orientador=4 (filtro de múltipla escolha).
+               "orientador": [v.strip() for v in request.args.getlist("orientador") if v.strip()],
+               "convenio": [v.strip() for v in request.args.getlist("convenio") if v.strip()]}
     offset = int(request.args.get("offset", 0) or 0)
 
     # A busca dinâmica refaz a tela a cada 300ms de digitação. Ela pede a MESMA
@@ -1536,6 +1603,7 @@ def agenda():
         # contar depois de paginar dava números que não batiam com a lista.
         cards = [_ag_decorar(l) for l in _ag_do_dia(cur, dia, filtros)]
         contagens = _ag_contar(cards)
+        propostas = _ag_negociacao(cards, dia)
 
         alvo = AG_ABA_STATUS.get(filtros["status"])
         if alvo:
@@ -1584,7 +1652,7 @@ def agenda():
             {"label": "Concluídos", "n": contagens.get("concluido", 0), "tom": "ok"},
             {"label": "Sem confirmação", "n": contagens.get("sem_confirmacao", 0), "tom": "alert"},
         ],
-        propostas={"total_fmt": _ag_brl(0), "aceitas": 0, "recusadas": 0, "aguardando": 0},
+        propostas=propostas,
         data_iso=dia.isoformat(), data_longa=_ag_data_longa(dia), hoje=hoje.isoformat(),
         ontem=(dia - timedelta(days=1)).isoformat(), amanha=(dia + timedelta(days=1)).isoformat(),
         proximo_livre="", orientadores=orientadores, convenios=convenios, **cal)

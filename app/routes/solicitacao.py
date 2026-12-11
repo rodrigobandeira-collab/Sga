@@ -643,6 +643,8 @@ def solicitacao():
         urgent_hours=urgent_hours,
         busca=request.args.get('busca', ''),
         sync=__import__('app.utils.sync_info', fromlist=['info_sincronizacao']).info_sincronizacao('cirurgia'),
+        # Médico/secretária: a nova solicitação já vem no(s) médico(s) do vínculo.
+        medicos_insercao=_mm.medicos_para_inserir(_ctx_med) if _ctx_med is not None else None,
     ))
     # Guarda a preferência de visualização por usuário (PADROES.md §6).
     if request.args.get('view') in ('cards', 'table'):
@@ -949,7 +951,7 @@ def duplicar_card(solicitacao_id):
     try:
         usuario_nome = session.get("UsuarioNome") or (session.get("user") or {}).get("Nome") or "usuário"
         auditar_acao(modulo="Solicitacao", acao="DUPLICAR_CARD",
-                     descricao=f"Card {nova} criado no SGA a partir da guia {solicitacao_id} "
+                     descricao=f"Card {nova} criado no SGI a partir da guia {solicitacao_id} "
                                f"por {usuario_nome}" + (f" (olho {olho})." if olho else "."),
                      solicitacao_id=nova, campos={"Origem": ["", solicitacao_id], "Olho": ["", olho]})
     except Exception as e:
@@ -976,6 +978,7 @@ def obter_solicitacao(solic_id):
                 ConvenioCod,
                 ConvenioNome,
                 Lateralidade,
+                Marca,
                 (SELECT MAX(NULLIF(TRIM(x.CID), '')) FROM solicitacoes x
                   WHERE x.SolicitacaoID = solicitacoes.SolicitacaoID) AS CID,
                 (SELECT MAX(NULLIF(TRIM(x.MedicoCRM), '')) FROM solicitacoes x
@@ -1025,6 +1028,9 @@ def obter_solicitacao(solic_id):
             "sucesso": True,
             "Linhas": linhas,
             "Quimio": eh_quimio,
+            # Cirurgia geral (MAX DAY HOSPITAL) tem lado Direito/Esquerdo/
+            # Bilateral/Não se aplica; o modal troca os botões por isto.
+            "Marca": row.get("Marca"),
             "EtapaNome": etapa_nome,
             "PodeAdicionarProcedimento": etapa_id in ETAPAS_ADICIONAR_PROCEDIMENTO,
             "Duplicar": dict(zip(("pode", "motivo", "olho"), _avaliar_duplicar(cur, solic_id))),
@@ -1064,10 +1070,11 @@ def editar_solicitacao():
     muda_lateralidade = "Lateralidade" in data
     # Guia com 2+ linhas: {"<SolicitacaoProcedID>": "OD"|"OE"|"AO"}, linha a
     # linha. AO só nos convênios da exceção (Unimed, Saúde Recife).
-    from app.utils.lateralidade import permite_ao, MSG_AO
+    from app.utils.lateralidade import permite_ao, MSG_AO, LADOS_VALIDOS
     lados = {str(k): str(v or "").upper() for k, v in (data.get("Lados") or {}).items()}
-    if any(v not in ("OD", "OE", "AO") for v in lados.values()):
-        return jsonify({"sucesso": False, "mensagem": "Olho inválido: use OD, OE ou AO."}), 400
+    if any(v not in LADOS_VALIDOS for v in lados.values()):
+        return jsonify({"sucesso": False, "mensagem": "Lado inválido: use OD, OE, AO ou "
+                        "Direito, Esquerdo, Bilateral, Não se aplica."}), 400
     if "AO" in lados.values() and not permite_ao(convenio_nome):
         return jsonify({"sucesso": False, "mensagem": MSG_AO}), 400
     telefone = data.get("PacienteTelefone")
@@ -1201,6 +1208,36 @@ def editar_solicitacao():
             conn.rollback()
             print(f"[QUIMIO] convênio não levado ao tratamento ({solicitacao_id}): {e}")
 
+        # Guia já agendada (aviso no MV): o convênio do aviso muda junto — os
+        # procedimentos e a guia do aviso no MV (mv_aviso_cirurgia.alterar_convenio).
+        aviso_mv_msg = None
+        if antigo and str(antigo.get("ConvenioCod") or "") != str(convenio_cod or "") and convenio_cod:
+            try:
+                cur.execute("""SELECT MAX(CirurgiaISN) AS isn, MAX(PacienteID) AS pac
+                                 FROM solicitacoes WHERE SolicitacaoID = %s""", (solicitacao_id,))
+                r_av = cur.fetchone() or {}
+                if r_av.get("isn"):
+                    from app.utils import mv_aviso_cirurgia
+                    pac_mv = int(str(r_av["pac"]).strip()) if str(r_av.get("pac") or "").strip().isdigit() else None
+                    mudou_mv, erro_mv = mv_aviso_cirurgia.alterar_convenio(r_av["isn"], convenio_cod, pac_mv)
+                    if mudou_mv:
+                        aviso_mv_msg = f"Convênio também trocado no aviso {r_av['isn']} do MV."
+                    elif erro_mv:
+                        aviso_mv_msg = f"Atenção: o aviso {r_av['isn']} do MV NÃO foi alterado — {erro_mv}"
+                    if aviso_mv_msg:
+                        cur.execute("""SELECT MAX(StatusHistoricoID) AS h FROM autorizacaostatushistorico
+                                        WHERE SolicitacaoID = %s""", (solicitacao_id,))
+                        hist = (cur.fetchone() or {}).get("h")
+                        if hist:
+                            cur.execute("""INSERT INTO statuscomentario (StatusHistoricoID, UsuarioID, ComentarioTexto, DataRegistro)
+                                           VALUES (%s, %s, %s, NOW())""",
+                                        (hist, session.get("usuario_id") or None,
+                                         f"Convênio alterado para {convenio_nome} por {usuario_nome}. {aviso_mv_msg}"))
+                            conn.commit()
+            except Exception as e:
+                aviso_mv_msg = f"Atenção: não foi possível alterar o aviso no MV ({str(e).splitlines()[0][:150]})."
+                print(f"[EDITAR] convênio no aviso do MV ({solicitacao_id}): {e}")
+
         print(f"[OK] Solicitação {solicitacao_id} atualizada com sucesso.")
 
         # ====================================================
@@ -1250,7 +1287,7 @@ def editar_solicitacao():
             except Exception as err_audit:
                 print(f"[AVISO] Erro ao registrar auditoria da solicitação {solicitacao_id}: {err_audit}")
 
-        return jsonify({"sucesso": True})
+        return jsonify({"sucesso": True, "aviso_mv": aviso_mv_msg})
 
     except Exception as e:
         conn.rollback()
@@ -1522,6 +1559,10 @@ def sequencial_paciente_externo():
 @bp.route("/inserir_solicitacao_externa", methods=["POST"])
 @login_required
 def inserir_solicitacao_externa():
+    return inserir_externa(request.get_json() or {})
+
+
+def inserir_externa(data):
     """
     Insere uma nova solicitação externa no banco MySQL.
     - Gera SolicitacaoID pai automaticamente (E00001)
@@ -1529,8 +1570,10 @@ def inserir_solicitacao_externa():
     - Cria histórico inicial (StatusID = 1)
     - Aciona triggers automáticas para auditoria
     - Registra auditoria contextual "Inserção Externa"
+
+    Separada da rota para o pedido completo (app/routes/pedido_completo.py)
+    criar a guia pelo mesmo caminho: mesma numeração, histórico e auditoria.
     """
-    data = request.get_json() or {}
 
     # ======================================================
     # 🔹 LATERALIDADE — tratamento robusto
@@ -1562,15 +1605,23 @@ def inserir_solicitacao_externa():
     med_cod = data.get("MedicoCod")
     med_nome = data.get("MedicoNome")
     marca = (data.get("Marca") or "").strip()
+    # Duas áreas na Nova solicitação: oftalmologia (MAX DAY OFTALMO) e cirurgia
+    # geral (MAX DAY HOSPITAL). Outra marca vinda da tela vira a padrão.
+    if marca and marca.upper() not in ("MAX DAY OFTALMO", "MAX DAY HOSPITAL"):
+        marca = ""
+    # A área (marca) tem de ser uma das do usuário: quem só tem Oftalmologia não
+    # cria guia de Cirurgia geral, nem o contrário (Configurações › Usuários).
+    _minhas = [m.upper() for m in (session.get("marcas_permitidas") or ["MAX DAY OFTALMO"])]
+    if marca and marca.upper() not in _minhas:
+        return jsonify({"sucesso": False,
+                        "mensagem": f"Seu usuário não tem acesso à área {marca}."}), 403
 
-    # Secretária de médico: a solicitação vai sempre para um médico do vínculo
-    # dela — com um só, nem precisa escolher. E é sempre externa (vem do
+    # Médico e secretária de médico: a solicitação vai sempre para um médico do
+    # vínculo — com um só (o próprio médico), nem precisa escolher. E é sempre externa (vem do
     # consultório); interna é do hospital.
     from app.utils import modo_medico
     _ctx_med = modo_medico.contexto_medico()
     if _ctx_med is not None:
-        if not _ctx_med.get("secretaria"):
-            return jsonify({"sucesso": False, "mensagem": "Seu acesso é só de consulta."}), 403
         med_cod, med_nome, erro_med = modo_medico.medico_da_insercao(_ctx_med, med_cod)
         if erro_med:
             return jsonify({"sucesso": False, "mensagem": erro_med}), 400
@@ -1609,10 +1660,25 @@ def inserir_solicitacao_externa():
     conv_cod = int(conv_cod) if conv_cod and str(conv_cod).isdigit() else None
     med_cod = int(med_cod) if med_cod and str(med_cod).isdigit() else None
 
+    # Cirurgia geral com paciente sem cadastro no MV (como o pedido do NEOH): a guia
+    # nasce sem prontuário, só com nome, nascimento, sexo e telefone; o aviso vai ao
+    # MV assim e a recepção liga o cadastro na admissão (app/utils/paciente_sem_cadastro.py).
+    sem_cadastro = None
+    if data.get("SemCadastro"):
+        from app.utils import paciente_sem_cadastro as _psc
+        if marca.upper() != _psc.MARCA:
+            return jsonify({"sucesso": False, "mensagem":
+                            "Paciente sem cadastro só vale para Cirurgia geral."}), 400
+        sem_cadastro, erro_psc = _psc.validar(data.get("SemCadastro") or {})
+        if erro_psc:
+            return jsonify({"sucesso": False, "mensagem": erro_psc}), 400
+        pac_id, pac_nome = None, sem_cadastro["nome"]
+        pac_fone = pac_fone or sem_cadastro["telefone"]
+
     # Todos os campos são obrigatórios ao criar (a tela confere antes; aqui é a
     # garantia para quem chamar a rota sem passar por ela).
     faltando = [nome for nome, valor in (
-        ("paciente", pac_id and pac_nome), ("telefone", str(pac_fone or "").strip()),
+        ("paciente", (pac_id or sem_cadastro) and pac_nome), ("telefone", str(pac_fone or "").strip()),
         ("médico", med_cod), ("convênio", conv_cod is not None),
         ("lateralidade", lateralidade), ("procedimento", procedimentos),
     ) if not valor]
@@ -1738,6 +1804,14 @@ def inserir_solicitacao_externa():
             _garante_autorizacao(cur, cur_check, novo_solic_id, cur.lastrowid, 1,
                                  f'Status inicial criado automaticamente (inserção {rotulo})')
 
+        if sem_cadastro:
+            from app.utils import paciente_sem_cadastro as _psc
+            _psc.registrar(cur, novo_solic_id, sem_cadastro,
+                          session.get("usuario_nome") or (session.get("user") or {}).get("Nome"))
+            rotulo_aud = f"{rotulo} (paciente sem cadastro no MV)"
+        else:
+            rotulo_aud = rotulo
+
         # ======================================================
         # 🔹 Auditoria contextual (registro extra)
         # ======================================================
@@ -1747,7 +1821,7 @@ def inserir_solicitacao_externa():
                     CONCAT('Solicitação ', %s, ' criada por ',
                            IFNULL(%s, 'Sistema'),
                            ' em ', NOW()), 'SGC')
-        """, (novo_solic_id, usuario_id, rotulo, session.get("usuario_nome")))
+        """, (novo_solic_id, usuario_id, rotulo_aud, session.get("usuario_nome")))
 
         # ======================================================
         # 🔸 Finaliza

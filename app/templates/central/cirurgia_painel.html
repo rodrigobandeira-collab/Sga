@@ -1,9 +1,9 @@
 {% extends "base_sga.html" %}
 {% set active = 'mapa_cirurgico' %}
-{% block title %}Painel de cirurgias · SGA Max Day{% endblock %}
+{% block title %}Painel de cirurgias · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}?v=20261013a">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}?v=20261210a">
 <style>
   .pc-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-bottom: 16px; }
   .pc-tile { padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
@@ -78,12 +78,12 @@
   <div class="pc-tile">
     <div class="pc-tile__rot">Agendadas</div>
     <div class="pc-tile__val">{{ t.agendadas }}</div>
-    <div class="pc-tile__sub">pelo SGA: <b>{{ t.sga_agendadas }}</b>{% if t.pct_sga is not none %} ({{ t.pct_sga }}%){% endif %}</div>
+    <div class="pc-tile__sub">pelo SGI: <b>{{ t.sga_agendadas }}</b>{% if t.pct_sga is not none %} ({{ t.pct_sga }}%){% endif %}</div>
   </div>
   <div class="pc-tile">
     <div class="pc-tile__rot">Realizadas</div>
     <div class="pc-tile__val">{{ t.realizadas }}</div>
-    <div class="pc-tile__sub">pelo SGA: <b>{{ t.sga_realizadas }}</b>{% if t.pct_realizadas is not none %} · {{ t.pct_realizadas }}% das agendadas{% endif %}</div>
+    <div class="pc-tile__sub">pelo SGI: <b>{{ t.sga_realizadas }}</b>{% if t.pct_realizadas is not none %} · {{ t.pct_realizadas }}% das agendadas{% endif %}</div>
   </div>
   <div class="pc-tile">
     <div class="pc-tile__rot">A realizar</div>
@@ -102,7 +102,7 @@
   <p class="pc-legenda"><span><i class="pc-cor-ag"></i>Agendadas</span><span><i class="pc-cor-re"></i>Realizadas</span></p>
   <div class="pc-graf" role="img" aria-label="Agendadas e realizadas por dia; a tabela abaixo tem os mesmos números">
     {% for dia, v in d.por_dia %}
-    {% set tip = dia.strftime('%d/%m') ~ ': ' ~ v.agendadas ~ ' agendada(s), ' ~ v.realizadas ~ ' realizada(s)' ~ (' · pelo SGA ' ~ v.sga_agendadas if v.sga_agendadas else '') %}
+    {% set tip = dia.strftime('%d/%m') ~ ': ' ~ v.agendadas ~ ' agendada(s), ' ~ v.realizadas ~ ' realizada(s)' ~ (' · pelo SGI ' ~ v.sga_agendadas if v.sga_agendadas else '') %}
     <div class="pc-dia{% if dia.weekday() >= 5 %} is-fds{% endif %}" title="{{ tip }}" tabindex="0" aria-label="{{ tip }}">
       <div class="pc-dia__barras">
         <span class="pc-col"><span class="pc-val">{{ v.agendadas or '' }}</span>
@@ -115,11 +115,11 @@
     </div>
     {% endfor %}
   </div>
-  <p class="pc-nota">O número em cima de cada barra é a quantidade do dia. Passe o mouse para ver também as do SGA.</p>
+  <p class="pc-nota">O número em cima de cada barra é a quantidade do dia. Passe o mouse para ver também as do SGI.</p>
   <details class="pc-dias-tab">
     <summary>Ver a tabela por dia</summary>
     <table class="pc-tabela">
-      <thead><tr><th>Dia</th><th class="num">Agendadas</th><th class="num">Realizadas</th><th class="num">Pelo SGA (agend./realiz.)</th></tr></thead>
+      <thead><tr><th>Dia</th><th class="num">Agendadas</th><th class="num">Realizadas</th><th class="num">Pelo SGI (agend./realiz.)</th></tr></thead>
       <tbody>
         {% for dia, v in d.por_dia if v.agendadas or v.canceladas %}
         <tr><td>{{ ['seg','ter','qua','qui','sex','sáb','dom'][dia.weekday()] }} {{ dia.strftime('%d/%m') }}</td><td class="num">{{ v.agendadas }}</td><td class="num">{{ v.realizadas }}</td>
@@ -136,7 +136,7 @@
     <thead><tr>
       <th>Especialidade</th><th class="num">Agendadas</th><th class="num">Realizadas</th><th class="num">% realizadas</th>
       <th class="num">A realizar</th><th class="num">Canceladas</th>
-      <th class="num">Agendadas pelo SGA</th><th class="num">Realizadas pelo SGA</th>
+      <th class="num">Agendadas pelo SGI</th><th class="num">Realizadas pelo SGI</th>
     </tr></thead>
     <tbody>
       {% for nome, v in d.por_especialidade %}
@@ -160,6 +160,6 @@
   </table>
   <p class="pc-nota">Agendadas = cirurgias com agenda no período (agendadas, pendentes e realizadas); canceladas e suspensas contam à parte.
     O dia é o da agenda da sala no MV. Especialidade = a principal do cirurgião no cadastro do MV.
-    "Pelo SGA" = avisos criados pela tela de agendamento do SGA.</p>
+    "Pelo SGI" = avisos criados pela tela de agendamento do SGI.</p>
 </section>
 {% endblock %}

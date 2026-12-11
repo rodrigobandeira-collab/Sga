@@ -370,3 +370,66 @@ a.hs-kpi--link:hover, .hs-kpi--link:has(.hs-kpi__alvo:hover) { border-color: var
   .hs-voltar { min-height: 40px; }
   #modal-auditoria.hs-aud { overflow-x: auto; }
 }
+
+/* ---------------------------------------------------------------------------
+   Histórico 2026-12: indicadores do recorte, barra de situação, filtros
+   dinâmicos (múltipla escolha com contagem), chips e exportação.
+--------------------------------------------------------------------------- */
+.hs-topo-acoes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hs-topo-acoes .exportar { display: inline-flex; gap: 6px; }
+.hs-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); padding-bottom: 10px; }
+.hs-kpis > a.hs-kpi, .hs-kpis > .hs-kpi { text-decoration: none; color: inherit; border: 1px solid transparent; }
+.hs-kpis > a.hs-kpi:hover, .hs-kpis > .hs-kpi:has(.hs-kpi__alvo:hover) { border-color: var(--primary-light, #8db4e8); }
+.hs-kpis > .hs-kpi.is-on { border-color: var(--primary, #1f4e79); box-shadow: inset 0 0 0 1px var(--primary, #1f4e79); background: var(--surface); }
+.hs-kpi small b { font-weight: 700; }
+.hs-sobe { color: var(--success-hover, #166534); }
+.hs-desce { color: var(--alert-ink); }
+.hs-kpi--ok strong { color: #166534; }
+.hs-kpi--perda strong { color: var(--alert-ink); }
+.hs-kpi small { line-height: 1.35; }
+
+/* Situação: cores do Fluxo, mais realizada (verde), perdida (vermelho escuro) e outro sistema (cinza claro). */
+.hs-situacao { padding: 0 0 14px; display: grid; gap: 8px; }
+.hs-situacao .fluxo-barra { display: flex; height: 10px; border-radius: 999px; overflow: hidden; gap: 2px; }
+.hs-situacao .fluxo-barra__seg { display: block; min-width: 4px; }
+.hs-situacao .fluxo-barra__seg:hover { filter: brightness(1.1); }
+.hs-situacao .fluxo-legenda { display: flex; flex-wrap: wrap; gap: 6px; }
+.hs-situacao .fluxo-legenda__item { text-decoration: none; color: var(--ink-2); display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
+.hs-situacao .fluxo-legenda__item:hover { border-color: var(--primary-light, #8db4e8); }
+.hs-situacao .fluxo-legenda__item.is-on { border-color: var(--primary, #1f4e79); background: var(--info-bg); color: var(--info-ink); }
+.hs-situacao .fluxo-legenda__item.is-zero { opacity: 1; }
+.hs-situacao .fluxo-legenda__item.is-zero > :not(.fluxo-det) { opacity: .55; }
+.hs-pct { color: var(--ink-3); font-size: 11px; }
+.hs-situacao .sit-bola { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.hs-sit--prep { background: var(--sit-prep); } .hs-sit--op { background: var(--sit-op); }
+.hs-sit--acao { background: var(--sit-acao); } .hs-sit--aut { background: var(--sit-aut); }
+.hs-sit--agen { background: var(--sit-agen); } .hs-sit--realizada { background: var(--sit-fim); }
+.hs-sit--perdida { background: #9b2c2c; } .hs-sit--outro { background: #c4c9d0; }
+
+/* Filtros dinâmicos e chips. */
+.hs-facetas { display: contents; }
+.hs-barra .fm { max-width: 240px; }
+.hs-barra .fm__btn { height: 36px; font-size: 13px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-ordem { max-width: 190px; }
+.hs-chips { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hs-chips:empty { display: none; }
+.hs-chips .hs-chip { height: 28px; font-size: 12px; background: var(--info-bg); color: var(--info-ink); border: 1px solid transparent; text-decoration: none; }
+.hs-chips .hs-chip span { font-weight: 600; }
+.hs-chips .hs-chip:hover { border-color: var(--info-ink); }
+
+/* Legenda por situação com "?" (historico/_situacao.html): o item é um span;
+   o link filtra e o botão abre as etapas somadas. */
+.hs-situacao .fluxo-legenda__item { position: relative; padding-right: 6px; }
+.hs-leg__alvo { display: inline-flex; align-items: center; gap: 5px; color: inherit; text-decoration: none; }
+.hs-leg__alvo:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }
+.hs-situacao .fluxo-det__linha.is-on { background: var(--info-bg); color: var(--info-ink); font-weight: 600; }
+
+/* Histórico de exames: linha sem gaveta, com o percurso na última coluna. */
+.hs-tabela--exames .hs-tabela__head, .hs-linha--exame {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .8fr) 200px 170px;
+  align-items: start;
+}
+.hs-linha--exame { cursor: default; }
+.hs-linha--exame:hover { background: var(--surface); }
+.hs-linha--exame .hist-percurso__lista { font-size: 12px; }

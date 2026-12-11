@@ -199,18 +199,35 @@ def buscar_medico(termo, limite=10):
         return []
     params = {"lim": limite}
     digitos = so_digitos(termo)
+    ordem = "NM_PRESTADOR"
     if digitos and digitos == termo:
         where = "TO_CHAR(CD_PRESTADOR) LIKE :q"
         params["q"] = f"%{termo}%"
     else:
-        where = _clausula_palavras("NM_PRESTADOR", termo, params)
+        # Cada palavra casa com o COMEÇO de uma palavra do nome, sem acento:
+        # "josé s" acha "JOSE SILVA…", não "ADRIZAIAS JOSE" (que só tinha um S
+        # no meio). Antes era %palavra% em qualquer posição, em ordem
+        # alfabética — e o primeiro da lista era um nome que nem começava assim.
+        # Primeiro vêm os nomes que começam pelo que foi digitado.
+        import unicodedata
+        tira = lambda t: unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode().upper()
+        col = ("TRANSLATE(' ' || UPPER(TRIM(NM_PRESTADOR)), "
+               "'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ', 'AAAAAEEEEIIIIOOOOOUUUUC')")
+        palavras = [tira(p) for p in re.split(r"\s+", termo) if tira(p)]
+        partes = []
+        for i, w in enumerate(palavras):
+            params[f"w{i}"] = f"% {w}%"
+            partes.append(f"{col} LIKE :w{i}")
+        where = "(" + " AND ".join(partes) + ")" if partes else "1=1"
+        params["ini"] = " " + " ".join(palavras) + "%"
+        ordem = f"CASE WHEN {col} LIKE :ini THEN 0 ELSE 1 END, TRIM(NM_PRESTADOR)"
 
     linhas = _fetch(f"""
         SELECT * FROM (
-            SELECT CD_PRESTADOR, NM_PRESTADOR, DS_CODIGO_CONSELHO
+            SELECT CD_PRESTADOR, TRIM(NM_PRESTADOR) NM_PRESTADOR, DS_CODIGO_CONSELHO
               FROM DBAMV.PRESTADOR
              WHERE TP_SITUACAO = 'A' AND {where}
-             ORDER BY NM_PRESTADOR
+             ORDER BY {ordem}
         ) WHERE ROWNUM <= :lim
     """, params)
 
@@ -233,21 +250,35 @@ GRUPO_CABECA_PESCOCO = 41
 PREFIXO_TUSS_OLHO = "303"
 
 
-def buscar_procedimento(termo, limite=12):
-    """Procedimentos cirúrgicos/oftalmo do MV (PRO_FAT), por código ou nome."""
+# Cirurgia GERAL (marca MAX DAY HOSPITAL): os grupos de procedimento cirúrgico
+# do MV por sistema (TUSS 3…), fora a oftalmologia — digestivo, urinário,
+# genital, mama, pele, músculo-esquelético, cabeça e pescoço, nervoso,
+# respiratório, cardiovascular, seios paranasais, endoscopia intervencionista…
+GRUPOS_CIRURGIA_GERAL = (13, 15, 24, 29, 39, 41, 42, 43, 45, 46, 47, 48, 51, 52, 55,
+                         57, 58, 59, 60, 62, 68)
+
+
+def buscar_procedimento(termo, limite=12, area=None):
+    """Procedimentos cirúrgicos do MV (PRO_FAT), por código ou nome.
+
+    area=None/'oftalmo': os de olho (grupos 78/79 e o capítulo 303 do grupo 41).
+    area='geral': cirurgia geral (GRUPOS_CIRURGIA_GERAL), sem a oftalmologia."""
     termo = (termo or "").strip()
     if not termo:
         return []
-    grupos = ",".join(str(g) for g in GRUPOS_PROCEDIMENTO)
     params = {"lim": limite, "cod": f"%{termo}%"}
     nome = _clausula_palavras("DS_PRO_FAT", termo, params)
+    if area == "geral":
+        onde = ("CD_GRU_PRO IN (%s) AND CD_PRO_FAT NOT LIKE '%s%%'"
+                % (",".join(str(g) for g in GRUPOS_CIRURGIA_GERAL), PREFIXO_TUSS_OLHO))
+    else:
+        onde = (f"(CD_GRU_PRO IN ({','.join(str(g) for g in GRUPOS_PROCEDIMENTO)}) "
+                f"OR (CD_GRU_PRO = {GRUPO_CABECA_PESCOCO} AND CD_PRO_FAT LIKE '{PREFIXO_TUSS_OLHO}%'))")
     linhas = _fetch(f"""
         SELECT * FROM (
             SELECT CD_PRO_FAT, DS_PRO_FAT
               FROM DBAMV.PRO_FAT
-             WHERE (CD_GRU_PRO IN ({grupos})
-                    OR (CD_GRU_PRO = {GRUPO_CABECA_PESCOCO}
-                        AND CD_PRO_FAT LIKE '{PREFIXO_TUSS_OLHO}%'))
+             WHERE {onde} AND NVL(SN_ATIVO, 'S') = 'S'
                AND (CD_PRO_FAT LIKE :cod OR {nome})
              ORDER BY DS_PRO_FAT
         ) WHERE ROWNUM <= :lim

@@ -1,0 +1,482 @@
+{% extends "base_sga.html" %}
+{% set active = 'solicitacoes' %}
+{% block title %}Nova solicitação{{ " " ~ tipo if tipo }} · SGI Saúde Integrada{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pedido-completo.css', v='20261210k') }}">
+{# O modal de cadastro (js/cadastro-paciente-mv.js) sem este CSS abria "quebrado", solto no fim da página. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/cadastro-paciente-mv.css', v='20261210a') }}">
+{% if 'oftalmo' in areas %}<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-inserir-externo.css', v='20261209a') }}">{% endif %}
+{% endblock %}
+
+{# ---------------------------------------------------------------- macros
+   Cada campo grava em data-k (a chave do JSON do pedido, ver
+   app/utils/pedido_completo.py). req = obrigatório no Neo. #}
+{% macro rot(label, req=false, id='') %}<label class="pc-rot"{% if id %} for="pc_{{ id }}"{% endif %}>{{ label }}{% if req %} <b class="pc-req">*</b>{% endif %}</label>{% endmacro %}
+{% macro sel(k, label, opts=None, req=false, cls='', vazio='Selecione') %}
+  <div class="pc-campo {{ cls }}">{{ rot(label, req, k) }}
+    <select id="pc_{{ k }}" data-k="{{ k }}"{% if req %} data-req="1"{% endif %}>
+      <option value="">{{ vazio }}</option>
+      {% for o in (opts if opts is not none else op[k]) %}<option>{{ o }}</option>{% endfor %}
+    </select></div>
+{% endmacro %}
+{% macro inp(k, label, tipo='text', req=false, cls='', ph='', extra='') %}
+  <div class="pc-campo {{ cls }}">{{ rot(label, req, k) }}
+    <input id="pc_{{ k }}" data-k="{{ k }}" type="{{ tipo }}"{% if req %} data-req="1"{% endif %}{% if ph %} placeholder="{{ ph }}"{% endif %} {{ extra|safe }}></div>
+{% endmacro %}
+{% macro area(k, label, cls='pc-col-4', ph='') %}
+  <div class="pc-campo {{ cls }}">{{ rot(label, false, k) }}
+    <textarea id="pc_{{ k }}" data-k="{{ k }}" rows="3"{% if ph %} placeholder="{{ ph }}"{% endif %}></textarea></div>
+{% endmacro %}
+{# Busca ao vivo no MV: o texto fica em data-k + "_nome", o código em data-k. #}
+{% macro busca(k, label, url, req=false, cls='', ph='Digite para buscar') %}
+  <div class="pc-campo pc-busca {{ cls }}" data-url="{{ url }}" data-busca="{{ k }}">{{ rot(label, req, k) }}
+    <input id="pc_{{ k }}" type="text" autocomplete="off" placeholder="{{ ph }}" data-k="{{ k }}_nome"{% if req %} data-req="1"{% endif %}>
+    <input type="hidden" data-k="{{ k }}">
+    <ul class="pc-opcoes"></ul></div>
+{% endmacro %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row"><h1 class="page-title" id="pc_titulo">Nova solicitação{{ " " ~ tipo if tipo }}</h1></div>
+      <div class="page-counters">
+        <span id="pc_codigo">{{ proximo_id or '—' }}</span><span class="sep"></span>
+        <span>{{ agora }}</span><span class="sep"></span>
+        <span id="pc_marca_lbl">{{ marca }}</span>
+      </div>
+    </div>
+    <div class="page-actions">
+      {# Como no Neo: o pedido completo (5 etapas) ou o simplificado (uma página,
+         só o essencial obrigatório). A escolha fica guardada no navegador. Só da Cirurgia geral:
+         na Oftalmologia (o formulário do modal) não aparece. #}
+      <div class="pc-modo" role="radiogroup" aria-label="Tipo de pedido"{% if areas[0] != 'geral' %} hidden{% endif %}>
+        <button type="button" role="radio" data-modo="completo" aria-checked="true">Pedido completo</button>
+        <button type="button" role="radio" data-modo="simplificado" aria-checked="false">Simplificado</button>
+      </div>
+      <a class="btn" id="pc_cancelar" href="{{ voltar }}">Cancelar</a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<script>
+  window.PC = {{ {"tipo": tipo, "areas": areas, "marca": marca, "medicos_fixos": medicos_fixos,
+                  "voltar": voltar, "obrigatorios": obrigatorios,
+                  "usuario": session.get("usuario_id")}|tojson }};
+</script>
+
+<div class="pc">
+  {# Área da cirurgia (só as do usuário, Configurações › Usuários) e se a solicitação é externa (vem do
+     consultório) ou interna (pedida no hospital), lado a lado. Cada grupo some quando não há o que escolher. #}
+  <div class="pc-escolhas" {% if areas|length < 2 and tipos|length < 2 %}hidden{% endif %}>
+    <div class="pc-escolha" {% if areas|length < 2 %}hidden{% endif %}>
+      <span class="pc-escolha__rot" id="pc_rot_area">Área da cirurgia</span>
+      <div class="pc-seg" role="radiogroup" aria-labelledby="pc_rot_area">
+        {% if 'oftalmo' in areas %}<button type="button" role="radio" data-area="oftalmo" aria-checked="{{ 'true' if areas[0] == 'oftalmo' else 'false' }}"><i class="fa-solid fa-eye" aria-hidden="true"></i> Oftalmologia</button>{% endif %}
+        {% if 'geral' in areas %}<button type="button" role="radio" data-area="geral" aria-checked="{{ 'true' if areas[0] == 'geral' else 'false' }}"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Cirurgia geral</button>{% endif %}
+      </div>
+    </div>
+    <div class="pc-escolha" {% if tipos|length < 2 %}hidden{% endif %}>
+      <span class="pc-escolha__rot" id="pc_rot_tipo">Solicitação</span>
+      <div class="pc-seg" role="radiogroup" aria-labelledby="pc_rot_tipo">
+        <button type="button" role="radio" data-tipo-sol="externa" aria-checked="{{ 'true' if tipo == 'externa' else 'false' }}" title="Vem do consultório"><i class="fa-solid fa-house-medical" aria-hidden="true"></i> Externa</button>
+        <button type="button" role="radio" data-tipo-sol="interna" aria-checked="{{ 'true' if tipo == 'interna' else 'false' }}" title="Pedida no hospital"><i class="fa-solid fa-hospital" aria-hidden="true"></i> Interna</button>
+      </div>
+      <span class="pc-escolha__dica{{ ' pc-escolha__dica--falta' if not tipo }}" id="pc_tipo_dica">{{ 'Pedida no hospital' if tipo == 'interna' else ('Vem do consultório' if tipo == 'externa' else 'Escolha se é externa ou interna') }}</span>
+    </div>
+  </div>
+
+  {% if 'oftalmo' in areas %}
+  {# Oftalmologia: os mesmos campos do modal de sempre (paciente e telefone, médico, convênio, procedimentos,
+     olho) — é o próprio formulário dele, aberto na página, com as mesmas regras e o mesmo salvar. #}
+  <div class="pc-oftalmo" id="pc_oftalmo" hidden>
+    {% include 'modal-inserir-externo.html' %}
+  </div>
+  {% endif %}
+
+  <div id="pc_geral">
+  {# ---------------------------------------------------------------- etapas #}
+  <ol class="pc-etapas" role="tablist">
+    {% for n, nome in [(1,'Paciente'),(2,'Solicitação'),(3,'Itens'),(4,'Anexos'),(5,'Resumo')] %}
+    <li><button type="button" role="tab" data-ir="{{ n }}" aria-selected="{{ 'true' if n == 1 else 'false' }}">
+      <span class="pc-etapa-n">{{ n }}</span><span class="pc-etapa-txt">{{ nome }}<small data-pend="{{ n }}"></small></span></button></li>
+    {% endfor %}
+  </ol>
+
+  <div class="pc-corpo">
+  <form id="pc_form" autocomplete="off" onsubmit="return false">
+
+  {# ================================================================ 1 PACIENTE #}
+  <section class="pc-passo" data-passo="1">
+    {# Primeiro a busca; escolhido o paciente, ela dá lugar ao cartão e os
+       campos aparecem já preenchidos com o cadastro do MV. #}
+    <div class="pc-card">
+      <h2 class="pc-bloco"><i class="fa-solid fa-user" aria-hidden="true"></i> Paciente</h2>
+      <div class="pc-busca-paciente" id="pc_busca_bloco">
+        <div class="pc-lupa">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          <input id="pc_paciente_busca" type="text" placeholder="Buscar no MV por nome, CPF ou código" autocomplete="off" aria-label="Buscar paciente no MV">
+        </div>
+        <ul class="pc-opcoes" id="pc_paciente_lista"></ul>
+        <p class="pc-dica">Escolha o paciente: os dados do cadastro do MV preenchem a ficha.</p>
+        {# Como no NEOH: a cirurgia geral pode ser pedida e agendada sem o cadastro do MV.
+           O aviso vai só com nome, nascimento, sexo e telefone; a recepção vincula na admissão. #}
+        <button type="button" class="pc-sem-cadastro-btn" id="pc_sem_cadastro_btn">
+          <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Cadastrar paciente
+        </button>
+      </div>
+      <div class="pc-paciente" id="pc_paciente_cartao" hidden>
+        <div class="pc-paciente__id">
+          <span class="pc-avatar" id="pc_avatar" aria-hidden="true"></span>
+          <div>
+            <div class="pc-paciente__nome" id="pc_paciente_titulo"></div>
+            <div class="pc-paciente__meta" id="pc_paciente_meta"></div>
+          </div>
+        </div>
+        <button type="button" class="btn" id="pc_trocar_paciente">Trocar</button>
+      </div>
+      <div class="pc-aviso" id="pc_guias_abertas" hidden></div>
+      <input type="hidden" data-k="paciente_id" id="pc_paciente_id">
+      <input type="hidden" data-k="sem_cadastro" id="pc_sem_cadastro">
+      <div class="pc-aviso pc-aviso--info" id="pc_sem_cadastro_aviso" hidden>
+        <strong>Paciente sem cadastro no MV.</strong> A guia e o aviso de cirurgia vão só com nome, data de
+        nascimento, sexo e telefone. A recepção cadastra o paciente na admissão e vincula ao aviso; o
+        prontuário aparece aqui na guia sozinho.
+      </div>
+
+      <div id="pc_paciente_campos" hidden>
+        <div class="pc-grid">
+          {{ inp('paciente_nome', 'Nome', req=true, cls='pc-col-3', extra='readonly') }}
+          {{ sel('sexo', 'Sexo', req=true) }}
+          {{ inp('nascimento', 'Nascimento', 'date') }}
+          {{ inp('cpf', 'CPF', req=true, ph='000.000.000-00', extra='inputmode="numeric" maxlength="14"') }}
+          {{ inp('telefone', 'Telefone', req=true, ph='(DDD) número') }}
+          {{ inp('celular', 'Celular', ph='(DDD) número') }}
+          {{ inp('email', 'E-mail', 'email', cls='pc-col-2') }}
+          <div class="pc-campo pc-check pc-col-2">
+            <label><input type="checkbox" data-k="celular_whatsapp"> Celular é WhatsApp</label>
+            <label><input type="checkbox" data-k="paciente_vip"> Paciente VIP</label>
+          </div>
+        </div>
+        <details class="pc-mais">
+          <summary>Mais dados do paciente <span>nome social, documentos, filiação, responsável</span></summary>
+          <div class="pc-grid">
+            {{ inp('nome_social', 'Nome social', cls='pc-col-2') }}
+            {{ inp('rne', 'RNE') }}
+            {{ inp('passaporte', 'Passaporte') }}
+            {{ inp('mae', 'Mãe', cls='pc-col-2') }}
+            {{ inp('pai', 'Pai', cls='pc-col-2') }}
+            {{ inp('responsavel', 'Nome do responsável', cls='pc-col-2') }}
+            {{ inp('parentesco', 'Grau de parentesco') }}
+            {{ sel('recem_nascido', 'Recém-nascido') }}
+            {{ inp('municipio', 'Município', cls='pc-col-2') }}
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="pc-card">
+      <h2 class="pc-bloco"><i class="fa-solid fa-id-card" aria-hidden="true"></i> Convênio</h2>
+      <div class="pc-grid">
+        {{ busca('convenio', 'Convênio', '/buscar_convenio_externo', req=true, cls='pc-col-3') }}
+        <div class="pc-campo pc-col-3">{{ rot('Plano', true, 'plano') }}
+          <select id="pc_plano" data-k="plano" data-req="1"><option value="">Escolha o convênio primeiro</option></select>
+          <input type="hidden" data-k="plano_nome" id="pc_plano_nome"></div>
+        <div class="pc-campo pc-col-2" id="pc_sub_plano_campo" hidden>{{ rot('Subplano', true, 'sub_plano') }}
+          <select id="pc_sub_plano" data-k="sub_plano"><option value="">Selecione</option></select>
+          <input type="hidden" data-k="sub_plano_nome" id="pc_sub_plano_nome">
+          <input type="hidden" data-k="tem_sub_plano" id="pc_tem_sub_plano"></div>
+        {{ inp('carteira', 'Número da carteira', cls='pc-col-2') }}
+        {{ inp('validade_carteira', 'Validade da carteira', 'date') }}
+        {{ inp('cartao_sus', 'Cartão SUS') }}
+      </div>
+      <details class="pc-mais">
+        <summary>Dados da guia <span>número, senha, validade, CERI, CMCE, observação</span></summary>
+        <div class="pc-grid">
+          {{ inp('numero_guia', 'Número da guia', cls='pc-col-2') }}
+          {{ inp('senha_autorizacao', 'Senha de autorização', cls='pc-col-2') }}
+          {{ inp('validade_guia', 'Validade da guia', 'date') }}
+          {{ inp('ceri', 'CERI', 'number') }}
+          {{ inp('cmce', 'CMCE', 'number') }}
+          {{ area('observacao_paciente', 'Observação do paciente') }}
+        </div>
+      </details>
+    </div>
+
+    <div class="pc-card">
+      <h2 class="pc-bloco"><i class="fa-solid fa-notes-medical" aria-hidden="true"></i> Ficha clínica</h2>
+      <div class="pc-grid pc-grid--sn">
+        {{ sel('alergico_latex', 'Alérgico a látex?') }}
+        {{ sel('restricao_transfusao', 'Restrição a transfusão?') }}
+        {{ sel('dialitico', 'Dialítico?') }}
+        {{ sel('necessidades_especiais', 'Necessidades especiais?') }}
+        {{ inp('necessidade_especial', 'Qual necessidade especial', cls='pc-col-2 pc-se', extra='data-se="necessidades_especiais=Sim"') }}
+        {{ inp('outras_alergias', 'Outras alergias', cls='pc-col-2') }}
+        {{ sel('medicacao_continua', 'Medicação contínua?') }}
+        {{ inp('medicamento', 'Informe o medicamento', cls='pc-col-2 pc-se', extra='data-se="medicacao_continua=Sim"') }}
+      </div>
+      <details class="pc-mais">
+        <summary>Mais da ficha clínica <span>risco, peso, hipertermia, obesidade, marca-passo, jejum…</span></summary>
+        <div class="pc-grid pc-grid--sn">
+          {{ sel('classificacao_risco', 'Classificação de risco', cls='pc-col-2') }}
+          {{ inp('peso', 'Peso (kg)', 'number', extra='step="0.01" min="0" max="9999.99"') }}
+          {{ sel('hipertermia_maligna', 'Hipertermia maligna?') }}
+          {{ sel('obeso', 'Obeso?') }}
+          {{ sel('oncologico', 'Oncológico?') }}
+          {{ sel('jejum_abreviado', 'Aceita jejum abreviado?') }}
+          {{ sel('marca_passo', 'Marca-passo?') }}
+          {{ sel('autista', 'Autista?') }}
+          {{ sel('preparo_manitol', 'Preparo com manitol?') }}
+          {{ sel('marcacao_pre_operatoria', 'Marcação pré-operatória?') }}
+          {{ sel('sistema_verion', 'Sistema Verion?') }}
+        </div>
+      </details>
+    </div>
+  </section>
+
+  {# ================================================================ 2 SOLICITAÇÃO #}
+  <section class="pc-passo" data-passo="2" hidden>
+    <div class="pc-card">
+      <h2 class="pc-bloco"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Cirurgia</h2>
+      <div class="pc-grid">
+        <div class="pc-campo pc-col-3 pc-medico">
+          {{ rot('Médico (cirurgião)', true, 'medico') }}
+          <input id="pc_medico" type="text" autocomplete="off" placeholder="Nome ou código" data-k="medico_nome" data-req="1">
+          <select id="pc_medico_sel" hidden aria-label="Médico"></select>
+          <input type="hidden" data-k="medico">
+          <ul class="pc-opcoes" id="pc_medico_lista"></ul>
+        </div>
+        {{ busca('cid_01', 'CID principal (CID 01)', '/buscar_cid', req=true, cls='pc-col-3') }}
+        {{ sel('tipo_atendimento', 'Tipo de atendimento', req=true, cls='pc-col-2') }}
+        {{ sel('carater', 'Caráter', req=true, cls='pc-col-2') }}
+        {{ sel('regime', 'Regime', req=true, cls='pc-col-2') }}
+        {{ sel('reserva_leito', 'Reserva de leito', req=true, cls='pc-col-2') }}
+        {{ sel('bloco', 'Bloco', req=true, cls='pc-col-2') }}
+        <div class="pc-campo pc-col-2">{{ rot('Sala prevista', false, 'sala') }}
+          <select id="pc_sala" data-k="sala"><option value="">Escolha o bloco</option></select>
+          <input type="hidden" data-k="sala_nome" id="pc_sala_nome"></div>
+        {{ sel('tecnica', 'Técnica', cls='pc-col-2') }}
+        {{ sel('preferencia_agendamento', 'Preferência de agendamento', cls='pc-col-3') }}
+        {{ inp('data_prevista', 'Data prevista', 'date') }}
+        {{ sel('hora_prevista', 'Hora', op.hora) }}
+        {{ sel('duracao', 'Duração', op.duracao) }}
+        {{ sel('clinica', 'Clínica') }}
+        {{ busca('cid_02', 'CID 02', '/buscar_cid', cls='pc-col-3') }}
+        {{ busca('cid_03', 'CID 03', '/buscar_cid', cls='pc-col-3') }}
+        {{ area('indicacao_clinica', 'Indicação clínica', cls='pc-col-6') }}
+      </div>
+      <div class="pc-grid pc-grid--sn">
+        {{ sel('guia_autorizada', 'Guia autorizada?') }}
+        {{ sel('possui_opme', 'Possui OPME?') }}
+        <div class="pc-se-wrap" data-se="possui_opme=Sim">{{ sel('origem_opme', 'Origem OPME') }}</div>
+        {{ sel('possui_caixa', 'Possui caixa?') }}
+        {{ sel('congelacao', 'Congelação?') }}
+        {{ inp('laboratorio_congelacao', 'Lab. de congelação / sugestão', cls='pc-col-2 pc-se', extra='data-se="congelacao=Sim"') }}
+      </div>
+      <details class="pc-mais">
+        <summary>Mais da cirurgia <span>intubação, pedido conjunto, arco, exames, prioridade, biópsia, tipagem, imagens…</span></summary>
+        <div class="pc-grid pc-grid--sn">
+          {{ sel('paciente_de_acordo', 'Paciente de acordo?') }}
+          {{ sel('intubacao_dificil', 'Intubação difícil?') }}
+          {{ sel('pedido_conjunto', 'Pedido conjunto?') }}
+          {{ busca('medico_conjunto', 'Médico da cirurgia conjunta', '/buscar_medico', cls='pc-col-2') }}
+          {{ sel('arco_cirurgico', 'Arco cirúrgico?') }}
+          {{ sel('exames_pre_operatorio', 'Exames pré-operatório', cls='pc-col-2') }}
+          {{ sel('fast_tracking', 'Fast tracking?') }}
+          {{ sel('solicitacao_esportiva', 'Solicitação esportiva?') }}
+          {{ sel('prioridade', 'Prioridade') }}
+          {{ sel('liminar_judicial', 'Liminar judicial?') }}
+          {{ sel('biopsia_anatomo', 'Biópsia de anátomo?') }}
+          {{ sel('contem_demarcacao', 'Contém demarcação?') }}
+          {{ sel('local_demarcacao', 'Local da demarcação') }}
+          {{ sel('tipagem_sanguinea', 'Tipagem sanguínea') }}
+          {{ sel('fator_rh', 'Fator RH') }}
+          {{ inp('sorologia_materna', 'Sorologia materna') }}
+          {{ sel('biopsia', 'Biópsia?') }}
+          {{ sel('caracteristica', 'Característica') }}
+          {{ sel('uso_imagem', 'Registro de imagens', cls='pc-col-2') }}
+          {{ sel('isolamento', 'Cirurgia com isolamento?') }}
+        </div>
+      </details>
+      <details class="pc-mais">
+        <summary>Datas sugeridas <span>até 3 opções para o paciente</span></summary>
+        <div class="pc-grid">
+          {% for i in [1,2,3] %}
+          {{ inp('data_sugerida_%d'|format(i), '%dª data sugerida'|format(i), 'date') }}
+          {{ sel('hora_sugerida_%d'|format(i), 'Horário', op.hora) }}
+          {% endfor %}
+        </div>
+      </details>
+    </div>
+
+    <details class="pc-card pc-mais pc-mais--card">
+      <summary><h2 class="pc-bloco"><i class="fa-solid fa-bed" aria-hidden="true"></i> Internação</h2> <span>código do atendimento, data, acomodação, diárias, UTI, leito</span></summary>
+      <div class="pc-grid pc-grid--sn">
+        {{ inp('codigo_atendimento', 'Código do atendimento', 'number') }}
+        {{ inp('data_internacao', 'Data de internação', 'date') }}
+        {{ inp('hora_internacao', 'Hora', 'time') }}
+        {{ sel('acomodacao', 'Acomodação', cls='pc-col-2') }}
+        {{ inp('diarias', 'Diárias solicitadas', 'number') }}
+        {{ sel('reserva_uti', 'Reserva de UTI?') }}
+        {{ inp('diarias_uti', 'Diárias de UTI', 'number') }}
+        {{ inp('unidade_internacao', 'Unidade de internação', cls='pc-col-2') }}
+        {{ inp('leito', 'Leito') }}
+        {{ sel('tipo_leito', 'Tipo de leito') }}
+        {{ sel('antibiotico', 'Necessita antibiótico?') }}
+        {{ sel('tricotomia', 'Necessita tricotomia?') }}
+        {{ sel('tipo_vaga', 'Tipo de vaga', cls='pc-col-2') }}
+        {{ sel('instrumentador', 'Necessita instrumentador?') }}
+        {{ inp('nome_instrumentador', 'Nome do instrumentador', cls='pc-col-2') }}
+        {{ sel('classificacao_gestacional', 'Classificação gestacional', cls='pc-col-2') }}
+        {{ inp('idade_gestacional', 'Idade gestacional', 'number') }}
+        {{ sel('internacao_vespera', 'Internação de véspera?') }}
+      </div>
+    </details>
+
+    <details class="pc-card pc-mais pc-mais--card">
+      <summary><h2 class="pc-bloco"><i class="fa-solid fa-syringe" aria-hidden="true"></i> Equipe anestésica</h2> <span>origem, anestesista, APOA, tipo de anestesia</span></summary>
+      <div class="pc-grid">
+        {{ sel('origem_anestesia', 'Origem', cls='pc-col-2') }}
+        {{ busca('anestesista', 'Anestesista', '/pedido/buscar_anestesista', cls='pc-col-2') }}
+        {{ sel('apoa', 'Avaliação pré-anestésica (APOA)', cls='pc-col-2') }}
+        {{ sel('tipo_anestesia', 'Tipo de anestesia', cls='pc-col-3') }}
+        {{ area('obs_pre_anestesica', 'Observação da consulta pré-anestésica', cls='pc-col-3') }}
+      </div>
+    </details>
+
+    <details class="pc-card pc-mais pc-mais--card">
+      <summary><h2 class="pc-bloco"><i class="fa-solid fa-file-invoice-dollar" aria-hidden="true"></i> Autorização e cobrança</h2> <span>honorários, códigos referenciados, OPME, observações</span></summary>
+      <div class="pc-grid">
+        {{ sel('honorarios_medicos', 'Honorários médicos', cls='pc-col-2') }}
+        {{ inp('codigo_referenciado', 'Código referenciado do médico', cls='pc-col-2', extra='maxlength="70"') }}
+        {{ sel('procedimentos_concomitantes', 'Procedimentos concomitantes', cls='pc-col-2') }}
+        {{ sel('honorarios_anestesista', 'Honorários do anestesista', cls='pc-col-2') }}
+        {{ inp('codigo_referenciado_anestesista', 'Código referenciado do anestesista', cls='pc-col-2', extra='maxlength="70"') }}
+        {{ sel('opme_cobranca', 'Cobrança da OPME', cls='pc-col-2') }}
+        {{ area('observacoes_medico', 'Observações do médico', cls='pc-col-3') }}
+        {{ area('observacoes_extras', 'Observações extras', cls='pc-col-3') }}
+      </div>
+    </details>
+  </section>
+
+  {# ================================================================ 3 ITENS #}
+  <section class="pc-passo pc-card" data-passo="3" hidden>
+    <h2 class="pc-bloco"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Procedimentos <b class="pc-req">*</b></h2>
+    <p class="pc-dica">Marque um como principal. Lateralidade em cada um; a região é obrigatória quando há lado.</p>
+    <div class="pc-tabela-wrap"><table class="pc-tabela" id="pc_t_procedimentos">
+      <thead><tr><th>Principal</th><th>Procedimento</th><th>Qtd.</th><th>Lateralidade</th><th>Região</th><th>Particular</th><th></th></tr></thead>
+      <tbody></tbody></table></div>
+    <div class="pc-add pc-busca-item" data-tabela="procedimentos" data-url="/buscar_procedimento">
+      <input type="text" placeholder="+ Adicionar procedimento: código ou nome" autocomplete="off"><ul class="pc-opcoes"></ul></div>
+    <div class="pc-grid">{{ area('possiveis_complicacoes', 'Possíveis complicações') }}</div>
+
+    <h2 class="pc-bloco">Equipe médica</h2>
+    <div class="pc-tabela-wrap"><table class="pc-tabela" id="pc_t_equipe">
+      <thead><tr><th>Médico(a)</th><th>Tipo de atividade</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="pc-add pc-busca-item" data-tabela="equipe" data-url="/buscar_medico">
+      <input type="text" placeholder="+ Adicionar médico à equipe" autocomplete="off"><ul class="pc-opcoes"></ul></div>
+
+    <h2 class="pc-bloco">OPME</h2>
+    <div class="pc-tabela-wrap"><table class="pc-tabela" id="pc_t_opme">
+      <thead><tr><th>Produto</th><th>Qtd.</th><th>Fornecedor</th><th>Retirada</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="pc-add pc-busca-item" data-tabela="opme" data-url="/pedido/buscar_produto?tipo=opme">
+      <input type="text" placeholder="+ Adicionar OPME: código ou nome" autocomplete="off"><ul class="pc-opcoes"></ul></div>
+
+    <h2 class="pc-bloco">Equipamentos</h2>
+    <div class="pc-tabela-wrap"><table class="pc-tabela" id="pc_t_equipamentos">
+      <thead><tr><th>Equipamento</th><th>Qtd.</th><th>Observação</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="pc-add pc-busca-item" data-tabela="equipamentos" data-url="/pedido/buscar_equipamento">
+      <input type="text" placeholder="+ Adicionar equipamento" autocomplete="off"><ul class="pc-opcoes"></ul></div>
+
+    <h2 class="pc-bloco">Sangue e hemoderivados</h2>
+    <div class="pc-grid">
+      <div class="pc-campo pc-check"><label><input type="checkbox" data-k="tipagem_reserva"> Tipagem sanguínea</label></div>
+      <div class="pc-campo pc-check pc-col-2"><label><input type="checkbox" data-k="conforme_protocolo"> Conforme protocolo institucional</label></div>
+    </div>
+    <div class="pc-tabela-wrap"><table class="pc-tabela" id="pc_t_sangue">
+      <thead><tr><th>Hemocomponente</th><th>Qtd.</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="pc-add"><select id="pc_add_sangue"><option value="">+ Adicionar hemocomponente</option>
+      {% for o in op.hemocomponente %}<option>{{ o }}</option>{% endfor %}</select></div>
+
+    <h2 class="pc-bloco">Caixas</h2>
+    <div class="pc-tabela-wrap"><table class="pc-tabela" id="pc_t_caixas">
+      <thead><tr><th>Caixa</th><th>Qtd.</th><th>Observação</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="pc-add"><input type="text" id="pc_add_caixa" placeholder="+ Adicionar caixa: nome e Enter"></div>
+
+    <h2 class="pc-bloco">Exames e serviços</h2>
+    <div class="pc-tabela-wrap"><table class="pc-tabela" id="pc_t_exames">
+      <thead><tr><th>Exame / serviço</th><th>Qtd.</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="pc-add pc-busca-item" data-tabela="exames" data-url="/buscar_procedimento">
+      <input type="text" placeholder="+ Adicionar exame ou serviço" autocomplete="off"><ul class="pc-opcoes"></ul></div>
+
+    <h2 class="pc-bloco">Materiais e medicamentos</h2>
+    <div class="pc-tabela-wrap"><table class="pc-tabela" id="pc_t_materiais">
+      <thead><tr><th>Material / medicamento</th><th>Qtd.</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="pc-add pc-busca-item" data-tabela="materiais" data-url="/pedido/buscar_produto?tipo=material">
+      <input type="text" placeholder="+ Adicionar material ou medicamento" autocomplete="off"><ul class="pc-opcoes"></ul></div>
+
+    <div class="pc-so-oftalmo">
+      <h2 class="pc-bloco">Lentes</h2>
+      <div class="pc-tabela-wrap"><table class="pc-tabela" id="pc_t_lentes">
+        <thead><tr><th>Lente</th><th>Dioptria</th><th>Qtd.</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="pc-add pc-busca-item" data-tabela="lentes" data-url="/pedido/buscar_produto?tipo=lente">
+        <input type="text" placeholder="+ Adicionar lente" autocomplete="off"><ul class="pc-opcoes"></ul></div>
+    </div>
+  </section>
+
+  {# ================================================================ 4 ANEXOS #}
+  <section class="pc-passo pc-card" data-passo="4" hidden>
+    <h2 class="pc-bloco" id="pc_docs_tit">Documentos</h2>
+    <p class="pc-dica">Arraste o arquivo em cima do documento ou clique em Anexar: o tipo já fica marcado.</p>
+    <ul class="pc-docs" id="pc_docs"><li class="pc-dica">Escolha o convênio na etapa 1.</li></ul>
+    <h2 class="pc-bloco">Arquivos da solicitação</h2>
+    <label class="pc-upload">
+      <input type="file" id="pc_arquivos" multiple accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.doc,.docx">
+      <span><i class="fa-solid fa-paperclip" aria-hidden="true"></i> Adicionar arquivos</span>
+    </label>
+    <small class="pc-upload-dica">ou arraste aqui · Ctrl+V cola</small>
+    <div class="pc-tabela-wrap"><table class="pc-tabela" id="pc_t_anexos">
+      <thead><tr><th>Arquivo</th><th>Tipo de documento</th><th>Tamanho</th><th></th></tr></thead><tbody></tbody></table></div>
+    <p class="pc-dica">Os arquivos sobem junto com a solicitação, ao salvar.</p>
+  </section>
+
+  {# ================================================================ 5 RESUMO #}
+  <section class="pc-passo pc-card" data-passo="5" hidden>
+    <div class="pc-pendencias" id="pc_pendencias" hidden></div>
+    <div id="pc_resumo" class="pc-resumo"></div>
+  </section>
+  </form>
+
+  {# ---------------------------------------------------------------- lateral #}
+  <aside class="pc-lado">
+    <dl class="pc-cartao">
+      <dt>Hospital</dt><dd id="pc_l_marca">{{ marca }}</dd>
+      <dt>Médico</dt><dd id="pc_l_medico">—</dd>
+      <dt>Paciente</dt><dd id="pc_l_paciente">—</dd>
+      <dt>Convênio</dt><dd id="pc_l_convenio">—</dd>
+      <dt>Procedimento</dt><dd id="pc_l_proc">—</dd>
+    </dl>
+    <div class="pc-falta" id="pc_falta" aria-live="polite"></div>
+    <ol class="pc-falta-lista" id="pc_falta_lista"></ol>
+  </aside>
+  </div>
+
+  <footer class="pc-rodape">
+    <button type="button" class="btn" id="pc_anterior" hidden>Anterior</button>
+    <span class="pc-rodape__info" id="pc_rodape_info"></span>
+    <button type="button" class="btn btn--primary" id="pc_proximo">Próximo</button>
+    <button type="button" class="btn btn--primary" id="pc_salvar" hidden>Salvar solicitação</button>
+  </footer>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if medicos_fixos is not none %}<script>window.SGA_MEDICOS_FIXOS = {{ medicos_fixos|tojson }};</script>{% endif %}
+<script src="{{ url_for('static', filename='js/cadastro-paciente-mv.js', v='20261210a') }}"></script>
+{% if 'oftalmo' in areas %}<script src="{{ url_for('static', filename='js/modal-inserir-externo.js', v='20261209c') }}"></script>{% endif %}
+<script src="{{ url_for('static', filename='js/pedido-completo.js', v='20261210k') }}"></script>
+{% endblock %}

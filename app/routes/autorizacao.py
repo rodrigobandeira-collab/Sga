@@ -171,6 +171,50 @@ def _avisos_nos_cards(cards, cursor=None):
         c["AvisoAtendimento"] = d.get("atendimento")
 
 
+_ROTULO_PORTAL = {"acompanhando": "no portal", "concluida": "respondida", "erro": "erro no portal",
+                  "aguardando_opme": "aguardando OPME"}
+
+
+def _anexar_portais(cards, cursor=None):
+    """c["PortalConv"] = {Nome, Etapa, Situacao, Mensagem, AtualizadoEm, Rotulo} das guias da MedSênior e do IRH
+    Sassepe que a automação acompanha (medsenior_portal / irh_portal)."""
+    from app.utils import medsenior_auto, sassepe_auto
+    fontes = ((medsenior_auto, "Portal MedSênior", lambda s: s),
+              (sassepe_auto, "Portal IRH Sassepe", sassepe_auto.sit_nome))
+    por_conv = {}
+    for c in cards:
+        por_conv.setdefault(str(c.get("ConvenioCod") or ""), []).append(c)
+    pedidos = [(m, nome, fmt, [c.get("SolicitacaoID") for c in por_conv.get(str(m.CONVENIO), [])])
+               for m, nome, fmt in fontes]
+    if not any(ids for *_, ids in pedidos):
+        return
+    if cursor is not None:
+        cur, conn = cursor, None
+    else:
+        conn = get_mysql_connection()
+        cur = conn.cursor(dictionary=True)
+    try:
+        for m, nome, fmt, ids in pedidos:
+            if not ids:
+                continue
+            est = m.estados(cur, ids)
+            for c in por_conv.get(str(m.CONVENIO), []):
+                r = est.get(c.get("SolicitacaoID"))
+                if not r:
+                    continue
+                # erro de leitura de uma etapa que a automação não acompanha mais: não vale mais
+                if r["Etapa"] == "erro" and c.get("StatusID") not in m.ACOMPANHADAS:
+                    continue
+                c["PortalConv"] = {"Nome": nome, "Etapa": r["Etapa"], "Mensagem": r.get("Mensagem"),
+                                   "Situacao": fmt(r.get("Situacao")) if r.get("Situacao") else None,
+                                   "AtualizadoEm": r.get("AtualizadoEm"),
+                                   "Rotulo": _ROTULO_PORTAL.get(r["Etapa"], r["Etapa"])}
+    finally:
+        if conn is not None:
+            cur.close()
+            conn.close()
+
+
 def _preparar_cards_sga(cards, urgent_hours, cursor=None):
     """Acrescenta aos cards o que o template do handoff espera.
 
@@ -248,11 +292,21 @@ def _preparar_cards_sga(cards, urgent_hours, cursor=None):
             for c in cards:
                 if c.get("SolicitacaoID") in est:
                     c["PortalSR"] = est[c["SolicitacaoID"]]
+        for c in cards:
+            c["PedirSR"] = sauderecife_auto.pode_pedir_agora(c.get("StatusID"), c.get("ConvenioCod"),
+                                                             (c.get("PortalSR") or {}).get("Etapa"))
         if session.get("perfil_id") not in (1, 2):
             for c in cards:
                 c["BloqueadoSR"] = sauderecife_auto.bloqueio(c.get("StatusID"), c.get("ConvenioCod"), (c.get("PortalSR") or {}).get("Etapa"))
     except Exception as e:
         print(f"[AUTORIZACAO] situação do portal Saúde Recife não lida: {e}")
+
+    # MedSênior e IRH Sassepe: o que a automação leu no portal na última passada (e para onde moveu), no
+    # mesmo lugar do card que o Saúde Recife usa.
+    try:
+        _anexar_portais(cards, cursor)
+    except Exception as e:
+        print(f"[AUTORIZACAO] situação dos portais MedSênior/IRH não lida: {e}")
 
     # Aviso de cirurgia no MV: número, data agendada e atendimento (quando o
     # paciente já foi admitido). O número fica em solicitacoes.CirurgiaISN; a
@@ -277,6 +331,20 @@ def _preparar_cards_sga(cards, urgent_hours, cursor=None):
                 _cur.close(); _c.close()
         for c in cards:
             c["OrientadorNome"] = (vinc.get(c.get("SolicitacaoID")) or {}).get("OrientadorNome")
+        # Motivo do "Não Realizará", à vista no card dessa etapa.
+        nr = [c.get("SolicitacaoID") for c in cards if str(c.get("StatusID")) == str(NAO_REALIZARA)]
+        if nr:
+            if cursor is not None:
+                motivos = _motivos_nao_realiza(cursor, nr)
+            else:
+                _c = get_mysql_connection(); _cur = _c.cursor(dictionary=True)
+                try:
+                    motivos = _motivos_nao_realiza(_cur, nr)
+                finally:
+                    _cur.close(); _c.close()
+            for c in cards:
+                if c.get("SolicitacaoID") in motivos:
+                    c["MotivoNaoRealiza"] = motivos[c["SolicitacaoID"]]
     except Exception as e:
         print(f"[AUTORIZACAO] orientadores não lidos: {e}")
 
@@ -338,6 +406,15 @@ def _view_escolhida():
     return view if view in ("cards", "table") else "cards"
 
 
+def _filtro_faixa():
+    """Faixa de tempo na etapa (?faixa=d5|d10|d20|d20p), vinda das bolinhas do
+    Painel por etapa: a mesma régua dele (dias desde a entrada na etapa)."""
+    dias = "TIMESTAMPDIFF(DAY, h_atual.DataRegistro, NOW())"
+    return {"d5": f" AND {dias} < 5", "d10": f" AND {dias} >= 5 AND {dias} < 10",
+            "d20": f" AND {dias} >= 10 AND {dias} < 20",
+            "d20p": f" AND {dias} >= 20"}.get((request.args.get("faixa") or "").strip(), "")
+
+
 def _status_counts_cache_key(marcas_permitidas, termo_busca, filtros_medico,
                              filtros_convenio, filtros_empresa, filtros_marca):
     """Normaliza para str antes de ordenar - evita TypeError ao misturar int/str."""
@@ -345,8 +422,11 @@ def _status_counts_cache_key(marcas_permitidas, termo_busca, filtros_medico,
         return tuple(sorted(str(x) for x in (vals or [])))
     # Contagem de quem está em modo médico não pode servir à equipe (nem o
     # contrário): o vínculo entra na chave.
+    from flask import g
     return (
         _filtro_modo_medico("s")[2],
+        bool(g.get("aut_com_quimio")),   # Painel por etapa conta a quimio; Autorização, não
+        tuple(sorted(v.strip() for v in request.args.getlist("orientador") if v.strip())),
         _sort(marcas_permitidas),
         (termo_busca or "").strip().lower(),
         _sort(filtros_medico),
@@ -380,7 +460,31 @@ def _extrair_filtros_request():
     return termo_busca, filtros_medico, filtros_convenio, filtros_empresa, filtros_marca
 
 
+_RE_FILTRO_TELA = None
+
+
+def _sem_filtros_de_tela(where, params):
+    """Tira do WHERE os filtros de médico, convênio e empresa (e os parâmetros
+    deles). As opções dos filtros saem do WHERE da tela: com eles dentro, quem
+    marcava um médico só via aquele médico na lista e não conseguia marcar o
+    segundo. A etapa, a marca e a busca continuam valendo."""
+    import re
+    global _RE_FILTRO_TELA
+    if _RE_FILTRO_TELA is None:
+        _RE_FILTRO_TELA = re.compile(r" AND [sp]\.(?:MedicoNome|ConvenioNome|EmpresaNome) IN \((?:%s,?)+\)")
+    params = list(params)
+    while True:
+        m = _RE_FILTRO_TELA.search(where)
+        if not m:
+            return where, params
+        ini = where[:m.start()].count("%s")
+        n = m.group(0).count("%s")
+        del params[ini:ini + n]
+        where = where[:m.start()] + where[m.end():]
+
+
 def _buscar_filtros_distintos(cursor, base_where, base_params, marcas_permitidas=None):
+    base_where, base_params = _sem_filtros_de_tela(base_where, base_params)
     # Ajusta base_where para usar s. em vez de p. se necessário
     base_where_ajustado = base_where.replace("p.Marca", "s.Marca").replace("p.", "s.").replace("a.SolicitacaoID", "s.SolicitacaoID")
     # Não adicionar filtro SUS quando já estamos EXCLUINDO SUS (NOT IN 129,130,131,132)
@@ -448,6 +552,10 @@ def mover_status():
         return "Solicitação ou novo status não informado", 400
 
     novo_status = int(novo_status)
+    motivo_nr = _motivo_nao_realiza()
+    _falta = _msg_falta_motivo(novo_status)
+    if _falta:
+        return _falta, 400
     conn = get_mysql_connection()
     cursor = conn.cursor(dictionary=True, buffered=True)
 
@@ -538,27 +646,37 @@ def mover_status():
         # 3️⃣ Regras de transição permitidas (tabela status_transicao)
         # ====================================================
         transicao_permitida = False
-        try:
-            # Modo CIRURGIA: as telas de autorização são do fluxo cirúrgico.
-            # Sem o filtro, uma etapa de exames entrava como destino válido.
-            from app.utils import fluxo
-            cursor.execute(
-                "SELECT 1 FROM status_transicao "
-                "WHERE StatusOrigemID=%s AND StatusDestinoID=%s AND Modo=%s LIMIT 1",
-                (status_atual, novo_status, fluxo.CIRURGIA)
-            )
-            transicao_permitida = cursor.fetchone() is not None
-        except Exception as ex_regras:
-            print(f"[MOVER_STATUS] Aviso: status_transicao não acessível ({ex_regras}), usando regras padrão")
-            regras_fallback = {
-                2: [17, 18], 3: [17, 18], 4: [5, 12, 22, 23, 38], 5: [6, 7],
-                6: [8, 9, 10, 11, 13, 19], 7: [5], 8: [7], 9: [10, 12], 10: [12, 13],
-                11: [5, 24], 12: [13, 14, 24], 13: [6, 19], 16: [12, 5, 13],
-                18: [2], 17: [4], 19: [12], 21: [4], 22: [5, 12, 24], 23: [12, 24], 24: [4], 37: [4], 38: [5]
-            }
-            transicao_permitida = (
-                status_atual in regras_fallback and novo_status in regras_fallback[status_atual]
-            )
+        from app.utils import fluxo_geral as _fg
+        # Guia do Geral numa fase do NEOH segue as passagens de lá; numa etapa
+        # que só o SGI tem (Outras), segue as regras do SGI.
+        _tg = _fg.transicoes(cursor) if _fg.eh_geral(cursor, solicitacao_id) else {}
+        if status_atual in _tg:
+            transicao_permitida = novo_status in _tg[status_atual]
+            status_atual_nome = _fg.NOME.get(status_atual, status_atual_nome)
+            status_novo_nome = _fg.NOME.get(novo_status, status_novo_nome)
+        else:
+            try:
+                # Modo CIRURGIA: as telas de autorização são do fluxo cirúrgico.
+                # Sem o filtro, uma etapa de exames entrava como destino válido.
+                from app.utils import fluxo
+                cursor.execute(
+                    "SELECT 1 FROM status_transicao "
+                    "WHERE StatusOrigemID=%s AND StatusDestinoID=%s AND Modo=%s LIMIT 1",
+                    (status_atual, novo_status, fluxo.CIRURGIA)
+                )
+                transicao_permitida = cursor.fetchone() is not None
+            except Exception as ex_regras:
+                print(f"[MOVER_STATUS] Aviso: status_transicao não acessível ({ex_regras}), usando regras padrão")
+                regras_fallback = {
+                    2: [17, 18], 3: [17, 18], 4: [5, 12, 22, 23, 38], 5: [6, 7],
+                    6: [8, 9, 10, 11, 13, 19, 39], 7: [5], 8: [7], 9: [10, 12], 10: [12, 13],
+                    11: [5, 24], 12: [13, 14, 24], 13: [6, 19], 16: [12, 5, 13],
+                    18: [2], 17: [4], 19: [12], 21: [4], 22: [5, 12, 24], 23: [12, 24], 24: [4], 37: [4], 38: [5], 39: [9, 10, 11, 7, 37],
+                    40: [4, 24]
+                }
+                transicao_permitida = (
+                    status_atual in regras_fallback and novo_status in regras_fallback[status_atual]
+                )
         if not transicao_permitida:
             msg = f"❌ Não é permitido mover de '{status_atual_nome}' para '{status_novo_nome}'"
             print(msg)
@@ -604,7 +722,7 @@ def mover_status():
             comentario_hist = f"Paciente Faltou — informado por {usuario_nome}"
             status_agendamento = "Faltou"
         elif novo_status == 17:
-            comentario_hist = f"Não Realizará — informado por {usuario_nome}"
+            comentario_hist = f"Não Realizará — informado por {usuario_nome}. Motivo: {motivo_nr}"[:255]
             status_agendamento = "Não Realizará"
         else:
             comentario_hist = f"Status alterado de '{status_atual_nome}' para '{status_novo_nome}' por {usuario_nome}"
@@ -619,6 +737,7 @@ def mover_status():
             VALUES (%s, %s, %s, NOW(), %s)
         """, (solicitacao_id, novo_status, comentario_hist, nova_posicao))
         status_historico_id = cursor.lastrowid
+        _gravar_motivo_etapa(cursor, solicitacao_id, novo_status, status_historico_id)
 
         # ====================================================
         # 7️⃣ Atualização na tabela autorizacao
@@ -1362,8 +1481,8 @@ def autorizacao():
                     ultimo = cursor.fetchone()
                     if ultimo:
                         cursor.execute("""
-                            INSERT INTO autorizacao (SolicitacaoID, StatusID, StatusHistoricoID, Comentario)
-                            VALUES (%s, %s, %s, %s)
+                            INSERT INTO autorizacao (SolicitacaoID, StatusID, StatusHistoricoID, DataRegistro, Comentario)
+                            VALUES (%s, %s, %s, NOW(), %s)
                         """, (solicitacao_id_from_form, ultimo["StatusID"], ultimo["StatusHistoricoID"], "Criado ao mover status."))
                         autorizacao_id = cursor.lastrowid
                         cursor.execute("SELECT * FROM autorizacao WHERE AutorizacaoID = %s", (autorizacao_id,))
@@ -1438,6 +1557,8 @@ def autorizacao():
                         except Exception as e:
                             print(f"[AUTORIZACAO] auditoria números operadora: {e}")
                 msg_op = operadora.checar(cursor, solicitacao_id, novo_status_id)
+                if not msg_op:
+                    msg_op = _msg_falta_motivo(novo_status_id)
                 if msg_op:
                     flash(msg_op, "error")
                     cursor.close()
@@ -1474,12 +1595,15 @@ def autorizacao():
                 nova_posicao = cursor.fetchone()["NovaPosicao"]
 
                 comentario = f"Status alterado de '{status_atual_nome}' para '{status_novo_nome}'"
+                if int(novo_status_id) in (NAO_REALIZARA, PENDENTE_ETAPA) and _motivo_nao_realiza():
+                    comentario = f"{comentario}. Motivo: {_motivo_nao_realiza()}"[:255]
                 cursor.execute("""
                     INSERT INTO autorizacaostatushistorico
                     (SolicitacaoID, StatusID, Comentario, DataRegistro, Posicao)
                     VALUES (%s, %s, %s, NOW(), %s)
                 """, (solicitacao_id, novo_status_id, comentario, nova_posicao))
                 status_historico_id = cursor.lastrowid
+                _gravar_motivo_etapa(cursor, solicitacao_id, novo_status_id, status_historico_id)
 
                 # ====================================================
                 # 2️⃣ Atualizar autorização principal
@@ -1544,6 +1668,7 @@ def autorizacao():
             cursor.close()
             conn.close()
             return redirect(url_for('auth.logout'))
+        marcas_permitidas = _marcas_da_tela(marcas_permitidas)
 
         usuario_id = (
             session.get("UsuarioID")
@@ -1557,6 +1682,10 @@ def autorizacao():
         page = max(int(request.args.get("page", 1) or 1), 1)
         # Aumenta per_page padrão para reduzir número de requisições e melhorar performance
         per_page = min(max(int(request.args.get("per_page", 20) or 20), 20), 200)
+        # Exportar (Excel/PDF): a lista inteira da etapa, com os mesmos filtros.
+        exportar = request.args.get("exportar") if request.args.get("exportar") in ("xlsx", "pdf") else None
+        if exportar:
+            page, per_page = 1, 5000
         offset = (page - 1) * per_page
         is_partial = request.args.get("partial") == "1"
 
@@ -1584,20 +1713,17 @@ def autorizacao():
         trecho_quimio, params_quimio = _fora_quimio(cursor, "s")
         base_where += trecho_quimio
         base_params.extend(params_quimio)
+        trecho_ori, params_ori = _filtro_orientador("s")
+        base_where += trecho_ori
+        base_params.extend(params_ori)
         # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
         trecho_med, params_med, _ = _filtro_modo_medico("s")
         base_where += trecho_med
         base_params.extend(params_med)
         if termo_busca:
-            like = f"%{termo_busca.lower()}%"
-            base_where += """
-                AND (
-                    LOWER(s.PacienteNome) LIKE %s
-                    OR LOWER(CAST(s.PacienteID AS CHAR)) LIKE %s
-                    OR LOWER(CAST(s.SolicitacaoID AS CHAR)) LIKE %s
-                )
-            """
-            base_params.extend([like, like, like])
+            _sql_busca, _params_busca = _filtro_busca(termo_busca, "s", "s")
+            base_where += _sql_busca
+            base_params.extend(_params_busca)
 
         def adicionar_filtro_in(campo, valores):
             nonlocal base_where, base_params
@@ -1664,6 +1790,21 @@ def autorizacao():
                 status_id_final = int(status_id)
             except ValueError:
                 status_id_final = None
+        # Veio do formulário de filtros (busca, médico...) e a etapa aberta não
+        # tem nada com esse filtro: vai para onde o filtro encontrou guias, em
+        # vez de mostrar a etapa vazia. Clique numa etapa não traz `auto`.
+        if (status_id_final is not None and request.args.get("auto") and g.get("aut_fases")
+                and status_counts and not status_counts.get(status_id_final, 0)):
+            status_id_final = None
+        if status_id_final is None and g.get("aut_fases") and status_counts:
+            # Fluxo de Autorização sem etapa na URL: abre na etapa em andamento
+            # com mais guias (com os filtros já aplicados), não na primeira da
+            # lista — que costuma estar zerada. Encerradas ficam de fora.
+            encerradas = set(next((ids for slug, _n, ids in FASES_FLUXO if slug == "encerradas"), ()))
+            vivas = [s["StatusID"] for s in status_list if s["StatusID"] not in encerradas]
+            cheia = max(vivas, key=lambda i: status_counts.get(i, 0), default=None)
+            if cheia is not None and status_counts.get(cheia, 0):
+                status_id_final = cheia
         if status_id_final is None:
             status_id_final = status_list[0]["StatusID"] if status_list else None
         if solicitacao_id:
@@ -1674,6 +1815,7 @@ def autorizacao():
         if status_id_final is not None:
             base_where_status += " AND h_atual.StatusID = %s"
             base_params_status.append(status_id_final)
+        base_where_status += _filtro_faixa()
 
         filtros_disponiveis = _buscar_filtros_distintos(
             cursor, base_where_status, base_params_status, marcas_permitidas
@@ -1895,6 +2037,8 @@ def autorizacao():
         # ---- padrão SGA (handoff_autorizacao) --------------------------
         urgent_hours = _limite_urgencia_aut()
         total_urgentes, total_exigencia = _preparar_cards_sga(cards, urgent_hours)
+        if exportar:
+            return _exportar_etapa(exportar, cards, status_list, status_id_final)
         view = _view_escolhida()
 
         # Scroll infinito: a próxima página vai no sentinel e, nas requisições
@@ -1905,8 +2049,15 @@ def autorizacao():
             proxima_url = url_for(rota_atual, status_id=status_id_final,
                                   medico=filtros_medico or None, convenio=filtros_convenio or None,
                                   empresa=filtros_empresa or None, marca=filtros_marca or None,
-                                  view=view, page=page + 1, busca=termo_busca or None)
+                                  view=view, page=page + 1, busca=termo_busca or None,
+                                  orientador=(request.args.getlist("orientador") or None),
+                                  faixa=(request.args.get("faixa") or None))
 
+        # Fluxo Geral: o card mostra a fase com o nome do NEOH.
+        if g.get("aut_nomes"):
+            for _c in cards:
+                if isinstance(_c, dict) and _c.get("StatusID") in g.aut_nomes:
+                    _c["StatusNome"] = g.aut_nomes[_c["StatusID"]]
         contexto = dict(
             autorizacoes=cards,
             status_list=status_list,
@@ -1925,6 +2076,7 @@ def autorizacao():
             # POSTs); a lista esconde os botões que gravariam.
             somente_leitura=bool(g.get("aut_somente_leitura") or _filtro_modo_medico("s")[2] is not None),
             pode_inserir=bool(g.get("aut_pode_inserir")),
+            nova_solicitacao_url=g.get("aut_nova_url"),
             medicos_insercao=g.get("aut_medicos_insercao") or [],
             view=view,
             busca=termo_busca or "",
@@ -1933,6 +2085,8 @@ def autorizacao():
             total_exigencia=total_exigencia,
             urgent_hours=int(urgent_hours),
             proxima_url=proxima_url,
+            orientadores=_orientadores_filtro(),
+            orientador_sel=[v.strip() for v in request.args.getlist("orientador") if v.strip()],
         )
 
         # Requisição do scroll infinito: devolve só os itens.
@@ -1990,6 +2144,7 @@ def autorizacao_contadores():
         marcas_permitidas = session.get('marcas_permitidas', [])
         if not marcas_permitidas:
             return jsonify({"status_counts": {}})
+        marcas_permitidas = _marcas_da_tela(marcas_permitidas)
 
         termo_busca, filtros_medico, filtros_convenio, filtros_empresa, filtros_marca = _extrair_filtros_request()
         solicitacao_id = (request.args.get("solicitacao_id") or "").strip()
@@ -2008,21 +2163,18 @@ def autorizacao_contadores():
         trecho_quimio, params_quimio = _fora_quimio(cursor, "p")
         base_where += trecho_quimio
         base_params.extend(params_quimio)
+        trecho_ori, params_ori = _filtro_orientador("p")
+        base_where += trecho_ori
+        base_params.extend(params_ori)
         # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
         trecho_med, params_med, _ = _filtro_modo_medico("p")
         base_where += trecho_med
         base_params.extend(params_med)
 
         if termo_busca:
-            like = f"%{termo_busca.lower()}%"
-            base_where += """
-                AND (
-                    LOWER(p.PacienteNome) LIKE %s
-                    OR LOWER(CAST(p.PacienteID AS CHAR)) LIKE %s
-                    OR LOWER(CAST(a.SolicitacaoID AS CHAR)) LIKE %s
-                )
-            """
-            base_params.extend([like, like, like])
+            _sql_busca, _params_busca = _filtro_busca(termo_busca, "p", "a")
+            base_where += _sql_busca
+            base_params.extend(_params_busca)
 
         def adicionar_filtro_in(campo, valores):
             nonlocal base_where, base_params
@@ -2160,21 +2312,18 @@ def _render_autorizacao_tela(tela_slug):
         trecho_quimio, params_quimio = _fora_quimio(cursor, "s")
         base_where += trecho_quimio
         base_params.extend(params_quimio)
+        trecho_ori, params_ori = _filtro_orientador("s")
+        base_where += trecho_ori
+        base_params.extend(params_ori)
         # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
         trecho_med, params_med, _ = _filtro_modo_medico("s")
         base_where += trecho_med
         base_params.extend(params_med)
 
         if termo_busca:
-            like = f"%{termo_busca.lower()}%"
-            base_where += """
-                AND (
-                    LOWER(s.PacienteNome) LIKE %s
-                    OR LOWER(CAST(s.PacienteID AS CHAR)) LIKE %s
-                    OR LOWER(CAST(s.SolicitacaoID AS CHAR)) LIKE %s
-                )
-            """
-            base_params.extend([like, like, like])
+            _sql_busca, _params_busca = _filtro_busca(termo_busca, "s", "s")
+            base_where += _sql_busca
+            base_params.extend(_params_busca)
 
         def adicionar_filtro_in(campo, valores):
             nonlocal base_where, base_params
@@ -2237,6 +2386,7 @@ def _render_autorizacao_tela(tela_slug):
         if status_id_final is not None:
             base_where_status += " AND h_atual.StatusID = %s"
             base_params_status.append(status_id_final)
+        base_where_status += _filtro_faixa()
 
         filtros_disponiveis = _buscar_filtros_distintos(
             cursor, base_where_status, base_params_status, marcas_permitidas
@@ -2476,20 +2626,17 @@ def _get_autorizacao_tela_contadores(tela_slug):
         trecho_quimio, params_quimio = _fora_quimio(cursor, "p")
         base_where += trecho_quimio
         base_params.extend(params_quimio)
+        trecho_ori, params_ori = _filtro_orientador("p")
+        base_where += trecho_ori
+        base_params.extend(params_ori)
         # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
         trecho_med, params_med, _ = _filtro_modo_medico("p")
         base_where += trecho_med
         base_params.extend(params_med)
         if termo_busca:
-            like = f"%{termo_busca.lower()}%"
-            base_where += """
-                AND (
-                    LOWER(p.PacienteNome) LIKE %s
-                    OR LOWER(CAST(p.PacienteID AS CHAR)) LIKE %s
-                    OR LOWER(CAST(a.SolicitacaoID AS CHAR)) LIKE %s
-                )
-            """
-            base_params.extend([like, like, like])
+            _sql_busca, _params_busca = _filtro_busca(termo_busca, "p", "a")
+            base_where += _sql_busca
+            base_params.extend(_params_busca)
 
         def adicionar_filtro_in(campo, valores):
             nonlocal base_where, base_params
@@ -2672,6 +2819,8 @@ def autorizacao_orientador():
                         except Exception as e:
                             print(f"[AUTORIZACAO] auditoria números operadora: {e}")
                 msg_op = operadora.checar(cursor, solicitacao_id, novo_status_id)
+                if not msg_op:
+                    msg_op = _msg_falta_motivo(novo_status_id)
                 if msg_op:
                     flash(msg_op, "error")
                     cursor.close()
@@ -2795,20 +2944,17 @@ def autorizacao_orientador():
         trecho_quimio, params_quimio = _fora_quimio(cursor, "s")
         base_where += trecho_quimio
         base_params.extend(params_quimio)
+        trecho_ori, params_ori = _filtro_orientador("s")
+        base_where += trecho_ori
+        base_params.extend(params_ori)
         # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
         trecho_med, params_med, _ = _filtro_modo_medico("s")
         base_where += trecho_med
         base_params.extend(params_med)
         if termo_busca:
-            like = f"%{termo_busca.lower()}%"
-            base_where += """
-                AND (
-                    LOWER(s.PacienteNome) LIKE %s
-                    OR LOWER(CAST(s.PacienteID AS CHAR)) LIKE %s
-                    OR LOWER(CAST(s.SolicitacaoID AS CHAR)) LIKE %s
-                )
-            """
-            base_params.extend([like, like, like])
+            _sql_busca, _params_busca = _filtro_busca(termo_busca, "s", "s")
+            base_where += _sql_busca
+            base_params.extend(_params_busca)
 
         def adicionar_filtro_in(campo, valores):
             nonlocal base_where, base_params
@@ -2885,6 +3031,7 @@ def autorizacao_orientador():
         if status_id_final is not None:
             base_where_status += " AND h_atual.StatusID = %s"
             base_params_status.append(status_id_final)
+        base_where_status += _filtro_faixa()
 
         filtros_disponiveis = _buscar_filtros_distintos(
             cursor, base_where_status, base_params_status, marcas_permitidas
@@ -3116,7 +3263,9 @@ def autorizacao_orientador():
             proxima_url = url_for("autorizacao.autorizacao_orientador", status_id=status_id_final,
                                   medico=filtros_medico or None, convenio=filtros_convenio or None,
                                   empresa=filtros_empresa or None, marca=filtros_marca or None,
-                                  view=view, page=page + 1, busca=termo_busca or None)
+                                  view=view, page=page + 1, busca=termo_busca or None,
+                                  orientador=(request.args.getlist("orientador") or None),
+                                  faixa=(request.args.get("faixa") or None))
 
         contexto = dict(
             autorizacoes=cards,
@@ -3138,6 +3287,8 @@ def autorizacao_orientador():
             total_exigencia=total_exigencia,
             urgent_hours=int(urgent_hours),
             proxima_url=proxima_url,
+            orientadores=_orientadores_filtro(),
+            orientador_sel=[v.strip() for v in request.args.getlist("orientador") if v.strip()],
         )
 
         if request.headers.get("X-Partial") == "1":
@@ -3184,21 +3335,18 @@ def autorizacao_orientador_contadores():
         trecho_quimio, params_quimio = _fora_quimio(cursor, "p")
         base_where += trecho_quimio
         base_params.extend(params_quimio)
+        trecho_ori, params_ori = _filtro_orientador("p")
+        base_where += trecho_ori
+        base_params.extend(params_ori)
         # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
         trecho_med, params_med, _ = _filtro_modo_medico("p")
         base_where += trecho_med
         base_params.extend(params_med)
 
         if termo_busca:
-            like = f"%{termo_busca.lower()}%"
-            base_where += """
-                AND (
-                    LOWER(p.PacienteNome) LIKE %s
-                    OR LOWER(CAST(p.PacienteID AS CHAR)) LIKE %s
-                    OR LOWER(CAST(a.SolicitacaoID AS CHAR)) LIKE %s
-                )
-            """
-            base_params.extend([like, like, like])
+            _sql_busca, _params_busca = _filtro_busca(termo_busca, "p", "a")
+            base_where += _sql_busca
+            base_params.extend(_params_busca)
 
         def adicionar_filtro_in(campo, valores):
             nonlocal base_where, base_params
@@ -3520,15 +3668,9 @@ def autorizacao_sus_orientador():
         print(f"[AUTORIZACAO_SUS_ORIENTADOR] Filtro aplicado: APENAS ConvenioCod SUS (129,130,131,132)")
 
         if termo_busca:
-            like = f"%{termo_busca.lower()}%"
-            base_where += """
-                AND (
-                    LOWER(s.PacienteNome) LIKE %s
-                    OR LOWER(CAST(s.PacienteID AS CHAR)) LIKE %s
-                    OR LOWER(CAST(s.SolicitacaoID AS CHAR)) LIKE %s
-                )
-            """
-            base_params.extend([like, like, like])
+            _sql_busca, _params_busca = _filtro_busca(termo_busca, "s", "s")
+            base_where += _sql_busca
+            base_params.extend(_params_busca)
 
         def adicionar_filtro_in(campo, valores):
             nonlocal base_where, base_params
@@ -3614,6 +3756,7 @@ def autorizacao_sus_orientador():
         if status_id_final is not None:
             base_where_status += " AND h_atual.StatusID = %s"
             base_params_status.append(status_id_final)
+        base_where_status += _filtro_faixa()
 
         filtros_disponiveis = _buscar_filtros_distintos(
             cursor, base_where_status, base_params_status, marcas_permitidas
@@ -3805,7 +3948,9 @@ def autorizacao_sus_orientador():
             proxima_url = url_for("autorizacao.autorizacao_sus_orientador", status_id=status_id_final,
                                   medico=filtros_medico or None, convenio=filtros_convenio or None,
                                   empresa=filtros_empresa or None, marca=filtros_marca or None,
-                                  view=view, page=page + 1, busca=termo_busca or None)
+                                  view=view, page=page + 1, busca=termo_busca or None,
+                                  orientador=(request.args.getlist("orientador") or None),
+                                  faixa=(request.args.get("faixa") or None))
 
         contexto = dict(
             autorizacoes=cards,
@@ -3827,6 +3972,8 @@ def autorizacao_sus_orientador():
             total_exigencia=total_exigencia,
             urgent_hours=int(urgent_hours),
             proxima_url=proxima_url,
+            orientadores=_orientadores_filtro(),
+            orientador_sel=[v.strip() for v in request.args.getlist("orientador") if v.strip()],
         )
 
         if request.headers.get("X-Partial") == "1":
@@ -3866,15 +4013,9 @@ def autorizacao_sus_orientador_contadores():
         base_params = [129, 130, 131, 132]
 
         if termo_busca:
-            like = f"%{termo_busca.lower()}%"
-            base_where += """
-                AND (
-                    LOWER(s.PacienteNome) LIKE %s
-                    OR LOWER(CAST(s.PacienteID AS CHAR)) LIKE %s
-                    OR LOWER(CAST(s.SolicitacaoID AS CHAR)) LIKE %s
-                )
-            """
-            base_params.extend([like, like, like])
+            _sql_busca, _params_busca = _filtro_busca(termo_busca, "s", "s")
+            base_where += _sql_busca
+            base_params.extend(_params_busca)
 
         def adicionar_filtro_in(campo, valores):
             nonlocal base_where, base_params
@@ -4923,12 +5064,15 @@ def autorizacao_sus():
                 status_novo_nome = novo_nome["StatusNome"] if novo_nome else f"Status {novo_status_id}"
 
                 comentario = f"Status alterado de '{status_atual_nome}' para '{status_novo_nome}'"
+                if int(novo_status_id) in (NAO_REALIZARA, PENDENTE_ETAPA) and _motivo_nao_realiza():
+                    comentario = f"{comentario}. Motivo: {_motivo_nao_realiza()}"[:255]
                 cursor.execute("""
                     INSERT INTO autorizacaostatushistorico
                     (SolicitacaoID, StatusID, Comentario, DataRegistro, Posicao)
                     VALUES (%s, %s, %s, NOW(), %s)
                 """, (solicitacao_id, novo_status_id, comentario, nova_posicao))
                 status_historico_id = cursor.lastrowid
+                _gravar_motivo_etapa(cursor, solicitacao_id, novo_status_id, status_historico_id)
 
                 # Atualiza autorização
                 cursor.execute("""
@@ -5054,15 +5198,9 @@ def autorizacao_sus():
             base_params.append(solicitacao_id)
 
         if termo_busca:
-            like = f"%{termo_busca.lower()}%"
-            base_where += """
-                AND (
-                    LOWER(s.PacienteNome) LIKE %s
-                    OR LOWER(CAST(s.PacienteID AS CHAR)) LIKE %s
-                    OR LOWER(CAST(s.SolicitacaoID AS CHAR)) LIKE %s
-                )
-            """
-            base_params.extend([like, like, like])
+            _sql_busca, _params_busca = _filtro_busca(termo_busca, "s", "s")
+            base_where += _sql_busca
+            base_params.extend(_params_busca)
 
         # Busca contadores de status - APENAS SUS
         try:
@@ -5775,15 +5913,9 @@ def autorizacao_sus_contadores():
             print(f"[AUTORIZACAO_SUS_CONTADORES] Filtro de marca não-SUS, bloqueando")
 
         if termo_busca:
-            like = f"%{termo_busca.lower()}%"
-            base_where += """
-                AND (
-                    LOWER(s.PacienteNome) LIKE %s
-                    OR LOWER(CAST(s.PacienteID AS CHAR)) LIKE %s
-                    OR LOWER(CAST(s.SolicitacaoID AS CHAR)) LIKE %s
-                )
-            """
-            base_params.extend([like, like, like])
+            _sql_busca, _params_busca = _filtro_busca(termo_busca, "s", "s")
+            base_where += _sql_busca
+            base_params.extend(_params_busca)
 
         query_contadores = f"""
             SELECT h_atual.StatusID AS StatusID, COUNT(DISTINCT s.SolicitacaoID) AS total
@@ -5845,23 +5977,22 @@ def autorizacao_sus_contadores():
 FASES_FLUXO = [
     ("entrada", "Entrada e documentação", (1, 2, 3, 4, 38, 5, 25, 28, 29, 30)),
     ("operadora", "Na operadora", (6, 7, 8, 21, 22, 31, 13, 19)),
-    ("autorizadas", "Autorizadas", (9, 10, 32, 23, 33, 34)),
-    ("agendamento", "Agendamento", (12, 14, 20, 18, 26)),
+    ("autorizadas", "Autorizadas", (39, 9, 10, 32, 23, 33, 34)),
+    ("agendamento", "Agendamento", (12, 14, 40, 20, 18, 26)),
     ("encerradas", "Encerradas", (15, 16, 17, 11, 24, 37)),
 ]
 
 
 def _etapas_fluxo(cursor, perfil_id):
-    """Etapas das duas telas que o perfil enxerga, sem repetir, e as fases."""
-    from app.utils.modo import modulos_do_usuario
-    from app.utils.menus import telas_bloqueadas
-    mods = set(modulos_do_usuario() or [])
-    bloq = set(telas_bloqueadas(perfil_id) or [])
+    """Etapas das duas telas (Autorização e Orientador), sem repetir, e as fases.
+
+    Todo perfil que abre o Fluxo vê TODAS as etapas das duas telas (pedido de
+    04/12/2026): antes cada perfil via só as do seu menu de etapas e só as das
+    telas do seu módulo — o Autorizador de Exames, por exemplo, não via as do
+    Orientador. `perfil_id` fica na assinatura por compatibilidade."""
     vistas = {}
-    for modulo, tela in (("Autorizacao", "autorizacao"), ("AutorizacaoOrientador", "autorizacao_orientador")):
-        if (mods and modulo not in mods) or tela in bloq:
-            continue
-        for s in (get_status_etapas_menu(cursor, tela, perfil_id) or get_status_etapas_tela(cursor, tela)):
+    for tela in ("autorizacao", "autorizacao_orientador"):
+        for s in (get_status_etapas_menu(cursor, tela) or []) + list(get_status_etapas_tela(cursor, tela) or []):
             vistas.setdefault(s["StatusID"], s["StatusNome"])
     fases, usadas = [], set()
     for slug, nome, ids in FASES_FLUXO:
@@ -5876,8 +6007,210 @@ def _etapas_fluxo(cursor, perfil_id):
     return status_list, fases
 
 
+NAO_REALIZARA = 17
+PENDENTE_ETAPA = 7
+MSG_MOTIVO_NAO_REALIZA = "Informe o motivo para marcar como 'Não Realizará'."
+MSG_MOTIVO_PENDENCIA = "Informe o motivo da pendência para enviar a guia para 'Pendente'."
+
+
+def _motivo_nao_realiza():
+    """Motivo digitado na tela ao mudar de etapa. Obrigatório para 'Não
+    Realizará' (17) e 'Pendente' (7). Aceita o nome antigo do campo."""
+    bruto = request.form.get("MotivoEtapa") or request.form.get("MotivoNaoRealiza") or ""
+    return " ".join(bruto.split())[:240]
+
+
+def _msg_falta_motivo(status_id):
+    try:
+        st = int(status_id)
+    except (TypeError, ValueError):
+        return None
+    if st == NAO_REALIZARA and not _motivo_nao_realiza():
+        return MSG_MOTIVO_NAO_REALIZA
+    if st == PENDENTE_ETAPA and not _motivo_nao_realiza():
+        return MSG_MOTIVO_PENDENCIA
+    return None
+
+
+def _gravar_motivo_etapa(cursor, solicitacao_id, status_id, status_historico_id):
+    """Grava o motivo da mudança: 17 → comentário 'Motivo de não realizar';
+    7 → comentário 'Motivo da pendência' e o registro da pendência (o mesmo do
+    botão Pendência, para 'Ver pendência' e Resolver funcionarem)."""
+    motivo = _motivo_nao_realiza()
+    if not motivo:
+        return
+    st = int(status_id)
+    if st == NAO_REALIZARA:
+        _gravar_motivo_nao_realiza(cursor, status_historico_id, motivo)
+    elif st == PENDENTE_ETAPA:
+        usuario_id = (session.get("usuario_id") or session.get("UsuarioID")
+                      or (session.get("user") or {}).get("UsuarioID"))
+        cursor.execute("""INSERT INTO statuscomentario (StatusHistoricoID, UsuarioID, ComentarioTexto, DataRegistro)
+                          VALUES (%s, %s, %s, NOW())""",
+                       (status_historico_id, usuario_id, f"Motivo da pendência: {motivo}"))
+        try:
+            from app.routes.pendencia import atualizar_pendencia
+            atualizar_pendencia(usuario_id, solicitacao_id, motivo, concluido=0, confirmada=0)
+        except Exception as e:
+            print(f"[AUTORIZACAO] pendência de {solicitacao_id} não registrada: {e}")
+
+
+def _gravar_motivo_nao_realiza(cursor, status_historico_id, motivo):
+    """O motivo fica como comentário da etapa 'Não Realizará': aparece nos
+    comentários da guia e no card dessa etapa (ver _motivos_nao_realiza)."""
+    usuario_id = (session.get("usuario_id") or session.get("UsuarioID")
+                  or (session.get("user") or {}).get("UsuarioID"))
+    cursor.execute("""INSERT INTO statuscomentario (StatusHistoricoID, UsuarioID, ComentarioTexto, DataRegistro)
+                      VALUES (%s, %s, %s, NOW())""",
+                   (status_historico_id, usuario_id, f"Motivo de não realizar: {motivo}"))
+
+
+def _motivos_nao_realiza(cursor, solicitacao_ids):
+    """{SolicitacaoID: motivo} da entrada atual em 'Não Realizará'."""
+    ids = [i for i in (solicitacao_ids or []) if i]
+    if not ids:
+        return {}
+    ph = ",".join(["%s"] * len(ids))
+    cursor.execute(f"""
+        SELECT h.SolicitacaoID, sc.ComentarioTexto, h.Comentario
+          FROM (SELECT SolicitacaoID, MAX(StatusHistoricoID) m FROM autorizacaostatushistorico
+                 WHERE SolicitacaoID IN ({ph}) GROUP BY SolicitacaoID) u
+          JOIN autorizacaostatushistorico h ON h.StatusHistoricoID = u.m AND h.StatusID = %s
+          LEFT JOIN statuscomentario sc ON sc.StatusHistoricoID = h.StatusHistoricoID
+         ORDER BY sc.DataRegistro DESC
+    """, [*ids, NAO_REALIZARA])
+    # O motivo gravado na mudança; guia que foi para a etapa antes da regra:
+    # o comentário mais recente feito nela, se houver.
+    out, recente = {}, {}
+    for r in cursor.fetchall():
+        sid, txt = r["SolicitacaoID"], (r.get("ComentarioTexto") or "").strip()
+        if txt.startswith("Motivo de não realizar:"):
+            out.setdefault(sid, txt.split(":", 1)[1].strip())
+        elif txt:
+            recente.setdefault(sid, txt)
+        elif "motivo:" in (r.get("Comentario") or "").lower():
+            recente.setdefault(sid, r["Comentario"].split("otivo:", 1)[1].strip())
+    for sid, txt in recente.items():
+        out.setdefault(sid, txt)
+    return out
+
+
+def _filtro_orientador(alias):
+    """?orientador=<OrientadorID> (ou 0 = sem orientador): só as guias do
+    orientador responsável (solicitacao_vinculos, app/utils/orientador.py)."""
+    # Aceita vários (?orientador=3&orientador=7): guias de qualquer um deles.
+    vals = [v.strip() for v in request.args.getlist("orientador") if v.strip().isdigit()]
+    if not vals:
+        return "", []
+    partes, params = [], []
+    if "0" in vals:
+        partes.append(f"""NOT EXISTS (SELECT 1 FROM solicitacao_vinculos ov
+                     WHERE ov.SolicitacaoID = {alias}.SolicitacaoID AND ov.Tipo = 'orientador' AND ov.Ativo = 1)""")
+    ids = [int(v) for v in vals if v != "0"]
+    if ids:
+        partes.append(f"""EXISTS (SELECT 1 FROM solicitacao_vinculos ov
+                 WHERE ov.SolicitacaoID = {alias}.SolicitacaoID AND ov.Tipo = 'orientador' AND ov.Ativo = 1
+                   AND ov.OrientadorID IN ({", ".join(["%s"] * len(ids))}))""")
+        params.extend(ids)
+    return " AND (" + " OR ".join(partes) + ")", params
+
+
+# Colunas do Excel/PDF da etapa: o que o card mostra, uma guia por linha.
+COLUNAS_EXPORTAR_ETAPA = [
+    ("Guia", "SolicitacaoID", 14),
+    ("Paciente", "PacienteNome", 42),
+    ("Pront.", "PacienteID", 13),
+    ("Telefone", "PacienteTelefone", 22),
+    ("Procedimento(s)", "Procedimentos", 62),
+    ("TUSS", "TUSS", 18),
+    ("Lat.", "Lateralidade", 9),
+    ("CID", "CID", 10),
+    ("Médico", "MedicoNome", 38),
+    ("Convênio", "ConvenioNome", 28),
+    ("Orientador", "OrientadorNome", 30),
+    ("Empresa", "EmpresaNome", 24),
+    ("Etapa", "StatusNome", 22),
+    ("Envio", "DataRegistro", 22),
+    ("Espera", "EsperaFmt", 14),
+    ("Nº pedido", "NumeroPedido", 18),
+    ("Nº autorização", "NumeroAutorizacao", 18),
+]
+
+
+def _juntar(*partes):
+    return "\n".join(str(p) for p in partes if p not in (None, "", [], "-"))
+
+
+def _lista(v):
+    return ", ".join(str(x) for x in v if x) if isinstance(v, (list, tuple, set)) else (v or "")
+
+
+# No PDF as 17 colunas não cabem na folha: os campos vão agrupados em 7.
+COLUNAS_PDF_ETAPA = [
+    # (título, valor, largura mm, destaque: 1ª linha em negrito, resto em cinza)
+    ("Guia", lambda c: _juntar(c.get("SolicitacaoID"), c.get("StatusNome")), 19, True),
+    ("Paciente", lambda c: _juntar(c.get("PacienteNome"),
+                                   " · ".join(x for x in [f"pront. {c['PacienteID']}" if c.get("PacienteID") else "",
+                                                          c.get("PacienteTelefone") or ""] if x)), 46, True),
+    ("Procedimento(s)", lambda c: _juntar("\n".join("- " + p for p in (c.get("Procedimentos") or [])),
+                                          " · ".join(x for x in [("TUSS " + _lista(c.get("TUSS"))) if c.get("TUSS") else "",
+                                                                 ("Lat. " + c["Lateralidade"]) if c.get("Lateralidade") else "",
+                                                                 ("CID " + c["CID"]) if c.get("CID") else ""] if x)), 74),
+    ("Médico", "MedicoNome", 38),
+    ("Convênio", lambda c: _juntar(c.get("ConvenioNome"), c.get("EmpresaNome")), 32, True),
+    ("Orientador", "OrientadorNome", 30),
+    ("Envio", lambda c: _juntar(c.get("DataRegistro"), c.get("EsperaFmt") and "espera " + c["EsperaFmt"]), 22, True),
+    ("Pedido / autorização", lambda c: _juntar(c.get("NumeroPedido") and "ped. " + str(c["NumeroPedido"]),
+                                               c.get("NumeroAutorizacao") and "aut. " + str(c["NumeroAutorizacao"])), 26),
+]
+
+
+def _exportar_etapa(formato, cards, status_list, status_id, titulo_tela=None, colunas=None, colunas_pdf=None):
+    """Excel/PDF da etapa aberta, com o recorte dos filtros da tela."""
+    from flask import g
+    from app.utils import exportar_lista
+    etapa = next((s.get("StatusNome") for s in (status_list or [])
+                  if str(s.get("StatusID")) == str(status_id)), None) or (
+        cards[0].get("StatusNome") if cards else "")
+    args = request.args
+    recorte = exportar_lista.descrever_filtros(args, {"busca": "Busca", "medico": "Médico",
+                                                      "convenio": "Convênio", "empresa": "Empresa",
+                                                      "marca": "Marca", "olho": "Olho"})
+    ids = [v for v in args.getlist("orientador") if v.strip()]
+    if ids:
+        nomes = {str(o.get("OrientadorID")): o.get("OrientadorNome") for o in _orientadores_filtro()}
+        nomes["0"] = "sem orientador"
+        recorte = " · ".join(x for x in [recorte, "Orientador: " + ", ".join(nomes.get(i, i) for i in ids)] if x)
+    tela = titulo_tela or g.get("aut_titulo", "Autorização")
+    titulo = f"{tela} - {etapa} ({len(cards)} guia{'s' if len(cards) != 1 else ''})"
+    nome = "".join(ch if ch.isalnum() else "-" for ch in exportar_lista.ordem_texto(f"{tela}-{etapa or 'etapa'}"))
+    return exportar_lista.resposta(formato, nome, titulo, recorte or "Sem filtros", colunas or COLUNAS_EXPORTAR_ETAPA, cards,
+                                   colunas_pdf=colunas_pdf or COLUNAS_PDF_ETAPA)
+
+
+def _orientadores_filtro():
+    """Opções do filtro de orientador nas telas de etapa."""
+    try:
+        from app.utils import orientador
+        c = get_mysql_connection(); cur = c.cursor(dictionary=True)
+        try:
+            return orientador.listar(cur)
+        finally:
+            cur.close(); c.close()
+    except Exception as e:
+        print(f"[AUTORIZACAO] orientadores do filtro: {e}")
+        return []
+
+
 def _fora_quimio(cursor, alias):
-    """Trecho SQL que tira os procedimentos de quimio ocular. Falha = nada sai."""
+    """Trecho SQL que tira os procedimentos de quimio ocular. Falha = nada sai.
+
+    A tela de etapas do Painel (painel.etapas_fila) liga g.aut_com_quimio: o
+    card do Painel conta a quimio junto, e a lista tem de mostrar as mesmas
+    guias — "Documentação 11" abria vazia porque as 11 eram de quimio."""
+    from flask import g
+    if g.get("aut_com_quimio"):
+        return "", []
     try:
         from app.utils import quimio
         return quimio.filtro_fora_das_solicitacoes(cursor, alias)
@@ -5886,13 +6219,132 @@ def _fora_quimio(cursor, alias):
         return "", []
 
 
-@bp.route('/fluxo_autorizacao', methods=['GET', 'POST'])
+_PARTICULAS_BUSCA = {"da", "de", "do", "das", "dos", "e"}
+
+
+def _filtro_busca(termo, alias_pac="s", alias_sol="s"):
+    """Busca da lista: nome do paciente com as palavras em qualquer ordem e
+    posição ("silva maria" acha MARIA DA SILVA; "jose santos" acha JOSE CARLOS
+    DOS SANTOS), ou o prontuário/nº da guia contendo o texto. Cada palavra
+    precisa estar no nome; "da", "de", "do"... são ignoradas. A comparação usa
+    a collation da coluna (sem diferenciar acento nem maiúscula)."""
+    termo = " ".join((termo or "").split())
+    palavras = [w for w in termo.lower().split() if w not in _PARTICULAS_BUSCA] or [termo.lower()]
+    nome = " AND ".join([f"{alias_pac}.PacienteNome LIKE %s"] * len(palavras))
+    like = f"%{termo.lower()}%"
+    sql = f"""
+                AND (
+                    ({nome})
+                    OR LOWER(CAST({alias_pac}.PacienteID AS CHAR)) LIKE %s
+                    OR LOWER(CAST({alias_sol}.SolicitacaoID AS CHAR)) LIKE %s
+                )
+            """
+    return sql, [f"%{w}%" for w in palavras] + [like, like]
+
+
+def _marcas_da_tela(marcas):
+    """Marcas que a tela aberta mostra. O Fluxo Geral fica só com o Geral e o
+    Fluxo de Autorização fica sem ele (g.aut_marcas_so / g.aut_marcas_exceto)."""
+    from flask import g
+    so, exceto = g.get("aut_marcas_so"), g.get("aut_marcas_exceto")
+    if so:
+        marcas = [m for m in marcas if m in so]
+    if exceto:
+        marcas = [m for m in marcas if m not in exceto]
+    return marcas
+
+
+def _guia_do_geral_na_query():
+    """Link antigo (painel, lembrete, atrasos) que abre /fluxo_autorizacao numa
+    guia do Geral: devolve a mesma busca no Fluxo Geral."""
+    from app.utils import fluxo_geral
+    sid = (request.args.get("solicitacao_id") or request.args.get("busca") or "").strip()
+    if not sid or not sid.replace("E", "").replace("e", "").isdigit():
+        return None
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    try:
+        if fluxo_geral.eh_geral(cur, sid):
+            from urllib.parse import urlencode
+            return url_for("autorizacao.fluxo_geral") + "?" + urlencode(list(request.args.items(multi=True)))
+    finally:
+        cur.close()
+        conn.close()
+    return None
+
+
+@bp.route('/fluxo_geral', methods=['GET', 'POST'])
 @login_required
-@perfil_required("Autorizacao", "AutorizacaoOrientador")
-def fluxo_autorizacao():
-    """Autorização e Autorização Orientador numa tela só (a listagem da Autorização)."""
+@perfil_required("Autorizacao", "AutorizacaoOrientador", "SolicitacoesMedico")
+def fluxo_geral():
+    """Fluxo do Geral com as fases do NEOH (app/utils/fluxo_geral.py)."""
     import inspect
     from flask import g
+    from app.utils import fluxo_geral as fg
+    marcas = session.get("marcas_permitidas") or []
+    if fg.MARCA not in marcas:
+        flash("Seu usuário não tem acesso ao Geral (MAX DAY HOSPITAL).", "error")
+        return redirect(url_for("core.index"))
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    try:
+        g.aut_status_list, g.aut_fases = fg.etapas_tela(cur, marcas)
+    finally:
+        cur.close()
+        conn.close()
+    g.aut_marcas_so = [fg.MARCA]
+    g.aut_titulo = "Fluxo Geral"
+    g.aut_menu = "fluxo_geral"
+    g.aut_rota = "autorizacao.fluxo_geral"
+    g.aut_rota_contadores = "autorizacao.fluxo_geral_contadores"
+    g.aut_fluxo = "geral"
+    g.aut_nomes = fg.NOME
+    g.aut_nova_url = "/solicitacao/nova?area=geral"
+    # Secretária (e médico) em modo médico: o mesmo fluxo, só das guias dos médicos do
+    # vínculo (_filtro_modo_medico), sem mover etapa; abre solicitação e anexa
+    # (o servidor barra o resto: app/__init__.py _medico_somente_leitura).
+    from app.utils import modo_medico
+    ctx = modo_medico.contexto_medico()
+    if ctx is not None:
+        g.aut_somente_leitura = True
+        if ctx.get("secretaria"):
+            g.aut_pode_inserir = True
+            g.aut_medicos_insercao = modo_medico.medicos_para_inserir(ctx)
+    resposta = inspect.unwrap(autorizacao)()
+    if getattr(resposta, "status_code", 200) in (301, 302, 303):
+        from urllib.parse import urlparse
+        destino = urlparse(resposta.headers.get("Location") or "")
+        if destino.path.rstrip("/").endswith("/autorizacao"):
+            resposta.headers["Location"] = url_for("autorizacao.fluxo_geral") + (
+                f"?{destino.query}" if destino.query else "")
+    return resposta
+
+
+@bp.route('/fluxo_geral/contadores', methods=['GET'])
+@login_required
+@perfil_required("Autorizacao", "AutorizacaoOrientador", "SolicitacoesMedico")
+def fluxo_geral_contadores():
+    import inspect
+    from flask import g
+    from app.utils import fluxo_geral as fg
+    g.aut_marcas_so = [fg.MARCA]
+    return inspect.unwrap(autorizacao_contadores)()
+
+
+@bp.route('/fluxo_autorizacao', methods=['GET', 'POST'])
+@login_required
+@perfil_required("Autorizacao", "AutorizacaoOrientador", "SolicitacoesMedico")
+def fluxo_autorizacao():
+    """Autorização e Autorização Orientador numa tela só (a listagem da Autorização).
+    Sem o Geral: as guias do MAX DAY HOSPITAL ficam no Fluxo Geral."""
+    import inspect
+    from flask import g
+    if request.method == "GET":
+        _geral = _guia_do_geral_na_query()
+        if _geral:
+            return redirect(_geral)
+    from app.utils import fluxo_geral as _fg
+    g.aut_marcas_exceto = [_fg.MARCA]
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True, buffered=True)
     try:
@@ -5905,6 +6357,16 @@ def fluxo_autorizacao():
         flash("Seu perfil não tem etapas de autorização liberadas.", "error")
         return redirect(url_for("core.index"))
     g.aut_titulo = "Fluxo de Autorização"
+    g.aut_nova_url = "/solicitacao/nova?area=oftalmo"
+    # Médico e secretária só consultam (sem mover etapa); a secretária cria
+    # solicitação e anexa — igual ao Fluxo Geral.
+    from app.utils import modo_medico
+    ctx = modo_medico.contexto_medico()
+    if ctx is not None:
+        g.aut_somente_leitura = True
+        if ctx.get("secretaria"):
+            g.aut_pode_inserir = True
+            g.aut_medicos_insercao = modo_medico.medicos_para_inserir(ctx)
     g.aut_menu = "fluxo_autorizacao"
     g.aut_rota = "autorizacao.fluxo_autorizacao"
     g.aut_rota_contadores = "autorizacao.fluxo_autorizacao_contadores"
@@ -5922,7 +6384,10 @@ def fluxo_autorizacao():
 
 @bp.route('/fluxo_autorizacao/contadores', methods=['GET'])
 @login_required
-@perfil_required("Autorizacao", "AutorizacaoOrientador")
+@perfil_required("Autorizacao", "AutorizacaoOrientador", "SolicitacoesMedico")
 def fluxo_autorizacao_contadores():
     import inspect
+    from flask import g
+    from app.utils import fluxo_geral as _fg
+    g.aut_marcas_exceto = [_fg.MARCA]
     return inspect.unwrap(autorizacao_contadores)()

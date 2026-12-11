@@ -1,7 +1,7 @@
 {% extends "base_sga.html" %}
 {% set active = 'configuracoes' %}
 {% set cf_na_pagina = true %}
-{% block title %}Configurações · SGA Max Day{% endblock %}
+{% block title %}Configurações · SGI Saúde Integrada{% endblock %}
 
 {# Configurações por seções (Acesso · Cadastros · Fluxo das solicitações).
    Substitui as 10 abas de config_usuarios.html. Os modais e as funções de
@@ -108,7 +108,7 @@
                 <div class="cf-grade">
                   <label for="loginUsuario">Login</label>
                   <div id="grupoLoginUsuario"><input type="text" id="loginUsuario" class="cf-campo cf-mono" required placeholder="joao.silva" autocomplete="username">
-                    <p class="cf-dica" id="hintLoginUsuario" hidden>Nome de usuário único no SGA.</p></div>
+                    <p class="cf-dica" id="hintLoginUsuario" hidden>Nome de usuário único no SGI.</p></div>
                   <label for="senhaUsuario">Senha</label>
                   <div id="grupoSenhaUsuario">
                     <span class="cf-senha" id="cfSenhaFechada">••••••••<button type="button" class="link-btn" id="cfRedefinir">Redefinir</button></span>
@@ -144,6 +144,23 @@
                   </div>
                   <span class="cf-dica" id="hintAcessoUsuario">Escolha um perfil para ver o acesso.</span>
                 </div>
+              </div>
+
+              {# Área de cirurgia: decide quais guias a pessoa vê (marca da guia) e
+                 o que a Nova solicitação oferece. Pode ter as duas. Vale no próximo login. #}
+              <div class="cf-bloco">
+                <span class="cf-rotulo">Áreas de cirurgia</span>
+                <div class="acesso-opcoes">
+                  <label class="acesso-op">
+                    <input type="checkbox" name="areaUsuario" value="MAX DAY OFTALMO">
+                    <span><i class="fa-solid fa-eye"></i> Oftalmologia</span>
+                  </label>
+                  <label class="acesso-op">
+                    <input type="checkbox" name="areaUsuario" value="MAX DAY HOSPITAL">
+                    <span><i class="fa-solid fa-user-doctor"></i> Cirurgia geral</span>
+                  </label>
+                </div>
+                <span class="cf-dica">Só vê e só cria guias das áreas marcadas. Vale a partir do próximo login.</span>
               </div>
 
               <div class="cf-bloco">
@@ -403,7 +420,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script defer src="{{ url_for('static', filename='js/config_usuarios.js', v='20261110b') }}"></script>
+<script defer src="{{ url_for('static', filename='js/config_usuarios.js', v='20261125a') }}"></script>
 <script defer src="{{ url_for('static', filename='js/config_fluxo_status.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/config_tela.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/config_menu_etapa.js') }}"></script>

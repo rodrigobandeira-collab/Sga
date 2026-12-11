@@ -135,3 +135,24 @@
 .op-kcard__itens { margin: 0; color: var(--ink-2); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .op-kcard__pe { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .op-kmover { margin-left: auto; font: inherit; font-size: 12px; padding: 2px 4px; border: 1px solid var(--border-field); border-radius: 6px; background: var(--surface); color: var(--ink-2); }
+
+/* Autorização do OPME no convênio (opme/autorizacao.html e card no pedido) */
+.op-select { height: 34px; padding: 0 8px; border: 1px solid var(--border-field); border-radius: 6px; font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); max-width: 240px; }
+.op-aut { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 6px; background: var(--surface-2); color: var(--ink-2); white-space: nowrap; }
+.op-aut--aguardando { background: var(--surface-2); color: var(--ink-3); border: 1px dashed var(--border); }
+.op-aut--a_pedir { background: var(--info-bg); color: var(--info-ink); }
+.op-aut--em_analise { background: #ede9fe; color: #5b21b6; }
+.op-aut--exigencia { background: var(--warn-bg); color: var(--warn-ink); }
+.op-aut--autorizada { background: #dcfce7; color: #166534; }
+.op-aut--parcial { background: #fef3c7; color: #92400e; }
+.op-aut--negada { background: var(--alert-bg); color: var(--alert-ink); }
+.op-aut--nao_precisa { background: var(--surface-2); color: var(--ink-3); }
+.op-aut-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.op-anexos-grupo + .op-anexos-grupo { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--divider); }
+.op-anexos-grupo h3 { font-size: 13px; margin: 0 0 6px; color: var(--ink-2); }
+.op-add-item { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--divider); }
+/* Modal "Enviar para" da Autorização de OPME: campos de texto sem a seta do select. */
+#modalAutOpme input.mst-select, #modalAutOpme textarea.mst-select { background-image: none; height: auto; min-height: 38px; }
+#modalAutOpme .mst-rotulo + .mst-select, #modalAutOpme .op-aviso { margin-bottom: 10px; }
+#modalAutOpme .op-aviso { margin-top: 8px; }
+#modalAutOpme .mst-btn:disabled { opacity: .5; cursor: not-allowed; }

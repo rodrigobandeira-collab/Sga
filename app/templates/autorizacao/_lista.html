@@ -22,11 +22,11 @@
     <div class="card__head">
       <div class="card__id">
         <div class="card__name">{{ a.PacienteNome }}</div>
-        <div class="card__meta">guia {{ a.SolicitacaoID }} · pront. {{ a.PacienteID }}</div>
+        <div class="card__meta">guia {{ a.SolicitacaoID }} · pront. {{ a.PacienteID or 'sem cadastro' }}</div>
       </div>
       <div class="card__icons">
-        <button type="button" class="icon-btn" title="Histórico de auditoria" aria-label="Histórico"
-                onclick="abrirModalAuditoria('{{ a.SolicitacaoID }}')"><i class="fa-solid fa-clock-rotate-left"></i></button>
+        {% if ver_auditoria %}<button type="button" class="icon-btn" title="Histórico de auditoria" aria-label="Histórico"
+                onclick="abrirModalAuditoria('{{ a.SolicitacaoID }}')"><i class="fa-solid fa-clock-rotate-left"></i></button>{% endif %}
         <button type="button" class="icon-btn" title="Anexos" aria-label="Anexos"
                 onclick="abrirModalAnexos('{{ a.SolicitacaoID or '' }}', '{{ a.PacienteID or '' }}', '{{ (a.PacienteNome or '')|replace("'", "\\'") }}')"><i class="fa-solid fa-paperclip"></i></button>
         {% if modulos is defined and ('Opme' in modulos or 'OpmeSetor' in modulos) and not a.Opme %}
@@ -53,7 +53,7 @@
       {% set _ver_opme = modulos is defined and ('Opme' in modulos or 'OpmeSetor' in modulos) %}
       {% if a.Opme %}<a class="chip chip--{{ {'novo': 'info', 'analise': 'info', 'compra': 'warn', 'disponivel': 'ok', 'recebido': 'ok', 'sala': 'ok', 'concluido': 'muted', 'cancelado': 'muted'}.get(a.Opme.etapa, 'info') }}"
          {% if _ver_opme %}href="/opme/{{ a.Opme.id }}"{% endif %} title="Pedido de OPME #{{ a.Opme.id }}" style="text-decoration:none"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> OPME: {{ a.Opme.etapa_nome }}</a>{% endif %}
-      {% if a.SemLateralidade %}<span class="chip chip--warn" title="Informe o olho de cada aplicação em Ajustar dados (lápis)">sem olho informado</span>{% endif %}
+      {% if a.SemLateralidade %}<span class="chip chip--warn" title="Informe a lateralidade de cada procedimento em Ajustar dados (lápis)">sem lateralidade</span>{% endif %}
     </div>
 
     <div class="card__proc">
@@ -69,17 +69,28 @@
       <dt>Envio</dt><dd>{{ a.DataRegistro or '—' }}</dd>
       <dt>Médico</dt><dd>{{ a.MedicoNome or '—' }}{% if a.MedicoCRM %} <span class="mono" style="color:var(--label)">· {{ a.MedicoCRM }}</span>{% endif %}</dd>
       <dt>CID</dt><dd>{% if a.CID %}<span class="mono">{{ a.CID }}</span>{% else %}<span class="chip chip--warn" title="Informe em Ajustar dados (lápis) — obrigatório para enviar à autorização">Não informado</span>{% endif %}</dd>
-      {% if a.OrientadorNome %}<dt>Orientador</dt><dd>{{ a.OrientadorNome }}</dd>{% endif %}
+      {% set _geral_tela = rota_atual == 'autorizacao.fluxo_geral' %}
+      {% if a.OrientadorNome and not _geral_tela %}<dt>Orientador</dt><dd>{{ a.OrientadorNome }}</dd>{% endif %}
+      {% if a.MotivoNaoRealiza %}<dt>Motivo</dt><dd class="motivo-nr" title="Motivo de não realizar">{{ a.MotivoNaoRealiza }}</dd>{% endif %}
       <dt>Convênio</dt>
       <dd>{% if sem_convenio %}<span class="chip chip--warn">Não informado</span>{% else %}{{ a.ConvenioNome }}{% endif %}</dd>
+      {% if not _geral_tela %}
       <dt>Empresa</dt><dd>{{ a.EmpresaNome or '—' }}</dd>
       <dt>Marca</dt><dd>{{ a.Marca or '—' }}</dd>
+      {% endif %}
       {# Lateralidade só quando tem valor — nunca "None" na tela #}
       {% if a.Lateralidade %}<dt>Lateralidade</dt><dd>{{ a.Lateralidade }}</dd>{% endif %}
       <dt>Telefone</dt><dd class="mono">{{ fmt.telefone(a.PacienteTelefone) }}</dd>
       {% if a.NumeroPedido %}<dt>Nº pedido</dt><dd class="mono">{{ a.NumeroPedido }}</dd>{% endif %}
       {% if a.NumeroAutorizacao %}<dt>Nº autorização</dt><dd class="mono">{{ a.NumeroAutorizacao }}</dd>{% endif %}
-      {% if a.PortalSR %}<dt>Portal Saúde Recife</dt><dd title="{{ a.PortalSR.Mensagem or '' }} (atualizado {{ a.PortalSR.AtualizadoEm.strftime('%d/%m %H:%M') if a.PortalSR.AtualizadoEm else '' }})"><span class="chip {{ 'chip--warn' if a.PortalSR.Etapa in ('pendente', 'erro') else '' }}">{{ a.PortalSR.Situacao or a.PortalSR.Rotulo }}</span>{% if a.PortalSR.Mensagem %} <span style="color:var(--label)">{{ a.PortalSR.Mensagem[:160] }}</span>{% endif %}</dd>{% endif %}
+      {% if a.PortalSR %}<dt>Portal Saúde Recife</dt><dd title="{{ a.PortalSR.Mensagem or '' }} (atualizado {{ a.PortalSR.AtualizadoEm.strftime('%d/%m %H:%M') if a.PortalSR.AtualizadoEm else '' }})"><span class="chip {{ 'chip--warn' if a.PortalSR.Etapa in ('pendente', 'erro') else '' }}">{{ a.PortalSR.Situacao or a.PortalSR.Rotulo }}</span>{% if a.PortalSR.Mensagem %} <span style="color:var(--label)">{{ a.PortalSR.Mensagem[:160] }}</span>{% endif %}{% if a.PortalSR.Etapa == 'pendente' and a.StatusID in (5, 7) and not somente_leitura %}
+        {# A automação parou por falta de dado na guia: abre só os campos que faltam (partials/modal_ajustar_sr.html). #}
+        <button type="button" class="sr-ajustar-btn" data-sr-ajustar="{{ a.SolicitacaoID }}" data-prontuario="{{ a.PacienteID or '' }}">Ajustar pendência</button>{% endif %}</dd>{% endif %}
+      {% if a.PortalConv %}{% set pc = a.PortalConv %}<dt>{{ pc.Nome }}</dt><dd title="{{ pc.Mensagem or '' }} (atualizado {{ pc.AtualizadoEm.strftime('%d/%m %H:%M') if pc.AtualizadoEm else '' }})"><span class="chip {{ 'chip--warn' if pc.Etapa in ('erro', 'aguardando_opme') else '' }}">{{ pc.Situacao or pc.Rotulo }}</span>{% if pc.Mensagem %} <span style="color:var(--label)">{{ pc.Mensagem[:160] }}</span>{% endif %}</dd>{% endif %}
+      {% if a.PedirSR and not somente_leitura %}
+      {# Guia do Saúde Recife em Pré Autorização: pede no portal agora, sem esperar a rodada da automação. #}
+      <dt>Portal Saúde Recife</dt><dd><button type="button" class="sr-ajustar-btn sr-pedir-btn" data-sr-pedir="{{ a.SolicitacaoID }}">Pedir pela automação</button></dd>
+      {% endif %}
       {% if a.AvisoMV %}
       <dt>Aviso MV</dt><dd class="mono">{{ a.AvisoMV }}{% if a.AvisoSituacao and a.AvisoSituacao != 'Agendada' %} · {{ a.AvisoSituacao }}{% endif %}</dd>
       <dt>Agendada para</dt><dd class="mono">{{ a.AvisoData or '—' }}</dd>
@@ -98,24 +109,26 @@
        SolicitacaoID, não por AutorizacaoID. #}
     <div class="card__actions{% if somente_leitura %} card__actions--consulta{% endif %}">
       {% if not somente_leitura %}
-      {# Etapa Liberada (12): a ação da vez é agendar — abre a tela que cria o
+      {# Geral (MAX DAY HOSPITAL) agenda direto de AUTORIZADO (9), como no NEOH
+         (app/utils/fluxo_geral.py). Etapa Liberada (12) e Cirurgia Suspensa (40, reagendar): a ação da vez é agendar — abre a tela que cria o
          aviso no MV e leva a guia a Cirurgia Agendada. É o ÚNICO caminho para
          essa etapa: o "Enviar para" não a oferece (aviso no MV é obrigatório). #}
-      {% if a.StatusID == 12 %}
+      {% if a.StatusID in (12, 40) or (a.StatusID == 9 and (a.Marca or '')|upper == 'MAX DAY HOSPITAL') %}
       <a class="btn btn--primary btn--grid btn--agendar {% if sem_convenio %}disabled{% endif %}"
          {% if sem_convenio %}aria-disabled="true" title="Informe o convênio na solicitação" onclick="return false;"
          {% else %}href="{{ url_for('cirurgia.agendar_cirurgia', solicitacao_id=a.SolicitacaoID, autorizacao=a.AutorizacaoID, origem='autorizacao_orientador') }}"
          title="Cria o aviso no MV e agenda a sala"{% endif %}>
-        <i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> Agendar cirurgia</a>
+        <i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> {{ 'Reagendar cirurgia' if a.StatusID == 40 else 'Agendar cirurgia' }}</a>
       {% endif %}
-      <button type="button" class="btn {{ '' if a.StatusID == 12 else 'btn--primary' }} btn--grid btn-status"
+      <button type="button" class="btn {{ '' if (a.StatusID in (12, 40) or (a.StatusID == 9 and (a.Marca or '')|upper == 'MAX DAY HOSPITAL')) else 'btn--primary' }} btn--grid btn-status"
               data-autorizacao="{{ a.AutorizacaoID }}"
               data-solicitacao="{{ a.SolicitacaoID or '' }}"
               data-status="{{ a.StatusID }}"
-              {% if sem_convenio %}disabled title="Informe o convênio na solicitação"
+              {% if a.StatusID in (14, 15) %}disabled title="Cirurgia agendada ou realizada só muda pelas ações do mapa cirúrgico ou pelo MV"
+              {% elif sem_convenio %}disabled title="Informe o convênio na solicitação"
               {% elif a.BloqueadoSR %}disabled title="{{ a.BloqueadoSR }}"
               {% elif a.AnexosFaltando %}disabled title="Anexe os documentos obrigatórios para avançar"
-              {% elif a.SemLateralidade %}disabled title="Informe o olho (OD/OE) de cada aplicação em Ajustar dados (lápis) antes de mover"{% endif %}>Enviar para</button>
+              {% elif a.SemLateralidade %}disabled title="Informe a lateralidade de cada procedimento em Ajustar dados (lápis) antes de mover"{% endif %}>Enviar para</button>
       {% endif %}
 
       <button type="button" class="btn btn--grid btn-anexos"
@@ -174,7 +187,7 @@
       data-solicitacao="{{ a.SolicitacaoID }}">
     <div class="cell">
       <div class="cell__main">{{ a.PacienteNome }}</div>
-      <div class="cell__sub mono">guia {{ a.SolicitacaoID }} · pront. {{ a.PacienteID }}{% if a.PacienteTelefone %} · {{ fmt.telefone(a.PacienteTelefone) }}{% endif %}</div>
+      <div class="cell__sub mono">guia {{ a.SolicitacaoID }} · pront. {{ a.PacienteID or 'sem cadastro' }}{% if a.PacienteTelefone %} · {{ fmt.telefone(a.PacienteTelefone) }}{% endif %}</div>
     </div>
     <div class="cell">
       <div class="cell__main cell__main--regular">{{ fmt.procedimentos(a.Procedimentos) }}</div>
@@ -184,7 +197,7 @@
     <div class="truncate">{{ a.MedicoNome or '—' }}</div>
     <div class="cell">
       <div class="truncate">{% if sem_convenio %}<span class="chip chip--warn">Sem convênio</span>{% else %}{{ a.ConvenioNome }}{% endif %}</div>
-      <div class="cell__sub">{{ [a.EmpresaNome, a.Marca]|select|join(' · ') }}</div>
+      {% if rota_atual != 'autorizacao.fluxo_geral' %}<div class="cell__sub">{{ [a.EmpresaNome, a.Marca]|select|join(' · ') }}</div>{% endif %}
     </div>
     <div><span class="chip {% if a.IsUrgente %}chip--alert{% else %}chip--muted{% endif %}">{{ a.EsperaFmt }}</span></div>
     <div class="dense__actions">
@@ -193,15 +206,16 @@
               data-autorizacao="{{ a.AutorizacaoID }}"
               data-solicitacao="{{ a.SolicitacaoID or '' }}"
               data-status="{{ a.StatusID }}"
-              {% if sem_convenio %}disabled title="Informe o convênio na solicitação"
+              {% if a.StatusID in (14, 15) %}disabled title="Cirurgia agendada ou realizada só muda pelas ações do mapa cirúrgico ou pelo MV"
+              {% elif sem_convenio %}disabled title="Informe o convênio na solicitação"
               {% elif a.BloqueadoSR %}disabled title="{{ a.BloqueadoSR }}"
               {% elif a.AnexosFaltando %}disabled title="Anexe os documentos obrigatórios para avançar"
-              {% elif a.SemLateralidade %}disabled title="Informe o olho (OD/OE) de cada aplicação em Ajustar dados (lápis) antes de mover"{% endif %}>Enviar para</button>
-      {% if a.StatusID == 12 %}
+              {% elif a.SemLateralidade %}disabled title="Informe a lateralidade de cada procedimento em Ajustar dados (lápis) antes de mover"{% endif %}>Enviar para</button>
+      {% if a.StatusID in (12, 40) or (a.StatusID == 9 and (a.Marca or '')|upper == 'MAX DAY HOSPITAL') %}
       <a class="btn btn--primary btn--sm {% if sem_convenio %}disabled{% endif %}"
          {% if sem_convenio %}aria-disabled="true" title="Informe o convênio na solicitação" onclick="return false;"
          {% else %}href="{{ url_for('cirurgia.agendar_cirurgia', solicitacao_id=a.SolicitacaoID, autorizacao=a.AutorizacaoID, origem='autorizacao_orientador') }}"
-         title="Cria o aviso no MV e agenda a sala"{% endif %}><i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> Agendar cirurgia</a>
+         title="Cria o aviso no MV e agenda a sala"{% endif %}><i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> {{ 'Reagendar cirurgia' if a.StatusID == 40 else 'Agendar cirurgia' }}</a>
       {% endif %}
       {% endif %}
       <button type="button" class="icon-btn btn-anexos" title="Anexos" aria-label="Anexos"

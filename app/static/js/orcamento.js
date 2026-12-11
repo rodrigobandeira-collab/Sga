@@ -336,7 +336,7 @@
       { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
-  // Cada linha tem duas buscas: a principal (tabelas de preço do SGA) e a
+  // Cada linha tem duas buscas: a principal (tabelas de preço do SGI) e a
   // "Buscar no MV" (catálogo inteiro do MV, inclusive o que não tem preço no
   // convênio). As duas preenchem o MESMO item: descrição, código e valor.
   function wireProc(input) {
@@ -383,7 +383,7 @@
 
     makeTypeahead(input, {
       url: urlProc,
-      vazio: 'Nada na tabela do SGA — tente o campo "Buscar no MV"',
+      vazio: 'Nada na tabela do SGI — tente o campo "Buscar no MV"',
       params: params(''),
       format: format,
       onType: function () { if (hidden) hidden.value = ''; },

@@ -1,0 +1,155 @@
+{% extends "base_sga.html" %}
+{% set active = 'treinamento' %}
+{% block title %}Portal de treinamento · SGI Saúde Integrada{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-treinamento.css', v='20261210a') }}">
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row"><h1 class="page-title">Portal de treinamento</h1></div>
+      <div class="page-counters">
+        <span><strong>{{ total }}</strong> vídeo{{ 's' if total != 1 }}</span><span class="sep"></span>
+        <span>{{ categorias|length }} categoria{{ 's' if categorias|length != 1 }}</span>
+        {% if total %}<span class="sep"></span><span>você assistiu <strong id="trVistos">{{ vistos }}</strong> de {{ total }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="page-actions">
+      <label class="tr-busca"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" id="trBusca" placeholder="Buscar vídeo" aria-label="Buscar vídeo"></label>
+      {% if gestor %}
+      <button type="button" class="btn" id="trNovaCat"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> Nova categoria</button>
+      <button type="button" class="btn btn--primary" id="trNovoVideo" {{ 'disabled title="Crie uma categoria primeiro"' if not categorias }}>
+        <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Enviar vídeo</button>
+      {% endif %}
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="tr" id="tr" data-gestor="{{ '1' if gestor }}">
+  {% if categorias %}
+  <nav class="tr-chips" aria-label="Categorias">
+    <button type="button" class="tr-chip is-ativo" data-cat="">Todas <span>{{ total }}</span></button>
+    {% for c in categorias %}
+    <button type="button" class="tr-chip" data-cat="{{ c.CategoriaID }}">{{ c.Nome }} <span>{{ c.videos|length }}</span></button>
+    {% endfor %}
+  </nav>
+  {% endif %}
+
+  {% for c in categorias %}
+  <section class="tr-cat" data-cat="{{ c.CategoriaID }}">
+    <div class="tr-cat__topo">
+      <div>
+        <h2 class="tr-cat__nome">{{ c.Nome }}</h2>
+        {% if c.Descricao %}<p class="tr-cat__desc">{{ c.Descricao }}</p>{% endif %}
+      </div>
+      {% if gestor %}
+      <div class="tr-cat__acoes">
+        <button type="button" class="btn btn--sm js-cat-editar" data-id="{{ c.CategoriaID }}" data-nome="{{ c.Nome }}"
+                data-descricao="{{ c.Descricao or '' }}" data-ordem="{{ c.Ordem }}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Editar</button>
+        <button type="button" class="btn btn--sm js-cat-excluir" data-id="{{ c.CategoriaID }}" data-nome="{{ c.Nome }}"
+                {{ 'disabled title="Apague ou mova os vídeos antes"' if c.videos }}><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+      </div>
+      {% endif %}
+    </div>
+    {% if c.videos %}
+    <div class="tr-grade">
+      {% for v in c.videos %}
+      <article class="tr-video{{ ' is-visto' if v.Visto }}" data-id="{{ v.VideoID }}" data-cat="{{ c.CategoriaID }}"
+               data-titulo="{{ v.Titulo }}" data-descricao="{{ v.Descricao or '' }}" data-ordem="{{ v.Ordem }}"
+               data-busca="{{ (v.Titulo ~ ' ' ~ (v.Descricao or '') ~ ' ' ~ c.Nome)|lower }}">
+        <button type="button" class="tr-video__capa js-assistir" aria-label="Assistir {{ v.Titulo }}">
+          {% if v.Capa %}<img src="/treinamento/capa/{{ v.VideoID }}" alt="" loading="lazy">{% else %}<span class="tr-video__semcapa"><i class="fa-solid fa-film" aria-hidden="true"></i></span>{% endif %}
+          <span class="tr-video__play"><i class="fa-solid fa-play" aria-hidden="true"></i></span>
+          {% if v.DuracaoSeg %}<span class="tr-video__dur">{{ '%d:%02d'|format(v.DuracaoSeg // 60, v.DuracaoSeg % 60) }}</span>{% endif %}
+          <span class="tr-video__visto"><i class="fa-solid fa-check" aria-hidden="true"></i> Assistido</span>
+        </button>
+        <div class="tr-video__corpo">
+          <h3 class="tr-video__titulo">{{ v.Titulo }}</h3>
+          {% if v.Descricao %}<p class="tr-video__desc">{{ v.Descricao }}</p>{% endif %}
+        </div>
+        {% if gestor %}
+        <div class="tr-video__gestao">
+          <button type="button" class="icon-btn js-video-editar" title="Editar" aria-label="Editar vídeo"><i class="fa-solid fa-pen"></i></button>
+          <button type="button" class="icon-btn js-video-excluir" title="Excluir" aria-label="Excluir vídeo"><i class="fa-solid fa-trash"></i></button>
+        </div>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="tr-vazio-cat">Nenhum vídeo nesta categoria ainda.</p>
+    {% endif %}
+  </section>
+  {% else %}
+  <div class="tr-vazio">
+    <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i>
+    <h2>Ainda não há treinamentos</h2>
+    <p>{% if gestor %}Crie uma categoria (ex.: "Fluxo Geral", "Centro cirúrgico", "Anexos") e envie os vídeos.{% else %}Os vídeos de treinamento do SGI vão aparecer aqui.{% endif %}</p>
+    {% if gestor %}<button type="button" class="btn btn--primary" onclick="document.getElementById('trNovaCat').click()"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> Criar a primeira categoria</button>{% endif %}
+  </div>
+  {% endfor %}
+  <p class="tr-semresultado" id="trSemResultado" hidden>Nenhum vídeo encontrado.</p>
+</div>
+
+{# Player #}
+<dialog class="tr-dlg tr-player" id="trPlayer" aria-labelledby="trPlayerTitulo">
+  <div class="tr-player__topo">
+    <div><div class="tr-player__cat" id="trPlayerCat"></div><h2 id="trPlayerTitulo"></h2></div>
+    <button type="button" class="tr-fechar" data-fechar aria-label="Fechar"><i class="fa-solid fa-xmark"></i></button>
+  </div>
+  <div class="tr-player__corpo">
+    <div class="tr-player__video">
+      <video id="trVideo" controls preload="metadata" playsinline controlslist="nodownload"></video>
+      <p class="tr-player__desc" id="trPlayerDesc"></p>
+    </div>
+    <aside class="tr-player__lista"><h3>Nesta categoria</h3><ol id="trPlayerLista"></ol></aside>
+  </div>
+</dialog>
+
+{% if gestor %}
+<dialog class="tr-dlg tr-form" id="trDlgCat">
+  <form method="dialog" id="trFormCat">
+    <div class="tr-form__topo"><h2 id="trCatTitulo">Nova categoria</h2>
+      <button type="button" class="tr-fechar" data-fechar aria-label="Fechar"><i class="fa-solid fa-xmark"></i></button></div>
+    <label>Nome <input name="nome" required maxlength="120" placeholder="Ex.: Fluxo Geral"></label>
+    <label>Descrição <textarea name="descricao" rows="2" maxlength="500" placeholder="Para quem é, o que ensina (opcional)"></textarea></label>
+    <label class="tr-curto">Ordem <input name="ordem" type="number" value="0"><small>menor aparece primeiro</small></label>
+    <p class="tr-erro" hidden></p>
+    <div class="tr-form__rodape"><button type="button" class="btn" data-fechar>Cancelar</button>
+      <button type="submit" class="btn btn--primary">Salvar</button></div>
+  </form>
+</dialog>
+
+<dialog class="tr-dlg tr-form" id="trDlgVideo">
+  <form method="dialog" id="trFormVideo">
+    <div class="tr-form__topo"><h2 id="trVideoTitulo">Enviar vídeo</h2>
+      <button type="button" class="tr-fechar" data-fechar aria-label="Fechar"><i class="fa-solid fa-xmark"></i></button></div>
+    <label class="tr-arquivo" id="trArquivoBox">
+      <input type="file" name="arquivo" accept="video/*,.mp4,.m4v,.webm,.mov,.ogv">
+      <span class="tr-arquivo__ico"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i></span>
+      <span><b id="trArquivoNome">Escolher o vídeo</b><small>Arraste aqui ou clique · {{ extensoes }} · até 4 GB</small></span>
+    </label>
+    <video id="trPrevia" class="tr-previa" muted playsinline hidden></video>
+    <label>Título <input name="titulo" required maxlength="200"></label>
+    <label>Categoria <select name="categoria" required>
+      {% for c in categorias %}<option value="{{ c.CategoriaID }}">{{ c.Nome }}</option>{% endfor %}</select></label>
+    <label>Descrição <textarea name="descricao" rows="3" placeholder="O que o vídeo ensina (opcional)"></textarea></label>
+    <label class="tr-curto">Ordem <input name="ordem" type="number" value="0"><small>menor aparece primeiro</small></label>
+    <div class="tr-progresso" hidden><div class="tr-progresso__barra"><span></span></div><small></small></div>
+    <p class="tr-erro" hidden></p>
+    <div class="tr-form__rodape"><button type="button" class="btn" data-fechar>Cancelar</button>
+      <button type="submit" class="btn btn--primary" id="trEnviar">Enviar</button></div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/portal-treinamento.js', v='20261210a') }}"></script>
+{% endblock %}

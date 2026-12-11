@@ -96,6 +96,9 @@ def _safe_decode_json(raw_value):
 @login_required     # dados de paciente: sem isto a rota respondia sem login
 def listar_auditoria(solicitacao_id):
     """Retorna registros de auditoria de uma solicitação."""
+    from app.routes.auth import pode_ver_auditoria
+    if not pode_ver_auditoria():
+        return jsonify({"erro": "Seu perfil não tem acesso à auditoria."}), 403
     # Modo médico: auditoria só das solicitações do próprio médico.
     if modo_medico.referencia_alheia(solicitacao_id):
         return jsonify({"erro": "Solicitação não encontrada"}), 404
@@ -230,6 +233,11 @@ def auditar_acao(
         campos,
         origem
     )
+    # Orientador automático: quem representa um orientador e mexe numa guia sem
+    # orientador vira o responsável por ela (app/utils/orientador.py).
+    if usuario_id and solicitacao_id:
+        from app.utils import orientador
+        orientador.ao_agir(usuario_id, solicitacao_id)
 
 
 # ======================================================
@@ -265,7 +273,7 @@ def _tipo_do_registro(modulo, acao):
         return "comentario"
     if "anexo" in modulo:
         # Renomear um anexo é edição de cadastro, não envio de arquivo.
-        return "edicao" if acao == "ALTERAR_NOME" else "anexo"
+        return "edicao" if acao in ("ALTERAR_NOME", "ALTERAR_TIPO") else "anexo"
     if "solicitac" in modulo and acao == "INSERT":
         return "criacao"
     return "edicao"
@@ -285,6 +293,8 @@ def _titulo_do_registro(tipo, acao):
     # do que se trata — e o texto embaixo fala de um arquivo.
     if acao == "ALTERAR_NOME":
         return "Anexo renomeado"
+    if acao == "ALTERAR_TIPO":
+        return "Tipo do anexo indicado"
     return "Cadastro editado"
 
 
@@ -415,6 +425,9 @@ def _carregar_eventos(solicitacao_id, cursor):
 @login_required
 def auditoria_modal(solicitacao_id):
     """Devolve o HTML do modal já montado, para o JS inserir na página."""
+    from app.routes.auth import pode_ver_auditoria
+    if not pode_ver_auditoria():
+        return jsonify({"erro": "Seu perfil não tem acesso à auditoria."}), 403
     # A aba Auditoria da gaveta do Histórico chama esta rota: no modo médico,
     # só para as solicitações do próprio médico.
     if modo_medico.referencia_alheia(solicitacao_id):
@@ -469,6 +482,9 @@ def auditoria_modal(solicitacao_id):
 @login_required
 def auditoria_csv(solicitacao_id):
     """Exporta a linha do tempo completa — sem os filtros da tela."""
+    from app.routes.auth import pode_ver_auditoria
+    if not pode_ver_auditoria():
+        return jsonify({"erro": "Seu perfil não tem acesso à auditoria."}), 403
     if modo_medico.referencia_alheia(solicitacao_id):
         abort(404)
     conn = cur = None

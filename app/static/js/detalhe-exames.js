@@ -1,5 +1,5 @@
 /* =============================================================================
-   SGA — "Todas as solicitações": ver todos os exames de um pedido
+   SGI — "Todas as solicitações": ver todos os exames de um pedido
    -----------------------------------------------------------------------------
    A tabela densa corta a lista de exames de um pedido de cinco itens numa linha
    só — e é justamente aí, na linha estreita, que a pergunta "quais exames esse
@@ -74,7 +74,7 @@
         campo(dl, "Convênio", d.convenio ? (d.convenio + (d.convenioCod ? " (" + d.convenioCod + ")" : "")) : null);
         campo(dl, "Atendimento", d.atendimento, true);
         campo(dl, "Telefone", d.telefone, true);
-        if (d.etapa) { campo(dl, "Etapa no SGA", d.etapa); }
+        if (d.etapa) { campo(dl, "Etapa no SGI", d.etapa); }
 
         var corpo = $("dtl-exames");
         corpo.innerHTML = "";

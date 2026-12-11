@@ -1,7 +1,7 @@
 /* Tipos de anexo — reaproveita .dense, .switch e .tag (sga-exames/convenios) */
 .dense--tipos .dense__head,
 .dense--tipos .dense__row {
-  grid-template-columns: minmax(180px,1.4fr) minmax(140px,1.4fr) 130px 96px 100px 116px 70px 84px;
+  grid-template-columns: minmax(180px,1.4fr) minmax(140px,1.4fr) 130px 104px 96px 100px 116px 70px 84px;
   align-items: center;
 }
 
@@ -46,7 +46,7 @@
   .dense--tipos .dense__head > :nth-child(3),
   .dense--tipos .dense__row  > :nth-child(3) { display: none; }
   .dense--tipos .dense__head, .dense--tipos .dense__row {
-    grid-template-columns: minmax(140px,1fr) 80px 90px 60px 74px;
+    grid-template-columns: minmax(140px,1fr) 80px 80px 90px 60px 74px;
   }
   .ta-grid2 { grid-template-columns: 1fr; }
 }

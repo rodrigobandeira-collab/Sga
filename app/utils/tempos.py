@@ -221,6 +221,7 @@ def _com_cursor(cur, funcao):
 def carregar(cur=None):
     """Alertas prontos para a tela."""
     def _faz(c):
+        _auto_diario()
         dados = _ler(c)
         padrao = dados.get((CHAVE_ALERTA, GLOBAL), _padrao_alerta())
         por_etapa = {sid: h for (chave, sid), h in dados.items()
@@ -257,6 +258,14 @@ def salvar_convenio(cur, convenio, geral=None, por_etapa=None, usuario=None):
         g.pop("_tempos_conv", None)
     garantir_tabela(cur)
     conv = int(convenio)
+    # Valor automático (média) que volta igual continua automático: salvar o
+    # convênio por outra etapa não pode congelar a média de Em Análise.
+    cur.execute("SELECT StatusID, Horas FROM tempos_convenio WHERE ConvenioCod = %s AND AtualizadoPor = %s",
+                (conv, AUTOMATICO))
+    autos = {}
+    for r in cur.fetchall():
+        v = list(r.values()) if isinstance(r, dict) else list(r)
+        autos[int(v[0])] = int(v[1])
     cur.execute("DELETE FROM tempos_convenio WHERE ConvenioCod = %s", (conv,))
     itens = [(GLOBAL, geral)] + list((por_etapa or {}).items())
     gravados = 0
@@ -267,9 +276,80 @@ def salvar_convenio(cur, convenio, geral=None, por_etapa=None, usuario=None):
             continue
         h = _valido(horas)
         if h:
+            quem = AUTOMATICO if autos.get(sid) == h else (usuario or "")[:150]
             cur.execute("""INSERT INTO tempos_convenio (ConvenioCod, StatusID, Horas, AtualizadoPor)
-                           VALUES (%s, %s, %s, %s)""", (conv, sid, h, (usuario or "")[:150]))
+                           VALUES (%s, %s, %s, %s)""", (conv, sid, h, quem))
             gravados += 1
+    return gravados
+
+
+# ---------------------------------------------------------------- automático
+# Em Análise (6) por convênio: o prazo padrão é o TEMPO MÉDIO que as guias
+# daquele convênio passaram na etapa nos últimos 180 dias (só convênios com 3+
+# passagens). Recalculado uma vez por dia; valor que alguém ajustou à mão não
+# é sobrescrito (AtualizadoPor diferente de AUTOMATICO).
+AUTOMATICO = "Automático (média)"
+ETAPAS_AUTOMATICAS = (6,)
+CHAVE_MEDIA = "media_auto"
+DIAS_MEDIA, MINIMO_PASSAGENS = 180, 3
+
+
+def medias_por_convenio(cur, status_id=6, dias=DIAS_MEDIA, minimo=MINIMO_PASSAGENS):
+    """{ConvenioCod: (horas, passagens)} — tempo médio na etapa, por convênio."""
+    cur.execute("""
+        SELECT s.ConvenioCod AS conv, COUNT(*) AS n,
+               AVG(TIMESTAMPDIFF(MINUTE, h.DataRegistro, nx.DataRegistro)) / 60 AS horas
+          FROM autorizacaostatushistorico h
+          JOIN autorizacaostatushistorico nx ON nx.StatusHistoricoID = (
+               SELECT MIN(x.StatusHistoricoID) FROM autorizacaostatushistorico x
+                WHERE x.SolicitacaoID = h.SolicitacaoID AND x.StatusHistoricoID > h.StatusHistoricoID)
+          JOIN (SELECT SolicitacaoID, MAX(ConvenioCod) AS ConvenioCod FROM solicitacoes
+                 GROUP BY SolicitacaoID) s ON s.SolicitacaoID = h.SolicitacaoID
+         WHERE h.StatusID = %s AND h.DataRegistro >= NOW() - INTERVAL %s DAY
+           AND s.ConvenioCod IS NOT NULL
+         GROUP BY s.ConvenioCod
+        HAVING COUNT(*) >= %s""", (int(status_id), int(dias), int(minimo)))
+    saida = {}
+    for r in cur.fetchall():
+        v = r if isinstance(r, dict) else dict(zip(("conv", "n", "horas"), r))
+        h = int(round(float(v["horas"] or 0)))
+        if h >= LIMITES[0]:
+            saida[int(v["conv"])] = (min(h, LIMITES[1]), int(v["n"]))
+    return saida
+
+
+def atualizar_automatico(cur, forcar=False):
+    """Grava a média de cada convênio nas etapas automáticas. Uma vez por dia
+    (ou já, com forcar). Não toca em valor ajustado à mão. Devolve quantos gravou."""
+    from datetime import date
+    garantir_tabela(cur)
+    hoje = date.today().toordinal()
+    cur.execute("SELECT Valor FROM configuracoes_tempo WHERE Chave = %s AND StatusID = 0", (CHAVE_MEDIA,))
+    r = cur.fetchone()
+    ultimo = (list(r.values())[0] if isinstance(r, dict) else r[0]) if r else None
+    if not forcar and ultimo == hoje:
+        return 0
+    gravados = 0
+    for sid in ETAPAS_AUTOMATICAS:
+        cur.execute("SELECT ConvenioCod, AtualizadoPor FROM tempos_convenio WHERE StatusID = %s", (sid,))
+        manuais = set()
+        for x in cur.fetchall():
+            v = list(x.values()) if isinstance(x, dict) else list(x)
+            if (v[1] or "") != AUTOMATICO:
+                manuais.add(int(v[0]))
+        for conv, (horas, _n) in medias_por_convenio(cur, sid).items():
+            if conv in manuais:
+                continue
+            cur.execute("""INSERT INTO tempos_convenio (ConvenioCod, StatusID, Horas, AtualizadoPor)
+                           VALUES (%s, %s, %s, %s)
+                           ON DUPLICATE KEY UPDATE Horas = VALUES(Horas), AtualizadoPor = VALUES(AtualizadoPor)""",
+                        (conv, sid, horas, AUTOMATICO))
+            gravados += 1
+    cur.execute("""INSERT INTO configuracoes_tempo (Chave, StatusID, Valor, AtualizadoPor)
+                   VALUES (%s, 0, %s, %s) ON DUPLICATE KEY UPDATE Valor = VALUES(Valor)""",
+                (CHAVE_MEDIA, hoje, AUTOMATICO))
+    if has_request_context():
+        g.pop("_tempos_conv", None)
     return gravados
 
 
@@ -368,3 +448,24 @@ def salvar(cur, padrao=None, retorno=None, por_etapa=None, usuario=None,
                         (CHAVE_ALERTA, sid))
             gravados += 1
     return gravados
+
+
+_AUTO_DIA = None
+
+
+def _auto_diario():
+    """Roda atualizar_automatico uma vez por dia por processo, na própria conexão."""
+    global _AUTO_DIA
+    from datetime import date
+    if _AUTO_DIA == date.today():
+        return
+    _AUTO_DIA = date.today()
+    try:
+        conn = get_mysql_connection(); c = conn.cursor(dictionary=True, buffered=True)
+        try:
+            atualizar_automatico(c)
+            conn.commit()
+        finally:
+            c.close(); conn.close()
+    except Exception as e:
+        print(f"[TEMPOS] média automática não atualizada: {e}")

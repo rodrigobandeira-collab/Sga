@@ -29,6 +29,15 @@ def index():
     # Abre a primeira tela que o perfil pode ver. Ir sempre para o Painel
     # criava um laço para quem não tem o módulo Painel: o Painel negava e
     # mandava de volta para cá.
+    # Tela inicial escolhida em Minha conta, se o perfil ainda a libera.
+    from app.utils import tela_inicial
+    escolha = tela_inicial.destino(session.get("usuario_id"), perfil_id)
+    if escolha:
+        url, modo = escolha
+        if modo:
+            from app.utils import modo as modo_util
+            modo_util.definir_modo(modo)
+        return redirect(url)
     destino = _primeira_tela_permitida(perfil_id)
     if destino:
         return redirect(destino)
@@ -37,9 +46,11 @@ def index():
 
 # (módulo, endpoint) na ordem do menu lateral.
 _TELA_DO_MODULO = [
-    ("Painel", "painel.index"), ("Solicitacao", "solicitacao.solicitacao"),
+    ("Painel", "painel.index"),
+    # Fluxo antes de Solicitações: a lista de Solicitações virou a etapa 1 do Fluxo.
+    ("Autorizacao", "autorizacao.fluxo_autorizacao"), ("AutorizacaoOrientador", "autorizacao.fluxo_autorizacao"),
+    ("Solicitacao", "solicitacao.solicitacao"),
     ("SolicitacoesMedico", "secretaria.solicitacoes"),
-    ("Autorizacao", "autorizacao.autorizacao"), ("AutorizacaoOrientador", "autorizacao.autorizacao_orientador"),
     ("Agenda", "agenda.agenda"), ("Exames", "exames.fila"), ("Historico", "historico.historico_geral"),
     ("Relatorios", "relatorios.index"), ("Configuracoes", "configuracoes.pagina_configuracoes"),
 ]
@@ -60,6 +71,14 @@ def _primeira_tela_permitida(perfil_id):
         # Tela de autorização com o menu desativado para o perfil: pula, senão
         # a tela nega e manda de volta para cá.
         if modulo in tem and endpoint.split(".")[-1] not in bloq:
+            # Só com o Geral: o Fluxo de Autorização viria vazio; abre o Fluxo Geral.
+            marcas = session.get("marcas_permitidas") or []
+            if endpoint == "autorizacao.fluxo_autorizacao":
+                if marcas == ["MAX DAY HOSPITAL"]:
+                    return url_for("autorizacao.fluxo_geral")
+            # Secretária de médico: a tela de trabalho agora é o Fluxo Geral (não mais a lista de Solicitações).
+            if endpoint == "secretaria.solicitacoes" and (not marcas or "MAX DAY HOSPITAL" in marcas):
+                return url_for("autorizacao.fluxo_geral")
             return url_for(endpoint)
     for modulo, url in (("OpmeSetor", "/opme/quadro"), ("Opme", "/opme/?etapa=abertos"), ("EquipeAssistencial", "/equipe/cirurgias"), ("MapaCirurgico", "/central/cirurgia"), ("CentroCirurgico", "/central/cirurgia/dia"),
                         ("Central", "/central/mapa"),

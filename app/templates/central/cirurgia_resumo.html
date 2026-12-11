@@ -5,7 +5,7 @@
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Resumo da cirurgia · aviso {{ cd_aviso }}</title>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/maxday-simbolo.png') }}">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/sgi-saude-icone-app.svg') }}">
 <style>
   :root { --ink: #1f2933; --ink-2: #52606d; --line: #d9dee4; --bg: #ffffff; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.45 "IBM Plex Sans", system-ui, sans-serif; }
@@ -48,7 +48,7 @@
     <dt>Horário</dt><dd>{{ c.HORA }}–{{ c.FIM }} ({{ c.DURACAO }})</dd>
     <dt>Sala</dt><dd>{{ c.SALA_NOME }}{% if c.CENTRO_NOME %} · {{ c.CENTRO_NOME|title }}{% endif %}</dd>
     <dt>Situação no MV</dt><dd>{{ c.SITUACAO_NOME }}</dd>
-    {% if fase %}<dt>Etapa no SGA</dt><dd>{{ fase.status }} (solicitação {{ fase.sid }})</dd>{% endif %}
+    {% if fase %}<dt>Etapa no SGI</dt><dd>{{ fase.status }} (solicitação {{ fase.sid }})</dd>{% endif %}
     <dt>Caráter</dt><dd>{{ c.NATUREZA_NOME }}</dd>
     <dt>Regime</dt><dd>{{ 'Ambulatorial' if c.SN_AMBULATORIAL == 'S' else 'Internação / hospital-dia' }}</dd>
   </dl>

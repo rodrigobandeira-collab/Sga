@@ -1,10 +1,11 @@
 {% extends "base_sga.html" %}
 {% set active = 'orcamentos' %}
-{% block title %}Orçamentos · SGA Max Day{% endblock %}
+{% block title %}Orçamentos · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/filtro-multi.css', v='20261203a') }}">
 <style>
   .link-sol { background: none; border: 0; padding: 0; font: inherit; font-size: 12.5px; color: var(--primary-ink);
               text-decoration: underline; cursor: pointer; }
@@ -30,6 +31,29 @@
                   border-bottom: 1px solid var(--divider); font-size: 13px; }
   .sol-lista li:last-child { border-bottom: 0; }
   @media (max-width: 520px) { .sol-dados { grid-template-columns: 1fr; } }
+  .link-vinc { background: none; border: 0; padding: 0; font: inherit; font-size: 11.5px; color: var(--ink-3);
+               text-decoration: underline; cursor: pointer; }
+  .link-vinc:hover { color: var(--primary-ink); }
+  .link-vinc:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 3px; }
+  .vinc-busca { display: flex; gap: 8px; margin: 0 0 12px; }
+  .vinc-busca input { flex: 1; min-width: 0; }
+  .vinc-op { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--divider);
+             padding: 9px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .vinc-op:last-child { border-bottom: 0; }
+  .vinc-op:hover, .vinc-op:focus-visible { background: var(--surface-2, #f4f6f9); outline: none; }
+  .vinc-op[disabled] { cursor: default; opacity: .6; }
+  .vinc-op__top { display: flex; justify-content: space-between; gap: 8px; }
+  .vinc-op__proc { display: block; color: var(--ink-2); margin-top: 2px; }
+  .vinc-alerta { color: var(--danger-ink, #b42318); font-size: 11.5px; }
+  .orc-focos { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; }
+  .orc-foco { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12px;
+              text-decoration: none; border: 1px solid transparent; }
+  .orc-foco strong { font-weight: 700; }
+  .orc-foco--warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .orc-foco--alert { background: var(--alert-bg); color: var(--alert-ink); }
+  .orc-foco--info { background: var(--info-bg); color: var(--info-ink); }
+  .orc-foco:hover { border-color: currentColor; }
+  .orc-foco.is-on { border-color: currentColor; box-shadow: 0 0 0 1px currentColor inset; }
 </style>
 {% endblock %}
 
@@ -41,7 +65,7 @@
       {# Cada modo de trabalho vê os seus: cirurgia e exames não se misturam. #}
       <p class="page-sub">
         {{ 'Exames' if origem == 'exames' else 'Cirurgias' }} ·
-        emitidos no SGA e na tela do MV</p>
+        emitidos no SGI e na tela do MV</p>
     </div>
     <div class="page-actions">
       <a class="btn btn--primary" href="{{ url_for('orcamento.novo') }}">Novo orçamento</a>
@@ -50,14 +74,47 @@
 
   <div class="page-counters">
     <span><strong>{{ total }}</strong> orçamento{{ '' if total == 1 else 's' }}</span>
+    {% if indicadores is defined %}<span class="sep"></span>
+    <span><strong>{{ indicadores.valor_ativo_fmt }}</strong> em {{ indicadores.ativos }} ativo{{ '' if indicadores.ativos == 1 else 's' }}</span>{% endif %}
   </div>
+  {# O que pede ação: cada chip filtra a lista (e desfaz ao clicar de novo). #}
+  {% if indicadores is defined %}
+  {% set _args = request.args.to_dict(flat=False) %}{% set _ = _args.pop('foco', None) %}
+  <nav class="orc-focos" aria-label="O que pede ação">
+    {% for k, rot, tom, dica in [
+         ('sem_solicitacao', 'sem solicitação', 'warn', 'Ativos sem guia ligada: vincule para o orçamento seguir com o paciente'),
+         ('sem_credito', 'sem pagamento', 'info', 'Ativos ainda não pagos: o paciente paga na tesouraria informando o nº do orçamento'),
+         ('credito_aguardando', 'pagamento em aberto', 'warn', 'Contrato no MV que cita o orçamento, ainda não quitado'),
+         ('vencendo', 'vencem em até 7 dias', 'warn', 'Ativos com validade nos próximos 7 dias'),
+         ('vencido', 'vencidos', 'alert', 'Ativos com a validade já passada')] %}
+    {% set n = indicadores[k] %}
+    {% if n or filtros.foco == k %}
+    <a class="orc-foco orc-foco--{{ tom }}{% if filtros.foco == k %} is-on{% endif %}" title="{{ dica }}"
+       href="{{ url_for('orcamento.consulta', **_args) if filtros.foco == k else url_for('orcamento.consulta', foco=k, **_args) }}">
+      <strong>{{ n }}</strong> {{ rot }}{% if filtros.foco == k %} <span aria-hidden="true">&times;</span>{% endif %}</a>
+    {% endif %}
+    {% endfor %}
+  </nav>
+  {% endif %}
 
   <form class="filters filters--uma-linha" method="get" action="/orcamento/consulta">
+    {% if filtros.foco %}<input type="hidden" name="foco" value="{{ filtros.foco }}">{% endif %}
     <input class="field field--grow" type="search" name="q" value="{{ filtros.q }}"
            placeholder="Paciente ou número do orçamento">
     <input class="field" type="date" name="de" value="{{ filtros.de }}" title="De">
     <span class="filters__sep">até</span>
     <input class="field" type="date" name="ate" value="{{ filtros.ate }}" title="Até">
+    {# Orientador: o do agendamento de origem, o da solicitação ou o de quem criou. #}
+    <select class="field" name="situacao" onchange="this.form.submit()" aria-label="Situação do orçamento">
+      <option value="">Todas as situações</option>
+      {% for v, t in [('ativo', 'Ativo'), ('finalizado', 'Pago'), ('cancelado', 'Cancelado')] %}
+      <option value="{{ v }}" {% if filtros.situacao == v %}selected{% endif %}>{{ t }}</option>
+      {% endfor %}
+    </select>
+    <select class="field js-multi" name="orientador" multiple data-enviar data-todos="Todos os orientadores" data-rotulo="Orientadores" aria-label="Orientadores">
+      <option value="">Todos os orientadores</option>
+      {% for o in orientadores|default([], true) %}<option value="{{ o.OrientadorID }}" {% if o.OrientadorID|string in (filtros.orientador or []) %}selected{% endif %}>{{ o.OrientadorNome }}</option>{% endfor %}
+    </select>
     <a class="link-btn" href="/orcamento/consulta">Limpar filtros</a>
     <button type="submit" class="btn btn--primary">Filtrar</button>
   </form>
@@ -75,7 +132,7 @@
 <table class="dtl-tabela tabela-agendas">
   <thead>
     <tr><th>Nº</th><th>Paciente</th><th>Solicitação</th><th>Lateralidade</th><th>Emitido</th><th>Validade</th><th>Tipo</th>
-        <th>Itens</th><th>Total</th><th>Situação</th><th>Crédito</th><th>Ações</th></tr>
+        <th>Itens</th><th>Total</th><th>Situação</th><th>Pagamento</th><th>Ações</th></tr>
   </thead>
   <tbody>
     {% for o in orcamentos %}
@@ -85,10 +142,24 @@
       </td>
       <td>{% if o.solicitacao %}<button type="button" class="link-sol mono" data-sol="{{ o.solicitacao }}"
               title="Ver a solicitação {{ o.solicitacao }}">{{ o.solicitacao }}</button>
-          {% else %}<span class="muted mini">—</span>{% endif %}</td>
+          {% endif %}
+          {% if not o.cancelado %}
+          <br><button type="button" class="link-vinc" data-vincular="{{ o.numero }}"
+                  title="{{ 'Trocar a solicitação deste orçamento' if o.solicitacao else 'Ligar este orçamento a uma solicitação' }}">
+            {{ 'trocar' if o.solicitacao else 'Vincular' }}</button>
+          {% elif not o.solicitacao %}<span class="muted mini">—</span>{% endif %}</td>
       <td>{% if o.lateralidade %}<span class="chip">{{ o.lateralidade }}</span>{% else %}<span class="muted mini">—</span>{% endif %}</td>
-      <td>{{ o.data }}{% if o.criado_por %}<br><span class="muted mini">por {{ o.criado_por }}</span>{% endif %}</td>
-      <td>{{ o.validade or '—' }}</td>
+      <td>{{ o.data }}
+        {% if o.mesma_pessoa %}<br><span class="muted mini" title="Criado por {{ o.criado_por }}, que também é o(a) orientador(a) do paciente">por {{ o.criado_curto }}</span>
+        {% else %}
+          {% if o.criado_por %}<br><span class="muted mini" title="Criado por {{ o.criado_por }}">por {{ o.criado_curto }}</span>{% endif %}
+          {% if o.orientador %}<br><span class="muted mini" title="Orientador(a): {{ o.orientador }}">orient. {{ o.orientador_curto }}</span>{% endif %}
+        {% endif %}</td>
+      <td>{{ o.validade or '—' }}
+        {% if o.ativo and o.vence_em is not none %}
+          {% if o.vence_em < 0 %}<br><span class="chip chip--alert mini">vencido há {{ -o.vence_em }}d</span>
+          {% elif o.vence_em <= 7 %}<br><span class="chip chip--warn mini">{{ 'vence hoje' if o.vence_em == 0 else 'vence em ' ~ o.vence_em ~ 'd' }}</span>{% endif %}
+        {% endif %}</td>
       <td>{{ o.tipo }}</td>
       <td class="mono">{{ o.itens }}</td>
       <td class="mono">{{ o.total_fmt }}</td>
@@ -96,20 +167,28 @@
         {% if o.cancelado %}
           <span class="chip chip--muted" title="{{ o.cancelado.MotivoCancelamento or '' }}">cancelado</span>
           <br><span class="muted mini">{{ o.cancelado.CanceladoPor or '' }}</span>
+        {% elif o.finalizado %}
+          {# Pago na tesouraria (contrato no MV que cita o nº do orçamento, ou
+             baixa na tela de Créditos): o orçamento está encerrado. #}
+          <span class="chip chip--ok" title="Pago{% if o.finalizado.FinalizadoPor %} · {{ o.finalizado.FinalizadoPor }}{% endif %}">pago</span>
+          {% if o.finalizado.FinalizadoEm %}<br><span class="muted mini">{{ o.finalizado.FinalizadoEm.strftime('%d/%m/%Y') }}</span>{% endif %}
         {% else %}
-          <span class="chip chip--ok">ativo</span>
+          <span class="chip chip--info">ativo</span>
         {% endif %}
       </td>
       <td>
         {% if o.credito %}
-          {# Os números do MV: o contrato é o que o SGC acompanha, o conta a
-             receber é por onde a tesouraria acha a cobrança. #}
-          <span class="chip chip--{{ 'ok' if o.credito.Status == 'Pago' else 'warn' }}">
-            #{{ o.credito.CreditoID }} {{ o.credito.Status|lower }}</span>
-          {% if o.credito.ConRecMV %}
-            <br><span class="muted mini">c/r {{ o.credito.ConRecMV }}</span>
+          {# O contrato de adiantamento do MV que cita o orçamento (ou a baixa
+             feita na tela de Créditos). #}
+          <span class="chip chip--{{ 'ok' if o.credito.Status == 'Pago' else 'warn' }}"
+                title="{{ o.credito.Observacao or '' }}">
+            {{ 'pago' if o.credito.Status == 'Pago' else 'em aberto' }} · {{ o.credito_valor_fmt }}</span>
+          {% if o.credito.ContratoMV %}
+            <br><span class="muted mini">contrato MV {{ o.credito.ContratoMV }}</span>
+          {% elif o.credito.FormaPagamento %}
+            <br><span class="muted mini">{{ o.credito.FormaPagamento }}</span>
           {% endif %}
-        {% else %}—{% endif %}
+        {% else %}<span class="muted mini" title="O paciente paga na tesouraria informando o nº {{ o.numero }}">aguardando</span>{% endif %}
       </td>
       <td>
         <div class="linha-acoes">
@@ -129,12 +208,7 @@
                cancela o crédito e gera outro com o valor novo. #}
             {% if o.meu and (not o.credito or o.credito.Status != 'Pago') %}
             <a class="btn btn--sm" href="/orcamento/{{ o.numero }}/editar"
-               {% if o.credito %}title="O crédito #{{ o.credito.CreditoID }} será refeito se o total mudar"{% endif %}>Editar</a>
-            {% endif %}
-            {% if not o.credito %}
-            <form method="post" action="/orcamento/{{ o.numero }}/credito">
-              <button class="btn btn--sm btn--ok" type="submit">Gerar crédito</button>
-            </form>
+               >Editar</a>
             {% endif %}
             {# Cancelar leva o crédito junto; com crédito pago não aparece (o
                estorno é no MV). #}
@@ -165,9 +239,29 @@
     <div class="sol-modal__corpo" id="solCorpo"></div>
   </div>
 </div>
+
+{# Vincular o orçamento a uma solicitação (as do paciente, ou buscar). #}
+<div class="sol-modal" id="vincModal" hidden>
+  <div class="sol-modal__fundo" data-fechar-vinc></div>
+  <div class="sol-modal__caixa" role="dialog" aria-modal="true" aria-labelledby="vincTit">
+    <header class="sol-modal__topo">
+      <div><span class="sol-modal__id mono" id="vincId"></span><h2 id="vincTit">Vincular à solicitação</h2></div>
+      <button type="button" class="sol-modal__x" data-fechar-vinc aria-label="Fechar">&times;</button>
+    </header>
+    <div class="sol-modal__corpo">
+      <form class="vinc-busca" id="vincBusca">
+        <input type="search" class="field" id="vincQ" placeholder="Nº da guia (ex.: M102482) ou nome do paciente" aria-label="Buscar solicitação">
+        <button type="submit" class="btn btn--sm">Buscar</button>
+      </form>
+      <p class="muted mini" id="vincInfo"></p>
+      <div class="sol-lista" id="vincLista"></div>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/filtro-multi.js', v='20261203a') }}" defer></script>
 <script>
 (function () {
   var modal = document.getElementById("solModal"), corpo = document.getElementById("solCorpo");
@@ -211,6 +305,71 @@
     var b = ev.target.closest("[data-sol]");
     if (b) { abrir(b.dataset.sol, b); return; }
     if (ev.target.closest("#solModal [data-fechar]")) fechar();
+  });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !modal.hidden) fechar(); });
+})();
+(function () {
+  var modal = document.getElementById("vincModal");
+  if (!modal) return;
+  var lista = document.getElementById("vincLista"), info = document.getElementById("vincInfo");
+  var q = document.getElementById("vincQ"), numero = null, origem = null;
+  var ESC = function (t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) {
+    return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]; }); };
+  function carregar(busca) {
+    lista.innerHTML = '<p class="muted" style="padding:10px 12px">Carregando…</p>';
+    fetch("/orcamento/" + numero + "/solicitacoes" + (busca ? "?q=" + encodeURIComponent(busca) : ""),
+          {headers: {"Accept": "application/json"}})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.erro) { lista.innerHTML = '<p style="padding:10px 12px">' + ESC(d.erro) + "</p>"; return; }
+        document.getElementById("vincTit").textContent = d.paciente || "Vincular à solicitação";
+        info.textContent = busca ? "Resultado da busca por “" + busca + "”."
+          : (d.cd_paciente ? "Solicitações do prontuário " + d.cd_paciente + ". Não achou? Busque pelo número da guia."
+                           : "Orçamento sem prontuário: busque pelo número da guia ou pelo nome.");
+        if (!d.solicitacoes.length) { lista.innerHTML = '<p class="muted" style="padding:10px 12px">Nenhuma solicitação encontrada.</p>'; return; }
+        lista.innerHTML = d.solicitacoes.map(function (s) {
+          var atual = s.id === d.atual;
+          return '<button type="button" class="vinc-op" data-sid="' + ESC(s.id) + '" data-outro="' + (s.outro_paciente ? 1 : 0) + '"' +
+                 (atual ? " disabled" : "") + '><span class="vinc-op__top"><strong class="mono">' + ESC(s.id) + "</strong>" +
+                 '<span class="muted mini">' + ESC(s.data) + (s.etapa ? " · " + ESC(s.etapa) : "") + (atual ? " · já vinculada" : "") + "</span></span>" +
+                 '<span class="vinc-op__proc">' + ESC(s.procedimentos) + "</span>" +
+                 '<span class="muted mini">' + ESC([s.medico, s.convenio].filter(Boolean).join(" · ")) + "</span>" +
+                 (s.outro_paciente ? '<br><span class="vinc-alerta">Outro paciente: ' + ESC(s.paciente) + " (" + ESC(s.prontuario) + ")</span>" : "") +
+                 "</button>";
+        }).join("");
+      })
+      .catch(function () { lista.innerHTML = '<p style="padding:10px 12px">Não foi possível carregar as solicitações.</p>'; });
+  }
+  function abrir(n, botao) {
+    numero = n; origem = botao; q.value = "";
+    document.getElementById("vincId").textContent = "Orçamento " + n;
+    modal.hidden = false; q.focus(); carregar("");
+  }
+  function fechar() { modal.hidden = true; lista.innerHTML = ""; if (origem) origem.focus(); }
+  function vincular(b) {
+    var sid = b.dataset.sid;
+    var msg = "Vincular o orçamento " + numero + " à solicitação " + sid + "?";
+    if (b.dataset.outro === "1") msg = "ATENÇÃO: a solicitação " + sid + " é de OUTRO paciente.\n\n" + msg;
+    if (!confirm(msg)) return;
+    var f = new FormData(); f.append("solicitacao_id", sid);
+    var csrf = document.querySelector('meta[name="csrf-token"]');
+    if (csrf) f.append("csrf_token", csrf.content);
+    b.disabled = true;
+    fetch("/orcamento/" + numero + "/vincular", {method: "POST", body: f, headers: {"Accept": "application/json"}})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.erro) { alert(d.erro); b.disabled = false; return; }
+        location.reload();
+      })
+      .catch(function () { alert("Não foi possível gravar o vínculo."); b.disabled = false; });
+  }
+  document.getElementById("vincBusca").addEventListener("submit", function (ev) { ev.preventDefault(); carregar(q.value.trim()); });
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-vincular]");
+    if (b) { abrir(b.dataset.vincular, b); return; }
+    var op = ev.target.closest("#vincModal .vinc-op");
+    if (op && !op.disabled) { vincular(op); return; }
+    if (ev.target.closest("#vincModal [data-fechar-vinc]")) fechar();
   });
   document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !modal.hidden) fechar(); });
 })();

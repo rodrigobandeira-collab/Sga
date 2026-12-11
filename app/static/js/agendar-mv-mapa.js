@@ -388,7 +388,7 @@
     }
     if (semAgenda.length) {
       var s = el('div', 'agm-falta agm-falta--erro');
-      s.appendChild(el('strong', null, 'Não dá para agendar pelo SGA'));
+      s.appendChild(el('strong', null, 'Não dá para agendar pelo SGI'));
       semAgenda.forEach(function (ex) { s.appendChild(el('span', null, '• ' + ex.nome + (ex.item ? ' — sem vagas' : ' — sem agenda no MV'))); });
       vis.appendChild(s);
     }

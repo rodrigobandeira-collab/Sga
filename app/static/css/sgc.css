@@ -492,21 +492,21 @@ select.field { cursor: pointer; }
 .rec-fields dd { margin: 0; font-weight: 500; color: var(--ink-2); min-width: 0; }
 .rec-fields dd.is-mono { font-family: var(--mono); font-size: 11.5px; font-weight: 400; }
 
-/* Botões do card em grade de duas colunas, todos do mesmo tamanho. Com três
-   (Agendar, Autorizar, Comentar), o que sobra na linha de baixo ocupa a
-   largura dos dois de cima — em vez de ficar com a metade e um buraco ao lado. */
+/* Botões do card numa linha só, todos do mesmo tamanho: Agendar, Enviar e
+   Comentar (no SUS, Enviar e Comentar). Com o rótulo curto ("Enviar") os três
+   cabem lado a lado; em grade de duas colunas o Comentar caía sozinho embaixo. */
 .rec-foot {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
     gap: 6px;
     margin-top: auto;
     padding-top: 2px;
     min-width: 0;
 }
-.rec-foot > * { min-width: 0; }
-.rec-foot > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-.rec-foot .btn { width: 100%; justify-content: center; padding-left: 10px; padding-right: 10px; }
-/* O form do Autorizar envolve o botão; ele é o item da grade. */
+/* Divide a largura por igual, mas nenhum encolhe abaixo do próprio texto
+   ("Comentar (12)" não pode vazar do botão no card mais estreito). */
+.rec-foot > * { flex: 1 1 0; min-width: max-content; }
+.rec-foot .btn { width: 100%; justify-content: center; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
+/* O form do Enviar envolve o botão; ele é o item da grade. */
 .rec-foot form { display: flex; min-width: 0; margin: 0; }
 
 /* =============================================================================
@@ -585,6 +585,8 @@ select.field { cursor: pointer; }
    a ponto de o botão virar duas linhas. */
 .dense-actions .form-autorizar { display: flex; flex: 0 0 auto; }
 .dense-actions .btn { white-space: nowrap; }
+/* Ícones (editar, comentar) da mesma altura dos botões, alinhados na linha. */
+.dense-actions .icon-btn { width: 28px; height: 28px; }
 
 /* =============================================================================
    ESTADOS E RODAPÉ (handoff §4.9 e §4.10)

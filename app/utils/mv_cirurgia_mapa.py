@@ -67,10 +67,26 @@ def centros():
                        FROM DBAMV.CEN_CIR ORDER BY DS_CEN_CIR""")
 
 
+def _lista(v):
+    """Um valor ou vários (lista) → lista de inteiros; vazio → []."""
+    if v in (None, "", [], ()):
+        return []
+    vals = v if isinstance(v, (list, tuple, set)) else [v]
+    return [int(x) for x in vals if str(x).strip().lstrip("-").isdigit()]
+
+
+def _em(coluna, valores, p, nome):
+    """`coluna IN (:nome0, :nome1…)` para um ou mais valores (filtros de seleção múltipla)."""
+    vals = _lista(valores)
+    for i, v in enumerate(vals):
+        p[f"{nome}{i}"] = v
+    return f"{coluna} IN ({', '.join(f':{nome}{i}' for i in range(len(vals)))})"
+
+
 def salas(centro=None):
     onde, p = "1 = 1", {}
-    if centro:
-        onde, p = "s.CD_CEN_CIR = :cen", {"cen": int(centro)}
+    if _lista(centro):
+        onde = _em("s.CD_CEN_CIR", centro, p, "cen")
     return _fetch(f"""
         SELECT s.CD_SAL_CIR COD, s.DS_SAL_CIR NOME, s.CD_CEN_CIR CENTRO,
                c.DS_CEN_CIR CENTRO_NOME
@@ -86,13 +102,12 @@ def salas(centro=None):
 # coincidem (60 dias: 466 avisos de oftalmologista, 461 com procedimento de
 # oftalmologia), mas o médico é o que a pessoa reconhece no mapa.
 def _filtro_especialidade(p, especialidade):
-    p["esp"] = int(especialidade)
-    return """EXISTS (SELECT 1 FROM DBAMV.PRESTADOR_AVISO xe
+    return f"""EXISTS (SELECT 1 FROM DBAMV.PRESTADOR_AVISO xe
                         JOIN DBAMV.ESP_MED em ON em.CD_PRESTADOR = xe.CD_PRESTADOR
                        WHERE xe.CD_AVISO_CIRURGIA = a.CD_AVISO_CIRURGIA
                          AND xe.CD_ATI_MED = '01'
                          AND em.SN_ESPECIAL_PRINCIPAL = 'S'
-                         AND em.CD_ESPECIALID = :esp)"""
+                         AND {_em("em.CD_ESPECIALID", especialidade, p, "esp")})"""
 
 
 def especialidades(de, ate, centro=None, sala=None):
@@ -101,12 +116,10 @@ def especialidades(de, ate, centro=None, sala=None):
     onde = ["pa.CD_ATI_MED = '01'", "em.SN_ESPECIAL_PRINCIPAL = 'S'",
             "a.DT_AGENDAMENTO >= :de", "a.DT_AGENDAMENTO < :ate + 1"]
     p = {"de": de, "ate": ate}
-    if centro:
-        onde.append("a.CD_CEN_CIR = :cen")
-        p["cen"] = int(centro)
-    if sala:
-        onde.append("a.CD_SAL_CIR = :sala")
-        p["sala"] = int(sala)
+    if _lista(centro):
+        onde.append(_em("a.CD_CEN_CIR", centro, p, "cen"))
+    if _lista(sala):
+        onde.append(_em("a.CD_SAL_CIR", sala, p, "sala"))
     return _fetch(f"""
         SELECT es.CD_ESPECIALID COD, es.DS_ESPECIALID NOME,
                COUNT(DISTINCT a.CD_AVISO_CIRURGIA) QT
@@ -128,13 +141,11 @@ def cirurgioes(de, ate, centro=None, sala=None, especialidade=None):
     onde = ["pa.CD_ATI_MED = '01'", "a.DT_AGENDAMENTO >= :de",
             "a.DT_AGENDAMENTO < :ate + 1"]
     p = {"de": de, "ate": ate}
-    if centro:
-        onde.append("a.CD_CEN_CIR = :cen")
-        p["cen"] = int(centro)
-    if sala:
-        onde.append("a.CD_SAL_CIR = :sala")
-        p["sala"] = int(sala)
-    if especialidade:
+    if _lista(centro):
+        onde.append(_em("a.CD_CEN_CIR", centro, p, "cen"))
+    if _lista(sala):
+        onde.append(_em("a.CD_SAL_CIR", sala, p, "sala"))
+    if _lista(especialidade):
         # Escolhida a especialidade, a lista de cirurgiões fica só com os dela.
         onde.append(_filtro_especialidade(p, especialidade))
     return _fetch(f"""
@@ -168,19 +179,16 @@ def avisos(de, ate, centro=None, sala=None, prestador=None, situacoes=None, espe
             f"{sala_sql} IS NOT NULL"]
     p = {"de": de, "ate": ate}
     onde.append(_filtro_situacao(sits, p))
-    if centro:
-        onde.append("a.CD_CEN_CIR = :cen")
-        p["cen"] = int(centro)
-    if sala:
-        onde.append(f"{sala_sql} = :sala")
-        p["sala"] = int(sala)
-    if prestador:
-        onde.append("""EXISTS (SELECT 1 FROM DBAMV.PRESTADOR_AVISO x
+    if _lista(centro):
+        onde.append(_em("a.CD_CEN_CIR", centro, p, "cen"))
+    if _lista(sala):
+        onde.append(_em(sala_sql, sala, p, "sala"))
+    if _lista(prestador):
+        onde.append(f"""EXISTS (SELECT 1 FROM DBAMV.PRESTADOR_AVISO x
                                 WHERE x.CD_AVISO_CIRURGIA = a.CD_AVISO_CIRURGIA
                                   AND x.CD_ATI_MED = '01'
-                                  AND x.CD_PRESTADOR = :pres)""")
-        p["pres"] = int(prestador)
-    if especialidade:
+                                  AND {_em("x.CD_PRESTADOR", prestador, p, "pres")})""")
+    if _lista(especialidade):
         onde.append(_filtro_especialidade(p, especialidade))
 
     linhas = _fetch(f"""
@@ -364,19 +372,16 @@ def por_dia(de, ate, centro=None, sala=None, prestador=None, situacoes=None,
             f"{sala_sql} IS NOT NULL"]
     p = {"de": de, "ate": ate}
     onde.append(_filtro_situacao(sits, p))
-    if centro:
-        onde.append("a.CD_CEN_CIR = :cen")
-        p["cen"] = int(centro)
-    if sala:
-        onde.append(f"{sala_sql} = :sala")
-        p["sala"] = int(sala)
-    if prestador:
-        onde.append("""EXISTS (SELECT 1 FROM DBAMV.PRESTADOR_AVISO x
+    if _lista(centro):
+        onde.append(_em("a.CD_CEN_CIR", centro, p, "cen"))
+    if _lista(sala):
+        onde.append(_em(sala_sql, sala, p, "sala"))
+    if _lista(prestador):
+        onde.append(f"""EXISTS (SELECT 1 FROM DBAMV.PRESTADOR_AVISO x
                                 WHERE x.CD_AVISO_CIRURGIA = a.CD_AVISO_CIRURGIA
                                   AND x.CD_ATI_MED = '01'
-                                  AND x.CD_PRESTADOR = :pres)""")
-        p["pres"] = int(prestador)
-    if especialidade:
+                                  AND {_em("x.CD_PRESTADOR", prestador, p, "pres")})""")
+    if _lista(especialidade):
         onde.append(_filtro_especialidade(p, especialidade))
     # Minutos: os da agenda quando há (a transferência e o "alterar duração"
     # mudam só ela; o MV grava o fim como hh:59, daí o arredondamento), senão

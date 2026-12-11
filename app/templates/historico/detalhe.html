@@ -1,11 +1,11 @@
 {% extends "base_sga.html" %}
 {% set active = 'historico' %}
-{% block title %}{{ solicitacao_id }} · Histórico · SGA Max Day{% endblock %}
+{% block title %}{{ solicitacao_id }} · Histórico · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-historico.css', v='20261022o') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css', v='20261210g') }}">
 {% endblock %}
 
 {# Página inteira de uma solicitação. Antes era o historico.html antigo; agora é
@@ -28,6 +28,6 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js', v='20261210g') }}"></script>
 <script src="{{ url_for('static', filename='js/historico-lista.js', v='20261022') }}" defer></script>
 {% endblock %}

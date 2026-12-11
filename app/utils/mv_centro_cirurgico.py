@@ -71,6 +71,31 @@ def _fetch(sql, params=None):
     return fetch_all(sql, params or {})
 
 
+def _paralelo(consultas):
+    """{nome: (sql, binds)} -> {nome: linhas}, as consultas ao mesmo tempo.
+
+    Cada ida ao MV custa ~80 ms só de rede (o banco está na nuvem da MV), e a
+    tela do dia fazia dez em fila: ~1 s antes de desenhar. Consultas que não
+    dependem uma da outra vão juntas, cada uma numa conexão do pool.
+
+    O modo treinamento escolhe o MV pela sessão da requisição: a thread de
+    trabalho recebe uma cópia do contexto, senão leria a produção.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    from flask import copy_current_request_context, has_request_context
+    if len(consultas) <= 1:
+        return {k: _fetch(sql, b) for k, (sql, b) in consultas.items()}
+
+    def tarefa(sql, b):
+        def rodar():
+            return _fetch(sql, b)
+        return copy_current_request_context(rodar) if has_request_context() else rodar
+
+    with ThreadPoolExecutor(max_workers=min(len(consultas), 5)) as exe:
+        futuros = {k: exe.submit(tarefa(sql, b)) for k, (sql, b) in consultas.items()}
+        return {k: f.result() for k, f in futuros.items()}
+
+
 def _binds(prefixo, valores):
     b = {f"{prefixo}{i}": v for i, v in enumerate(valores)}
     return b, ", ".join(f":{k}" for k in b)
@@ -88,7 +113,8 @@ def dia(data, especialidade=ESPECIALIDADE_OFTALMO):
     cods = [r["COD"] for r in linhas]
     b, ph = _binds("a", cods)
 
-    det = {r["COD"]: r for r in _fetch(f"""
+    r1 = _paralelo({
+        "det": (f"""
         SELECT a.CD_AVISO_CIRURGIA COD, a.CD_PACIENTE, a.CD_ATENDIMENTO, a.TP_SITUACAO,
                a.DT_REALIZACAO, a.DT_INICIO_CIRURGIA, a.DT_FIM_CIRURGIA, a.DT_SAIDA_SAL_CIR,
                a.DT_CONFIRMACAO, a.CD_USUARIO_CONFIRMA, a.SN_AMBULATORIAL, a.CD_CID,
@@ -96,72 +122,80 @@ def dia(data, especialidade=ESPECIALIDADE_OFTALMO):
                p.NR_DDD_CELULAR, p.NR_CELULAR, p.NR_DDD_FONE, p.NR_FONE, p.NM_MAE
           FROM DBAMV.AVISO_CIRURGIA a
           LEFT JOIN DBAMV.PACIENTE p ON p.CD_PACIENTE = a.CD_PACIENTE
-         WHERE a.CD_AVISO_CIRURGIA IN ({ph})""", b)}
-
-    procs = {}
-    for r in _fetch(f"""
+         WHERE a.CD_AVISO_CIRURGIA IN ({ph})""", b),
+        "procs": (f"""
         SELECT ca.CD_AVISO_CIRURGIA COD, ca.CD_CIRURGIA, ca.SN_PRINCIPAL, ca.DS_LATERALIDADE LADO,
-               ca.CD_CONVENIO, ca.CD_CON_PLA, ca.DS_CON_PLA, c.DS_CIRURGIA, c.CD_PRO_FAT
+               ca.CD_CONVENIO, ca.CD_CON_PLA, ca.DS_CON_PLA, c.DS_CIRURGIA, c.CD_PRO_FAT,
+               cv.TP_CONVENIO
           FROM DBAMV.CIRURGIA_AVISO ca
           LEFT JOIN DBAMV.CIRURGIA c ON c.CD_CIRURGIA = ca.CD_CIRURGIA
+          LEFT JOIN DBAMV.CONVENIO cv ON cv.CD_CONVENIO = ca.CD_CONVENIO
          WHERE ca.CD_AVISO_CIRURGIA IN ({ph})
-         ORDER BY ca.SN_PRINCIPAL DESC, ca.CD_CIRURGIA_AVISO""", b):
-        procs.setdefault(r["COD"], []).append(r)
-
-    cirurgiao = {r["COD"]: r for r in _fetch(f"""
+         ORDER BY ca.SN_PRINCIPAL DESC, ca.CD_CIRURGIA_AVISO""", b),
+        "cirurgiao": (f"""
         SELECT pa.CD_AVISO_CIRURGIA COD, MIN(pa.CD_PRESTADOR) CD_PRESTADOR
           FROM DBAMV.PRESTADOR_AVISO pa
          WHERE pa.CD_AVISO_CIRURGIA IN ({ph}) AND pa.CD_ATI_MED = '01' AND pa.SN_PRINCIPAL = 'S'
-         GROUP BY pa.CD_AVISO_CIRURGIA""", b)}
-
-    guias = {}
-    for r in _fetch(f"""
+         GROUP BY pa.CD_AVISO_CIRURGIA""", b),
+        "guias": (f"""
         SELECT g.CD_AVISO_CIRURGIA COD, g.CD_GUIA, g.NR_GUIA, g.CD_SENHA, g.TP_SITUACAO,
                g.DT_VALIDADE, g.CD_ATENDIMENTO
-          FROM DBAMV.GUIA g WHERE g.CD_AVISO_CIRURGIA IN ({ph}) ORDER BY g.CD_GUIA""", b):
-        guias.setdefault(r["COD"], r)
-
-    mov = {}
-    for r in _fetch(f"""
+          FROM DBAMV.GUIA g WHERE g.CD_AVISO_CIRURGIA IN ({ph}) ORDER BY g.CD_GUIA""", b),
+        "mov": (f"""
         SELECT m.CD_AVISO_CIRURGIA COD, m.CD_STATUS_CENTRO_CIRURGICO ST, m.DT_INCLUSAO
           FROM DBAMV.MOV_CENTRO_CIRURGICO m
-         WHERE m.CD_AVISO_CIRURGIA IN ({ph}) ORDER BY m.DT_INCLUSAO""", b):
+         WHERE m.CD_AVISO_CIRURGIA IN ({ph}) ORDER BY m.DT_INCLUSAO""", b),
+    })
+    det = {r["COD"]: r for r in r1["det"]}
+    procs = {}
+    for r in r1["procs"]:
+        procs.setdefault(r["COD"], []).append(r)
+    cirurgiao = {r["COD"]: r for r in r1["cirurgiao"]}
+    guias = {}
+    for r in r1["guias"]:
+        guias.setdefault(r["COD"], r)
+    mov = {}
+    for r in r1["mov"]:
         mov[r["COD"]] = r                      # fica a última
 
+    # Segunda leva: depende dos pacientes e atendimentos lidos acima.
     pacientes = sorted({d["CD_PACIENTE"] for d in det.values() if d.get("CD_PACIENTE")})
-    carteiras, atend_dia, contas = {}, {}, {}
+    atds = sorted({d["CD_ATENDIMENTO"] for d in det.values() if d.get("CD_ATENDIMENTO")})
+    segunda = {}
     if pacientes:
         bp, php = _binds("p", pacientes)
-        for r in _fetch(f"""
+        segunda["carteiras"] = (f"""
             SELECT CD_PACIENTE, CD_CONVENIO, CD_CON_PLA, NR_CARTEIRA, DT_VALIDADE
-              FROM DBAMV.CARTEIRA WHERE CD_PACIENTE IN ({php}) AND NVL(SN_CARTEIRA_ATIVO, 'S') = 'S'""", bp):
-            carteiras.setdefault((r["CD_PACIENTE"], r["CD_CONVENIO"]), []).append(r)
-        bp["d"] = data
-        for r in _fetch(f"""
+              FROM DBAMV.CARTEIRA WHERE CD_PACIENTE IN ({php}) AND NVL(SN_CARTEIRA_ATIVO, 'S') = 'S'""", bp)
+        segunda["atend_dia"] = (f"""
             SELECT t.CD_ATENDIMENTO, t.CD_PACIENTE, t.TP_ATENDIMENTO, t.HR_ATENDIMENTO, t.DT_ALTA,
                    t.CD_CONVENIO, t.NM_USUARIO,
                    (SELECT MIN(x.CD_AVISO_CIRURGIA) FROM DBAMV.AVISO_CIRURGIA x
                      WHERE x.CD_ATENDIMENTO = t.CD_ATENDIMENTO) AVISO
               FROM DBAMV.ATENDIME t
              WHERE t.CD_PACIENTE IN ({php}) AND t.DT_ATENDIMENTO = TRUNC(:d)
-             ORDER BY t.HR_ATENDIMENTO""", bp):
-            atend_dia.setdefault(r["CD_PACIENTE"], []).append(r)
-    atds = sorted({d["CD_ATENDIMENTO"] for d in det.values() if d.get("CD_ATENDIMENTO")})
+             ORDER BY t.HR_ATENDIMENTO""", {**bp, "d": data})
     if atds:
         ba, pha = _binds("t", atds)
-        for r in _fetch(f"""
+        segunda["contas"] = (f"""
             SELECT i.CD_ATENDIMENTO, i.CD_PRO_FAT FROM DBAMV.ITREG_AMB i
-             WHERE i.CD_ATENDIMENTO IN ({pha})""", ba):
-            contas.setdefault(r["CD_ATENDIMENTO"], set()).add(str(r["CD_PRO_FAT"]).strip())
+             WHERE i.CD_ATENDIMENTO IN ({pha})""", ba)
         # Alta do atendimento (hospitalar e médica): a tela cobra quando a cirurgia já passou
-        altas = {r["CD_ATENDIMENTO"]: r for r in _fetch(f"""
+        segunda["altas"] = (f"""
             SELECT t.CD_ATENDIMENTO, NVL(t.HR_ALTA, t.DT_ALTA) ALTA, t.NM_USUARIO_ALTA,
                    NVL(t.HR_ALTA_MEDICA, t.DT_ALTA_MEDICA) ALTA_MEDICA, m.DS_MOT_ALT
               FROM DBAMV.ATENDIME t
               LEFT JOIN DBAMV.MOT_ALT m ON m.CD_MOT_ALT = t.CD_MOT_ALT
-             WHERE t.CD_ATENDIMENTO IN ({pha})""", ba)}
-    else:
-        altas = {}
+             WHERE t.CD_ATENDIMENTO IN ({pha})""", ba)
+    r2 = _paralelo(segunda)
+    carteiras, atend_dia, contas = {}, {}, {}
+    for r in r2.get("carteiras", []):
+        carteiras.setdefault((r["CD_PACIENTE"], r["CD_CONVENIO"]), []).append(r)
+    for r in r2.get("atend_dia", []):
+        atend_dia.setdefault(r["CD_PACIENTE"], []).append(r)
+    for r in r2.get("contas", []):
+        contas.setdefault(r["CD_ATENDIMENTO"], set()).add(str(r["CD_PRO_FAT"]).strip())
+    altas = {r["CD_ATENDIMENTO"]: r for r in r2.get("altas", [])}
 
     saida = []
     for r in linhas:
@@ -190,6 +224,9 @@ def dia(data, especialidade=ESPECIALIDADE_OFTALMO):
             "anestesista": r.get("ANESTESISTA"),
             "convenio": r.get("CONVENIO"), "cd_convenio": princ.get("CD_CONVENIO"),
             "cd_con_pla": princ.get("CD_CON_PLA"), "plano": princ.get("DS_CON_PLA"),
+            # convênio particular no MV (TP_CONVENIO 'P': Particular, Cortesia, Catarata para todos…):
+            # não tem carteira nem guia/senha de operadora
+            "particular": princ.get("TP_CONVENIO") == "P",
             "carteira": cart[0]["NR_CARTEIRA"] if cart else None,
             "carteira_validade": cart[0]["DT_VALIDADE"] if cart else None,
             "procedimentos": [{"nome": p["DS_CIRURGIA"], "pro_fat": p["CD_PRO_FAT"],
@@ -226,10 +263,11 @@ def _pendencias(c):
         p.append("Aviso sem cirurgião principal.")
     if not c["pro_fat_principal"]:
         p.append("Procedimento sem código de faturamento (PRO_FAT).")
-    if c["guia"] and not c["guia_senha"]:
-        p.append("Guia sem senha de autorização.")
-    if not c["carteira"]:
-        p.append("Paciente sem carteira ativa desse convênio.")
+    if not c.get("particular"):
+        if c["guia"] and not c["guia_senha"]:
+            p.append("Guia sem senha de autorização.")
+        if not c["carteira"]:
+            p.append("Paciente sem carteira ativa desse convênio.")
     if c["atendimento"] and not c["proc_na_conta"] and c["situacao"] != "R":
         p.append("Procedimento ainda não lançado na conta do atendimento.")
     return p

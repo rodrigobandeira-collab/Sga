@@ -1,3 +1,5 @@
+import re
+from urllib.parse import urlencode
 # ======================================================
 # 🔹 Blueprint de Lembretes (Reutilizável e persistente até desativar)
 # ======================================================
@@ -216,29 +218,83 @@ TELAS_CARD = [
 ]
 
 
-def _destino_do_card(cursor, solicitacao_id):
-    """(url, status_id, tela) de onde o card está agora, ou (None, None, None).
+SUS = (129, 130, 131, 132)
 
-    Sem isto o front tinha de adivinhar a tela a partir de variáveis globais da
-    página em que já estava — o que só funcionava se o usuário já estivesse na
-    tela certa, justo o contrário do que o alerta precisa fazer.
-    """
-    cursor.execute("""SELECT StatusID FROM autorizacao WHERE SolicitacaoID = %s""",
-                   (solicitacao_id,))
-    linha = cursor.fetchone()
-    if not linha or not linha.get("StatusID"):
-        return None, None, None
-    status_id = linha["StatusID"]
 
-    cursor.execute("""SELECT Tela FROM status_etapas_tela WHERE StatusID = %s""",
-                   (status_id,))
+def _destino_exame(cursor, chave):
+    """Lembrete de pedido de exame (chave EX + inicial do tipo + PedidoID,
+    p.ex. EXIAV261111134222266): leva à fila de exames, na etapa do pedido e
+    já filtrada por ele. Devolve (url, status_id, tela, paciente)."""
+    cursor.execute("""SELECT TipoExame, PedidoID, MAX(StatusID) AS StatusID,
+                             MAX(PacienteNome) AS PacienteNome
+                        FROM solicitacoes_exames
+                       WHERE CONCAT('EX', UPPER(LEFT(TipoExame, 1)), PedidoID) = %s
+                       GROUP BY TipoExame, PedidoID LIMIT 1""", (chave,))
+    p = cursor.fetchone()
+    if not p:
+        return None, None, None, None
+    status_id = p["StatusID"]
+    cursor.execute("SELECT Tela FROM status_etapas_tela WHERE StatusID = %s", (status_id,))
     telas = {r["Tela"] for r in cursor.fetchall()}
-    for nome, rota in TELAS_CARD:
-        if nome in telas:
-            return (f"{rota}?status_id={status_id}&foco={solicitacao_id}",
-                    status_id, nome)
-    # Etapa fora das telas de card: manda para a busca, que acha de qualquer jeito.
-    return f"/autorizacao?status_id={status_id}&foco={solicitacao_id}", status_id, None
+    rota = "/exames" if "exames" in telas or "exames_agendamento" not in telas else "/exames/agendamento"
+    q = urlencode({"status": status_id, "tipo": p["TipoExame"], "busca": p["PedidoID"],
+                   "foco": p["PedidoID"]})
+    return f"{rota}?{q}", status_id, rota.strip("/"), p["PacienteNome"]
+
+
+def _destino_do_card(cursor, solicitacao_id):
+    """(url, status_id, tela) de onde o card está agora.
+
+    O alerta levava à tela pela etapa, mas errava o lugar em três casos:
+      - lembrete de PEDIDO DE EXAME (todos os vencidos hoje) não existe em
+        `autorizacao`: saía sem link nenhum (href="#");
+      - Autorização e Orientador viraram o Fluxo de Autorização, e o link ia
+        para as telas antigas;
+      - sem a busca, o card só aparecia se estivesse na primeira página da
+        aba (a lista carrega aos poucos) — o destaque não achava nada.
+    Agora vai à tela certa, na etapa atual, já filtrada pelo número da guia.
+    """
+    sid = str(solicitacao_id or "").strip()
+    if re.fullmatch(r"EX[A-Z].+", sid.upper()):
+        url, status_id, tela, _pac = _destino_exame(cursor, sid)
+        return url, status_id, tela
+
+    cursor.execute("SELECT StatusID FROM autorizacao WHERE SolicitacaoID = %s", (sid,))
+    linha = cursor.fetchone()
+    status_id = linha.get("StatusID") if linha else None
+    if not status_id:
+        # Solicitação Recebida ainda não tem linha em `autorizacao`: a etapa
+        # mora só no histórico.
+        cursor.execute("""SELECT StatusID FROM autorizacaostatushistorico
+                           WHERE SolicitacaoID = %s
+                           ORDER BY StatusHistoricoID DESC LIMIT 1""", (sid,))
+        h = cursor.fetchone()
+        status_id = h.get("StatusID") if h else None
+    if not status_id:
+        return None, None, None
+
+    cursor.execute("""SELECT MAX(ConvenioCod) AS Conv,
+                             GROUP_CONCAT(DISTINCT ProcedimentoID) AS Procs
+                        FROM solicitacoes WHERE SolicitacaoID = %s""", (sid,))
+    info = cursor.fetchone() or {}
+    foco = urlencode({"status_id": status_id, "busca": sid, "foco": sid})
+
+    # Quimio ocular: o card vive na tela da Quimio.
+    try:
+        from app.utils import quimio
+        codigos = set(quimio.codigos_catalogo(cursor))
+        if any(p.strip() in codigos for p in (info.get("Procs") or "").split(",")):
+            return f"/quimio?{urlencode({'etapa': status_id, 'foco': sid})}", status_id, "quimio"
+    except Exception as e:
+        print(f"[LEMBRETES] quimio: {e}")
+
+    cursor.execute("SELECT Tela FROM status_etapas_tela WHERE StatusID = %s", (status_id,))
+    telas = {r["Tela"] for r in cursor.fetchall()}
+    if info.get("Conv") in SUS:
+        for nome in ("autorizacao_sus_orientador", "autorizacao_sus"):
+            if nome in telas:
+                return f"/{nome}?{foco}", status_id, nome
+    return f"/fluxo_autorizacao?{foco}", status_id, "fluxo_autorizacao"
 
 
 @bp.route("/pendentes", methods=["GET"], endpoint="pendentes")
@@ -259,11 +315,9 @@ def lembretes_pendentes():
         cursor.execute("""
             SELECT l.LembreteID, l.SolicitacaoID, l.Mensagem, l.DataHora,
                    UNIX_TIMESTAMP(l.DataHora) AS ts,
-                   s.PacienteNome
+                   (SELECT MAX(s.PacienteNome) FROM solicitacoes s
+                     WHERE s.SolicitacaoID = l.SolicitacaoID) AS PacienteNome
               FROM lembretes_autorizacao l
-              LEFT JOIN (SELECT DISTINCT SolicitacaoID, PacienteNome
-                           FROM solicitacoes) s
-                     ON s.SolicitacaoID = l.SolicitacaoID
              WHERE l.UsuarioID = %s
                AND (l.Concluido = 0 OR l.Concluido IS NULL)
                AND l.DataHora <= NOW()
@@ -278,6 +332,8 @@ def lembretes_pendentes():
             quando = l.pop("DataHora", None)
             l["Quando"] = quando.strftime("%d/%m/%Y %H:%M") if quando else ""
             url, status_id, tela = _destino_do_card(cursor, l["SolicitacaoID"])
+            if not l.get("PacienteNome") and str(l["SolicitacaoID"]).upper().startswith("EX"):
+                l["PacienteNome"] = _destino_exame(cursor, l["SolicitacaoID"])[3]
             l["url"] = url
             l["StatusID"] = status_id
             l["Tela"] = tela

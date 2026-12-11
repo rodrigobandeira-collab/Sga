@@ -2,7 +2,7 @@
 Decorators para autenticação e autorização
 """
 from functools import wraps
-from flask import session, redirect, url_for, render_template, flash
+from flask import session, redirect, url_for, render_template, flash, request, jsonify
 from flask_login import current_user
 from werkzeug.exceptions import HTTPException
 from app.utils.database import get_mysql_connection
@@ -96,7 +96,10 @@ def login_required(f):
             if not getattr(current_user, "is_authenticated", False):
                 # 🔸 Fallback: verifica sessão manual (compatibilidade antiga)
                 if "user" not in session:
-                    flash("Por favor, faça login para continuar.", "error")
+                    # Chamada em segundo plano (contadores, busca): só 401, sem
+                    # aviso — o aviso ficava guardado e aparecia depois do login.
+                    if request.headers.get("X-Requested-With") or request.accept_mimetypes.best == "application/json":
+                        return jsonify(success=False, error="Sessão expirada. Entre de novo."), 401
                     return redirect(url_for("auth.login"))
 
             # 🔸 Verifica se o perfil está atribuído

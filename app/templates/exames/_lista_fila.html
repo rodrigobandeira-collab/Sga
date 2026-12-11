@@ -10,7 +10,8 @@
 
 {% if view == 'cards' %}
   {% for p in pedidos %}
-  <article class="card" data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}">
+  <article class="card" data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
+           data-busca="{{ p.PacienteNome }} {{ p.PacienteID }} {{ p.PedidoID }} {{ p.MedicoNome or '' }}">
     <div class="card__head">
       <div class="card__id">
         <div class="card__name">{{ p.PacienteNome }}</div>
@@ -75,6 +76,7 @@
               data-status="{{ p.StatusID }}"
               data-destinos='{{ p.Destinos|tojson }}'
               data-exames='{{ p.Exames|tojson }}'
+              data-outros='{{ (p.Outros or [])|tojson }}'
               {% if not p.Destinos %}disabled title="Nenhuma etapa de destino configurada"{% endif %}>Enviar para</button>
       {% endif %}
 
@@ -126,7 +128,8 @@
 
 {% else %}
   {% for p in pedidos %}
-  <div class="dense__row" data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}">
+  <div class="dense__row" data-pedido="{{ p.PedidoID }}" data-tipo="{{ p.TipoExame }}"
+       data-busca="{{ p.PacienteNome }} {{ p.PacienteID }} {{ p.PedidoID }} {{ p.MedicoNome or '' }}">
     <div class="cell">
       <div class="cell__main">{{ p.PacienteNome }}</div>
       <div class="cell__sub mono">pedido {{ p.PedidoID }} · pront. {{ p.PacienteID }} · {{ p.TelefoneFmt }}</div>
@@ -163,6 +166,7 @@
               data-status="{{ p.StatusID }}"
               data-destinos='{{ p.Destinos|tojson }}'
               data-exames='{{ p.Exames|tojson }}'
+              data-outros='{{ (p.Outros or [])|tojson }}'
               {% if not p.Destinos %}disabled title="Nenhuma etapa de destino configurada"{% endif %}>Enviar para</button>
       {% endif %}
       {% if p.StatusID in (9, 35) %}

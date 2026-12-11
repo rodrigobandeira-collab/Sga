@@ -1,6 +1,6 @@
 /* Faixa de treinamento no topo de toda tela.
 
-   Montada em JS, e não no template, porque várias telas do SGA não estendem
+   Montada em JS, e não no template, porque várias telas do SGI não estendem
    base nenhuma — o mesmo motivo do aviso de lembretes. */
 (function () {
   'use strict';

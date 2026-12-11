@@ -117,3 +117,22 @@
 .qt-orc { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; }
 .qt-orc form { margin: 0; }
 .qt-orc.is-cancelado > a, .qt-orc.is-cancelado > span:not(.chip) { text-decoration: line-through; opacity: .6; }
+
+/* Tratamento encerrado (cancelado / juntado) e outros tratamentos do paciente. */
+.qt-encerrado { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: #fde2e1;
+                color: #8a1f14; font-size: 13px; }
+.qt-encerrado a { color: inherit; font-weight: 600; }
+.qt-dup { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
+          background: var(--surface); }
+.qt-dup.is-alerta { border-color: #f3c48b; background: #fffaf2; }
+.qt-dup__topo { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 8px; }
+.qt-dup__topo .qt-fraco { font-size: 12px; }
+.qt-dup__lista { list-style: none; margin: 0; padding: 0; }
+.qt-dup__item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 0;
+                border-top: 1px solid var(--divider, #eef0f3); font-size: 13px; }
+.qt-dup__item:first-child { border-top: 0; }
+.qt-dup__item .qt-espaco { flex: 1; }
+.qt-dup .ql-dup { display: inline-block; padding: 1px 7px; border-radius: 999px; background: #fff1e0;
+                  color: #9a4a00; font-size: 11px; font-weight: 600; }
+.qt-dup__proc { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: 12px; }
+.qt-dup__item .btn { white-space: nowrap; }

@@ -254,7 +254,7 @@ def cancelar(cd_aviso, cd_motivo, observacao=""):
                          "PCD_AVISO_CIRURGIA": int(cd_aviso),
                          "PCD_MOTIVO_CANCELAMENTO": cd_motivo,
                          "PDELETA_MOVIMENTACOES_RPA": "S",   # como em mv_aviso_cirurgia.cancelar_aviso
-                         "POBSERVAO_CANCELAMENTO": observacao.strip()[:255],
+                         "POBSERVAO_CANCELAMENTO": observacao.strip()[:80],  # DS_MOTIVO_CANCELAMENTO tem 80
                          "PO_MENSAGEM_ERRO": v_erro,
                      })
         msg = (v_erro.getvalue() or "").strip()

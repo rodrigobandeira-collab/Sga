@@ -85,9 +85,11 @@ _POR_STATUS = {
     # par dela (32, "Autorizado (Max Day Oftalmo)") confirma o sentido. Fica
     # aguardando convênio, não triagem.
     31: AGUARDANDO,
+    39: AGUARDANDO,   # Autorizado - Falta Guia MedSênior (aprovado, guia ainda não liberada)
     9: AUTORIZADA,    # Autorizada
     10: AUTORIZADA,   # Autorizada Parcialmente
     12: AUTORIZADA,   # Liberada
+    40: AUTORIZADA,   # Cirurgia Suspensa (autorizada, falta reagendar)
     19: AUTORIZADA,   # Revalidado
     21: AUTORIZADA,   # Pendencia Resolvida
     32: AUTORIZADA,   # Autorizado (Max Day Oftalmo)
@@ -99,6 +101,11 @@ _POR_STATUS = {
     17: CANCELADA,    # Não Realizará
     18: CANCELADA,    # Faltou
     24: CANCELADA,    # Desistência
+    # 37 "Tratando por outro sistema": a equipe declarou que esta guia é a
+    # duplicada e o pedido segue em outra. Contá-la como triagem fazia a sessão
+    # parecer pendente ("próxima: 2ª em triagem") para sempre. A linha da
+    # aplicação continua viva no banco — a guia pode voltar para Documentação.
+    37: CANCELADA,
 }
 
 
@@ -208,6 +215,9 @@ DDL = [
         Observacao       VARCHAR(500) NULL,
         CriadoEm         DATETIME     NOT NULL,
         CriadoPor        VARCHAR(100) NULL,
+        CanceladoEm      DATETIME     NULL,
+        CanceladoPor     VARCHAR(100) NULL,
+        MotivoCancelamento VARCHAR(300) NULL,
         UNIQUE KEY uq_codigo (Codigo),
         KEY idx_paciente (PacienteID),
         KEY idx_situacao (Situacao)
@@ -297,6 +307,11 @@ COLUNAS_TARDIAS = [
     ("EmpresaCod", "INT(11) NULL"),
     ("EmpresaNome", "VARCHAR(120) NULL"),
     ("Marca", "VARCHAR(60) NULL"),
+    # Cancelar / juntar tratamento (duplicidades): o tratamento sai das telas
+    # (Situacao 'cancelado' ou 'unificado') e fica o registro de quem e por quê.
+    ("CanceladoEm", "DATETIME NULL"),
+    ("CanceladoPor", "VARCHAR(100) NULL"),
+    ("MotivoCancelamento", "VARCHAR(300) NULL"),
 ]
 
 # O mesmo, para aplicacao_ocular: a baixa das sessões feitas antes do sistema.
@@ -406,6 +421,10 @@ SELECT s.SolicitacaoProcedID, s.SolicitacaoID, MIN(s.PacienteID) AS PacienteID,
        MIN(s.IndicacaoClinica) AS IndicacaoClinica
   FROM solicitacoes s
  WHERE s.ProcedimentoID IN ({lista})
+   -- Quimio ocular é do Oftalmo. As guias do Geral (MAX DAY HOSPITAL, inclusive as
+   -- migradas do NEOH em 09/12/2026) seguem no Fluxo Geral: em 10/12 a detecção
+   -- puxou 25 delas e o "pedir próximas" abriu 13 guias Q para elas.
+   AND COALESCE(s.Marca, '') NOT IN ('MAX DAY HOSPITAL', 'NEOH STAND BY')
    AND NOT EXISTS (SELECT 1 FROM aplicacao_ocular a
                     WHERE a.SolicitacaoProcedID = s.SolicitacaoProcedID)
  -- Uma aplicação por LINHA de procedimento. O GROUP BY continua porque a
@@ -509,10 +528,17 @@ def detectar(cur, usuario=None):
                                 WHERE a.TratamentoID = t.TratamentoID
                                   AND a.Cancelada = 0) AS Vivas
                          FROM tratamento_ocular t
-                        WHERE t.PacienteID = %s AND t.ProcedimentoID = %s
+                        WHERE (CASE WHEN %s <> '' THEN TRIM(LEADING '0' FROM t.PacienteID) = %s
+                                    ELSE t.PacienteID IN ('', 'None') AND t.PacienteNome = %s END)
+                          AND t.ProcedimentoID = %s
                           AND (t.Olho <=> %s) AND t.Situacao = 'ativo'
                         ORDER BY t.Ciclo DESC, t.TratamentoID DESC""",
-                    (str(s["PacienteID"]), str(s["ProcedimentoID"]), olho))
+                    # O MV manda o prontuário com zeros ('018967'), o cadastro
+                    # manual sem ('18967'): comparar cru criava um segundo
+                    # tratamento para o mesmo paciente e olho. Sem prontuário,
+                    # casa pelo nome (e nunca com outro paciente sem prontuário).
+                    (chave_paciente(s["PacienteID"]), chave_paciente(s["PacienteID"]), s["PacienteNome"],
+                     str(s["ProcedimentoID"]), olho))
         blocos = cur.fetchall()
         aberto = next((b for b in blocos if _tem_vaga(b)), None)
         ciclo = (max((b["Ciclo"] or 1) for b in blocos) + 1) if blocos else 1
@@ -529,7 +555,7 @@ def detectar(cur, usuario=None):
                      Situacao, Origem, CriadoEm, CriadoPor)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                             %s, %s, %s, 'ativo', 'detectado', %s, %s)""",
-                        (codigo, str(s["PacienteID"]), s["PacienteNome"], olho,
+                        (codigo, prontuario(s["PacienteID"]), s["PacienteNome"], olho,
                          # Diagnostico é um resumo (120): a indicação inteira
                          # fica na solicitação. Sem o corte, uma indicação longa
                          # do MV derrubava a tela da Quimio (erro 500).
@@ -891,7 +917,7 @@ def filtro_fora_das_solicitacoes(cur, alias="s"):
 # etapa 1 vem na frente. Sem ela, a aplicação recém-criada não caía em aba
 # nenhuma e sumia da tela.
 TELA = "quimio"
-ETAPAS_PADRAO = [1, 4, 5, 6, 7, 8, 9, 10, 12, 11, 14, 20, 15, 16]
+ETAPAS_PADRAO = [1, 4, 5, 6, 7, 8, 9, 10, 12, 13, 19, 11, 14, 20, 15, 16, 17, 24]   # 17 e 24: destinos da Cancelada (30/11/2026); 13 e 19: revalidação (04/12/2026)
 
 
 # Marca de que a semente já foi plantada. Sem ela, "não tem etapa nenhuma" era
@@ -1141,10 +1167,10 @@ def pedir(cur, tratamento, quantidade, usuario=None, guia=None):
 
 
 # ---------------------------------------------------------------------------
-# A sessão seguinte nasce quando a anterior é autorizada
+# A sessão seguinte nasce quando a anterior chega em Cirurgia Agendada
 # ---------------------------------------------------------------------------
 # Esperar alguém lembrar de clicar "Pedir ao convênio" deixava a 2ª sessão
-# parada até o dia da 1ª. Autorizada uma, a próxima do bloco já entra em
+# parada até o dia da 1ª. Agendada uma (etapa Cirurgia Agendada), a próxima do bloco já entra em
 # Solicitação Recebida — uma por vez, para não pedir ao convênio o bloco
 # inteiro de uma vez só.
 #
@@ -1153,16 +1179,17 @@ def pedir(cur, tratamento, quantidade, usuario=None, guia=None):
 # guia com uma linha por olho, e não uma guia por olho — duas guias pareciam a
 # 2ª e a 3ª sessão (foi o caso da JOSILDA, E00004 e E00005).
 #
-# "Autorizada" inclui o que já passou da autorização (agendada, realizada):
-# uma sessão que andou rápido demais para alguém ver o "Autorizada" não pode
-# ficar sem a seguinte por isso.
-_JA_AUTORIZADA = (AUTORIZADA, AGENDADA, REALIZADA)
+# A seguinte só é lançada quando a anterior chega em CIRURGIA AGENDADA (pedido
+# do hospital em 04/12/2026; antes bastava estar autorizada). Vale também o que
+# já passou dela — Confirmada e Realizada —, para a sessão que andou rápido
+# demais não ficar sem a seguinte. É a ETAPA que decide, não o aviso no MV.
+ETAPAS_LIBERAM_SEGUINTE = (14, 20, 15)   # Cirurgia Agendada, Confirmada, Realizada
 
 
 def pedir_proximas(cur, solicitacao_ids=None, usuario=None):
-    """Pede a sessão seguinte de cada tratamento cuja última sessão foi autorizada.
+    """Pede a sessão seguinte de cada tratamento cuja última sessão chegou em Cirurgia Agendada.
 
-    Tratamentos que dividem a guia autorizada ganham a seguinte numa guia só.
+    Tratamentos que dividem a guia agendada ganham a seguinte numa guia só.
     Só pede se a seguinte ainda não existir (nenhuma aplicação viva de ordem
     maior) e se o bloco ainda tiver sessão prevista a pedir. Sem
     `solicitacao_ids`, varre todos os tratamentos ativos — é o que pega a
@@ -1193,7 +1220,7 @@ def pedir_proximas(cur, solicitacao_ids=None, usuario=None):
     """, params)
     por_guia, vistos = defaultdict(list), set()
     for r in cur.fetchall():
-        if (situacao(r["StatusID"], bool(r["CirurgiaISN"]), True) in _JA_AUTORIZADA
+        if (r["StatusID"] in ETAPAS_LIBERAM_SEGUINTE
                 and r["TratamentoID"] not in vistos):
             vistos.add(r["TratamentoID"])
             por_guia[r["SolicitacaoID"]].append(r["TratamentoID"])
@@ -1234,7 +1261,7 @@ def pedir_proximas_apos_etapa(conn, cur, solicitacao_id, usuario_id=None, usuari
         for c in criadas:
             registrar_auditoria(
                 usuario_id=usuario_id, modulo="QuimioOcular", acao="PEDIDO_AUTOMATICO",
-                descricao=(f"{c['codigo']}: {solicitacao_id} autorizada — "
+                descricao=(f"{c['codigo']}: {solicitacao_id} em Cirurgia Agendada — "
                            f"{c['ordem']}ª sessão pedida ({c['solicitacao_id']})."),
                 solicitacao_id=c["solicitacao_id"],
                 campos={"Codigo": c["codigo"], "Autorizada": solicitacao_id,
@@ -1773,19 +1800,24 @@ def _bloco_do_olho(cur, linha, olho, agora, usuario):
                             WHERE a.TratamentoID = t.TratamentoID
                               AND a.Cancelada = 0) AS Vivas
                      FROM tratamento_ocular t
-                    WHERE t.PacienteID = %s AND t.ProcedimentoID = %s
+                    WHERE (CASE WHEN %s <> '' THEN TRIM(LEADING '0' FROM t.PacienteID) = %s
+                                ELSE t.PacienteID IN ('', 'None') AND t.PacienteNome = %s END)
+                      AND t.ProcedimentoID = %s
                       AND t.Olho = %s AND t.Situacao = 'ativo'
                     ORDER BY t.Ciclo DESC""",
-                (str(linha["PacienteID"]), str(linha["ProcedimentoID"]), olho))
+                # Sem os zeros: '018967' (MV) e '18967' (manual) são o mesmo paciente —
+                # comparar cru abriu o 2º bloco OE da ELIETE (TRAT-2026-000093).
+                (chave_paciente(linha["PacienteID"]), chave_paciente(linha["PacienteID"]), linha["PacienteNome"],
+                 str(linha["ProcedimentoID"]), olho))
     blocos = cur.fetchall()
     aberto = next((b for b in blocos if _tem_vaga(b)), None)
     if aberto:
         return aberto["TratamentoID"]
 
     cur.execute("""SELECT COALESCE(MAX(Ciclo), 0) + 1 FROM tratamento_ocular
-                    WHERE PacienteID = %s AND (ProcedimentoID <=> %s) AND Olho = %s
+                    WHERE TRIM(LEADING '0' FROM PacienteID) = %s AND (ProcedimentoID <=> %s) AND Olho = %s
                       AND Situacao = 'ativo'""",
-                (str(linha["PacienteID"]), str(linha["ProcedimentoID"]), olho))
+                (chave_paciente(linha["PacienteID"]) or "-", str(linha["ProcedimentoID"]), olho))
     ciclo = _primeiro(cur.fetchone()) or 1
     cur.execute("""INSERT INTO tratamento_ocular
             (Codigo, PacienteID, PacienteNome, Olho, Diagnostico, ProcedimentoID,
@@ -1793,7 +1825,7 @@ def _bloco_do_olho(cur, linha, olho, agora, usuario):
              QtdPrevista, Ciclo, DataInicio, Situacao, Origem, CriadoEm, CriadoPor)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                     'ativo', 'detectado', %s, %s)""",
-                (proximo_codigo(cur), str(linha["PacienteID"]), linha["PacienteNome"],
+                (proximo_codigo(cur), prontuario(linha["PacienteID"]), linha["PacienteNome"],
                  olho, ((linha["IndicacaoClinica"] or "").strip()[:120] or None), str(linha["ProcedimentoID"]),
                  linha["ProcedimentoNome"], linha["MedicoCod"], linha["MedicoNome"],
                  linha["ConvenioCod"], linha["ConvenioNome"],
@@ -2034,3 +2066,186 @@ def completar_guias_do_pedir(cur):
         ajustadas += 1
         copiar_anexos(cur, base["SolicitacaoID"], p["SolicitacaoID"])
     return ajustadas
+
+
+# ---------------------------------------------------------------------------
+# Duplicidades: cancelar, juntar e excluir tratamento
+# ---------------------------------------------------------------------------
+# Tratamento em dobro nasceu de três jeitos: cadastro manual de um "ciclo 2"
+# com o ciclo 1 ainda aberto, prontuário com e sem zero à esquerda (MV × manual)
+# e guia do MV que chegou depois de o tratamento já ter sido cadastrado à mão.
+#
+# Nada aqui apaga o que tem guia: a linha em aplicacao_ocular é o que impede a
+# detecção de criar o tratamento de novo na próxima abertura da tela, e é o
+# histórico de uma guia que existiu. Excluir só vale para tratamento sem guia.
+
+def prontuario(paciente_id):
+    """O prontuário como texto, ou '' quando não há. 'None'/'null' contam como
+    não há: em 10/12/2026 doze tratamentos nasceram com PacienteID 'None'
+    (str(None) de guias sem prontuário) e a tela juntou onze pacientes numa
+    linha só, todos "duplicados" entre si."""
+    v = str(paciente_id or "").strip()
+    return "" if v.lower() in ("none", "null") else v
+
+
+def chave_paciente(paciente_id):
+    """O prontuário sem os zeros à esquerda: '018967' e '18967' são o mesmo.
+    Sem prontuário devolve '' — quem agrupa usa o nome no lugar."""
+    v = prontuario(paciente_id)
+    return (v.lstrip("0") or "0") if v else ""
+
+
+def chave_tela(linha):
+    """Chave do paciente para agrupar e achar duplicidade: o prontuário ou, sem
+    ele, o nome. Nunca junta dois pacientes sem prontuário."""
+    return chave_paciente(linha.get("PacienteID")) or ("nome:" + (linha.get("PacienteNome") or linha.get("Codigo") or "").strip().upper())
+
+
+def _fechado(resumo):
+    """Bloco sem nada por fazer: todas as previstas realizadas."""
+    return resumo["realizadas"] >= resumo["previstas"]
+
+
+def marcar_duplicados(linhas):
+    """Marca em cada linha (tratamento com `resumo`) os outros tratamentos
+    ABERTOS do mesmo paciente, olho e procedimento — `l["duplicado_com"]`.
+
+    Dois ciclos não são duplicidade quando o anterior está fechado (todas as
+    sessões realizadas): é o paciente que voltou da consulta. Devolve o número
+    de pacientes com duplicidade.
+    """
+    grupos = {}
+    for l in linhas:
+        l["duplicado_com"] = []
+        if _fechado(l["resumo"]):
+            continue
+        k = (chave_tela(l), l.get("Olho") or "", str(l.get("ProcedimentoID") or ""))
+        grupos.setdefault(k, []).append(l)
+    pacientes = set()
+    for k, ls in grupos.items():
+        if len(ls) < 2:
+            continue
+        pacientes.add(k[0])
+        for l in ls:
+            l["duplicado_com"] = [o["Codigo"] for o in ls if o is not l]
+    return len(pacientes)
+
+
+def irmaos(cur, tratamento):
+    """Os outros tratamentos ATIVOS do mesmo paciente (com ou sem zero à
+    esquerda no prontuário), para a tela do tratamento oferecer a junção."""
+    cur.execute("""SELECT * FROM tratamento_ocular
+                    WHERE TRIM(LEADING '0' FROM PacienteID) = %s
+                      AND TratamentoID <> %s AND Situacao = 'ativo'
+                    ORDER BY (Olho <=> %s) DESC, (ProcedimentoID <=> %s) DESC,
+                             Ciclo, TratamentoID""",
+                (chave_paciente(tratamento["PacienteID"]) or "-", tratamento["TratamentoID"],
+                 tratamento["Olho"], tratamento["ProcedimentoID"]))
+    outros = cur.fetchall()
+    itens = aplicacoes(cur, [o["TratamentoID"] for o in outros])
+    for o in outros:
+        o["resumo"] = resumir(o, itens.get(o["TratamentoID"], []))
+        o["mesmo_olho"] = (o["Olho"] or None) == (tratamento["Olho"] or None)
+        o["mesmo_proc"] = str(o["ProcedimentoID"] or "") == str(tratamento["ProcedimentoID"] or "")
+        o["aberto"] = not _fechado(o["resumo"])
+    return outros
+
+
+def _encerrar(cur, tratamento_id, situacao_nova, motivo, usuario):
+    from datetime import datetime
+    cur.execute("""UPDATE tratamento_ocular
+                      SET Situacao = %s, CanceladoEm = %s, CanceladoPor = %s,
+                          MotivoCancelamento = %s
+                    WHERE TratamentoID = %s""",
+                (situacao_nova, datetime.now(), (usuario or "")[:100] or None,
+                 (motivo or "")[:300] or None, tratamento_id))
+
+
+def cancelar_tratamento(cur, tratamento, motivo, usuario=None):
+    """Tira o tratamento das telas e cancela as sessões que não aconteceram.
+
+    - sessão realizada (pela guia) fica como está: aconteceu;
+    - baixa ("feita antes do sistema") e sessão pendente são canceladas;
+    - a guia que fica sem nenhuma sessão viva vai para Cirurgia Cancelada
+      (quem decide isso é `encerrar_guia`, passado pela rota, que já sabe
+      mover etapa e registrar histórico).
+
+    Devolve a lista de AplicacaoID canceladas.
+    """
+    itens = aplicacoes(cur, [tratamento["TratamentoID"]]).get(tratamento["TratamentoID"], [])
+    canceladas = []
+    for i in itens:
+        if i["Cancelada"]:
+            continue
+        if not i["Baixada"] and i["Situacao"] == REALIZADA:
+            continue
+        cur.execute("""UPDATE aplicacao_ocular SET Cancelada = 1, MotivoCancelamento = %s
+                        WHERE AplicacaoID = %s AND Cancelada = 0""",
+                    ((f"Tratamento cancelado: {motivo}")[:200], i["AplicacaoID"]))
+        canceladas.append(i["AplicacaoID"])
+    _encerrar(cur, tratamento["TratamentoID"], "cancelado", motivo, usuario)
+    return canceladas
+
+
+def juntar_tratamentos(cur, origem, destino, usuario=None):
+    """Leva as sessões de `origem` para `destino` e encerra a origem.
+
+    É o conserto da duplicidade sem perder guia nenhuma: a guia continua a
+    mesma, só passa a contar no tratamento certo.
+
+    As baixas ("feitas antes do sistema") da origem só vão junto se o destino
+    não tiver baixa nenhuma; tendo, são as mesmas sessões contadas duas vezes
+    (é o "ciclo 2" cadastrado com 2 baixas para um paciente que já estava no
+    ciclo 1) e ficam canceladas. A ordem final: baixas primeiro, depois as
+    guias pela data da solicitação.
+
+    Devolve (movidas, baixas_descartadas).
+    """
+    oid, did = origem["TratamentoID"], destino["TratamentoID"]
+    cur.execute("""SELECT COUNT(*) AS n FROM aplicacao_ocular
+                    WHERE TratamentoID = %s AND Baixada = 1 AND Cancelada = 0""", (did,))
+    destino_tem_baixa = bool(_primeiro(cur.fetchone()))
+    descartadas = 0
+    if destino_tem_baixa:
+        cur.execute("""UPDATE aplicacao_ocular
+                          SET Cancelada = 1,
+                              MotivoCancelamento = %s
+                        WHERE TratamentoID = %s AND Baixada = 1 AND Cancelada = 0""",
+                    (f"Repetida ao juntar {origem['Codigo']} em {destino['Codigo']}"[:200], oid))
+        descartadas = cur.rowcount
+    # Muda de bloco sem esbarrar na chave única (TratamentoID, Ordem).
+    cur.execute("UPDATE aplicacao_ocular SET Ordem = Ordem + 2000 WHERE TratamentoID = %s", (oid,))
+    cur.execute("SELECT COUNT(*) AS n FROM aplicacao_ocular WHERE TratamentoID = %s", (oid,))
+    movidas = _primeiro(cur.fetchone()) or 0
+    cur.execute("UPDATE aplicacao_ocular SET TratamentoID = %s WHERE TratamentoID = %s", (did, oid))
+    cur.execute("UPDATE solicitacoes_quimio SET TratamentoID = %s WHERE TratamentoID = %s", (did, oid))
+    # Nova ordem do destino: baixas, depois por data da guia; canceladas ao fim.
+    cur.execute("""SELECT ap.AplicacaoID FROM aplicacao_ocular ap
+                     LEFT JOIN solicitacoes s ON s.SolicitacaoProcedID = ap.SolicitacaoProcedID
+                    WHERE ap.TratamentoID = %s
+                    ORDER BY ap.Cancelada, ap.Baixada DESC,
+                             COALESCE(s.DataSolicitacao, ap.CriadoEm), ap.AplicacaoID""", (did,))
+    ids = [_primeiro(r) for r in cur.fetchall()]
+    cur.execute("UPDATE aplicacao_ocular SET Ordem = Ordem + 5000 WHERE TratamentoID = %s", (did,))
+    for n, aid in enumerate(ids, start=1):
+        cur.execute("UPDATE aplicacao_ocular SET Ordem = %s WHERE AplicacaoID = %s", (n, aid))
+    _sincronizar_ordem_espelho(cur, did)
+    _acomodar_previstas(cur, did)
+    _encerrar(cur, oid, "unificado", f"Juntado em {destino['Codigo']}", usuario)
+    return movidas - descartadas, descartadas
+
+
+def pode_excluir(cur, tratamento_id):
+    """Só se exclui tratamento que nunca teve guia (só baixas ou nada)."""
+    cur.execute("""SELECT COUNT(*) AS n FROM aplicacao_ocular
+                    WHERE TratamentoID = %s AND SolicitacaoID IS NOT NULL""", (tratamento_id,))
+    if _primeiro(cur.fetchone()):
+        return False
+    cur.execute("SELECT COUNT(*) AS n FROM solicitacoes_quimio WHERE TratamentoID = %s", (tratamento_id,))
+    return not _primeiro(cur.fetchone())
+
+
+def excluir_tratamento(cur, tratamento_id):
+    cur.execute("DELETE FROM aplicacao_ocular WHERE TratamentoID = %s", (tratamento_id,))
+    cur.execute("DELETE FROM tratamento_ocular WHERE TratamentoID = %s", (tratamento_id,))
+    return cur.rowcount

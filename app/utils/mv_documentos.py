@@ -37,6 +37,7 @@ TERMOS = [int(x) for x in os.getenv("SGC_DOC_TERMOS", "84,78").split(",") if x.s
 ACAO_EXTERNO = "TD"           # REPO_ATE.TP_ACAO dos documentos do atendimento externo
 _CACHE = {}                   # cd_modulo -> (instante, relatório decodificado)
 _CACHE_LISTA = {}
+_LOCK_LISTA = __import__("threading").Lock()
 _TTL = 600
 
 
@@ -193,11 +194,35 @@ def _nome_doc(nome):
 
 
 def documentos():
-    """Ficha, termos e descrições cirúrgicas do atendimento externo, na ordem da tela."""
+    """Ficha, termos e descrições cirúrgicas do atendimento externo, na ordem da tela.
+
+    Montar a lista custa ~7 s (cada relatório vem do REMWEB e é interpretado), e
+    a cada 10 min quem abria o Centro cirúrgico do dia pagava isso. A lista quase
+    nunca muda: passados os 10 min, a tela recebe a lista guardada na hora e uma
+    thread a refaz por trás. Só a primeira vez depois do restart espera.
+    """
+    import threading
+    agora = time.time()
+    if _CACHE_LISTA.get("docs") is not None:
+        if agora - _CACHE_LISTA["t"] >= _TTL and _LOCK_LISTA.acquire(blocking=False):
+            def renovar():
+                try:
+                    _montar_lista()
+                except Exception as e:
+                    print(f"[MV_DOCUMENTOS] renovar lista: {e}", flush=True)
+                finally:
+                    _LOCK_LISTA.release()
+            threading.Thread(target=renovar, name="mv-documentos", daemon=True).start()
+        return _CACHE_LISTA["docs"]
+    with _LOCK_LISTA:                  # várias telas abertas juntas montam uma vez só
+        if _CACHE_LISTA.get("docs") is None:
+            _montar_lista()
+    return _CACHE_LISTA["docs"]
+
+
+def _montar_lista():
     from conexao_mv import fetch_all
     agora = time.time()
-    if _CACHE_LISTA.get("t") and agora - _CACHE_LISTA["t"] < _TTL:
-        return _CACHE_LISTA["docs"]
     linhas = fetch_all("""
         SELECT r.CD_REPO_ATE, r.DS_RELATORIO, r.CD_MODULO
           FROM DBAMV.REPO_ATE r

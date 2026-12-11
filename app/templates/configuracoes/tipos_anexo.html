@@ -1,12 +1,12 @@
 {% extends "base_sga.html" %}
 {% set active = 'configuracoes' %}
 {% set cf_ativa = 'tipos_anexo' %}
-{% block title %}Tipos de anexo · SGA Max Day{% endblock %}
+{% block title %}Tipos de anexo · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-convenios.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-tipos-anexo.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-tipos-anexo.css') }}?v=20261210b">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
 {% endblock %}
 
@@ -20,7 +20,7 @@
   <div class="cf-topo__txt">
     <span class="cf-topo__grupo">Cadastros</span>
     <h1 class="cf-topo__titulo">Tipos de anexo</h1>
-    <p class="cf-topo__desc">Documentos que podem ser anexados. A solicitação só passa de Documentação para Pré-autorização com todos os obrigatórios.</p>
+    <p class="cf-topo__desc">Documentos que podem ser anexados. A solicitação só passa de Documentação para Pré-autorização com todos os obrigatórios. O Geral segue a lista de obrigatórios do NEOH (coluna Obrig. Geral); a regra por convênio vale para o Oftalmo.</p>
   </div>
   <div class="cf-topo__acoes"><button type="button" class="btn btn--primary" id="ta-novo">+ Novo tipo</button></div>
 </header>
@@ -28,7 +28,7 @@
 <div class="dense dense--tipos" id="tipos-anexo">
   <div class="dense__head">
     <span>Nome</span><span>Descrição</span><span>Cód. integração</span>
-    <span class="right">Obrigatório</span><span class="right">Obrig. médico</span>
+    <span class="right">Obrig. Oftalmo</span><span class="right">Obrig. Geral</span><span class="right">Obrig. médico</span>
     <span class="right">Gera pendência</span><span class="right">Ativo</span><span></span>
   </div>
 
@@ -37,12 +37,13 @@
        data-id="{{ t.TipoAnexoID }}"
        data-json='{{ {"id": t.TipoAnexoID, "nome": t.Nome, "descricao": t.Descricao or "",
                       "codigo_integracao": t.CodigoIntegracao or "", "carater": t.Carater or "",
-                      "obrigatorio": t.Obrigatorio, "obrigatorio_medico": t.ObrigatorioMedico,
+                      "obrigatorio": t.Obrigatorio, "obrigatorio_geral": t.ObrigatorioGeral, "obrigatorio_medico": t.ObrigatorioMedico,
                       "gera_pendencia": t.GeraPendencia, "ativo": t.Ativo, "convenios": t.Convenios} | tojson }}'>
     <span class="truncate" title="{{ t.Nome }}"><strong>{{ t.Nome }}</strong></span>
     <span class="truncate" title="{{ t.Descricao or '' }}">{{ t.Descricao or '—' }}</span>
     <span class="mono">{{ t.CodigoIntegracao or '—' }}</span>
     <span class="right">{% if t.Obrigatorio %}<span class="tag tag--ok">Sim</span>{% else %}<span class="tag tag--off">Não</span>{% endif %}</span>
+    <span class="right">{% if t.ObrigatorioGeral %}<span class="tag tag--ok">Sim</span>{% else %}<span class="tag tag--off">Não</span>{% endif %}</span>
     <span class="right">{% if t.ObrigatorioMedico %}<span class="tag tag--ok">Sim</span>{% else %}<span class="tag tag--off">Não</span>{% endif %}</span>
     <span class="right">{% if t.GeraPendencia %}<span class="tag tag--ok">Sim</span>{% else %}<span class="tag tag--off">Não</span>{% endif %}</span>
     <span class="right">
@@ -82,12 +83,13 @@
         </div>
       </div>
 
-      <label class="ta-check"><input type="checkbox" id="ta-obrigatorio"> Obrigatório (trava a passagem para Pré-autorização)</label>
+      <label class="ta-check"><input type="checkbox" id="ta-obrigatorio"> Obrigatório no Oftalmo, todos os convênios (trava a passagem para Pré-autorização)</label>
+      <label class="ta-check"><input type="checkbox" id="ta-obrigatorio-geral"> Obrigatório no Geral (como no NEOH; trava a passagem para Pré-autorização)</label>
       <label class="ta-check"><input type="checkbox" id="ta-obrigatorio-medico"> Obrigatório para médico(a)</label>
       <label class="ta-check"><input type="checkbox" id="ta-gera-pendencia"> Gera pendência</label>
       <label class="ta-check"><input type="checkbox" id="ta-ativo" checked> Ativo</label>
 
-      <label class="ta-label">Obrigatório para convênios específicos</label>
+      <label class="ta-label">Obrigatório para convênios específicos (Oftalmo)</label>
       <p class="ta-conv-dica">Marque os convênios que exigem este anexo. Deixe em branco para não
         exigir por convênio (o "Obrigatório" acima já vale para todos).</p>
       <input class="ta-input" id="ta-conv-busca" placeholder="Filtrar convênios…">
@@ -118,5 +120,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/config-tipos-anexo.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/config-tipos-anexo.js') }}?v=20261210b" defer></script>
 {% endblock %}

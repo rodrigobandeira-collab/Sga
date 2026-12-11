@@ -1,6 +1,6 @@
 {% extends "base_sga.html" %}
 {% set active = 'creditos' %}
-{% block title %}Créditos · Tesouraria · SGA Max Day{% endblock %}
+{% block title %}Créditos · Tesouraria · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
@@ -80,7 +80,7 @@
           {{ c.ContratoMV }}
           {% if c.ConRecMV %}<br><span class="muted mini">c/receber {{ c.ConRecMV }}</span>{% endif %}
         {% else %}
-          <span class="chip chip--alert">só no SGA</span>
+          <span class="chip chip--alert">só no SGI</span>
         {% endif %}
       </td>
       <td class="mono">{{ c.ValorFmt }}</td>
@@ -116,7 +116,7 @@
              no caixa, não aqui. #}
           <form method="post" action="/orcamento/credito/{{ c.CreditoID }}/cancelar"
                 data-confirmar="Cancelar o crédito #{{ c.CreditoID }}{% if c.ContratoMV %} e o contrato {{ c.ContratoMV }} no MV{% endif %}?">
-            <input type="hidden" name="motivo" value="Cancelado na tesouraria pelo SGA">
+            <input type="hidden" name="motivo" value="Cancelado na tesouraria pelo SGI">
             <button class="btn btn--sm btn--danger" type="submit">Cancelar crédito</button>
           </form>
         {% else %}

@@ -237,6 +237,7 @@ function initAgendarCirurgia() {
               <option value="D">Direito</option>
               <option value="E">Esquerdo</option>
               <option value="A">Ambos</option>
+              <option value="N">Não se aplica</option>
             </select>
           </div>
           <div class="nao-enviar" style="align-self:end;">

@@ -12,9 +12,10 @@ rotina oficial do MV (PKG_SCMA_M_GERA_AGENDA) leva por volta de 35 s por escala
 posição inserida. Isso não cabe num clique; quando virar botão, terá de ser
 trabalho em segundo plano, com a tela acompanhando o andamento.
 """
+from urllib.parse import urlencode
 from datetime import date, datetime, timedelta
 
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, jsonify, render_template, request, session
 
 from app.utils.decorators import login_required, perfil_required
 from app.utils import mv_central, mv_cirurgia_mapa
@@ -22,6 +23,11 @@ from app.utils import mv_central, mv_cirurgia_mapa
 bp = Blueprint("central", __name__)
 
 MAX_DIAS = 62   # dois meses: além disso o mapa vira uma parede de células
+
+
+def _recursos(nome):
+    """Vários códigos da URL (?sala=1&sala=3): filtros de seleção múltipla."""
+    return [v.strip() for v in request.args.getlist(nome) if (v or "").strip().isdigit()]
 
 
 def _recurso(valor):
@@ -298,8 +304,9 @@ def cirurgia():
     várias faixas. E cirurgias da mesma sala se sobrepõem de verdade neste
     hospital, então a sala se divide em subcolunas (ver montar_grade).
     """
-    centro = _recurso(request.args.get("centro"))
-    sala = _recurso(request.args.get("sala"))
+    # Filtros de seleção múltipla: ?centro=1&centro=2, ?sala=…, ?esp=…, ?prestador=…
+    centro = _recursos("centro")
+    sala = _recursos("sala")
 
     hoje = date.today()
     de = _data(request.args.get("de"), hoje)
@@ -327,18 +334,13 @@ def cirurgia():
     except Exception as e:
         print(f"[MAPA] salas ocultas não lidas: {e}")
     salas = [s for s in salas if int(s["COD"]) not in ocultas]
-    if sala and not any(str(s["COD"]) == sala for s in salas):
-        sala = None
+    sala = [x for x in sala if any(str(s["COD"]) == x for s in salas)]
 
     especialidades = mv_cirurgia_mapa.especialidades(de, ate, centro, sala)
-    esp = _recurso(request.args.get("esp"))
-    if esp and not any(str(e["COD"]) == esp for e in especialidades):
-        esp = None
+    esp = [x for x in _recursos("esp") if any(str(e["COD"]) == x for e in especialidades)]
 
-    prestador = _recurso(request.args.get("prestador"))
     medicos = mv_cirurgia_mapa.cirurgioes(de, ate, centro, sala, especialidade=esp)
-    if prestador and not any(str(m["COD"]) == prestador for m in medicos):
-        prestador = None
+    prestador = [x for x in _recursos("prestador") if any(str(m["COD"]) == x for m in medicos)]
 
     situacoes = request.args.getlist("situacao") or list(
         mv_cirurgia_mapa.SITUACOES_PADRAO)
@@ -366,7 +368,9 @@ def cirurgia():
     while d_ <= ate:
         bloqueios[d_] = mv_cirurgia_mapa.bloqueios_do_dia(d_, cods, func, interd)
         d_ += timedelta(days=1)
-    dias = mv_cirurgia_mapa.montar_grade(linhas, salas, todas_salas=not (sala or prestador or esp),
+    # Salas escolhidas: a grade fica só com elas.
+    salas_grade = [s for s in salas if str(s["COD"]) in sala] if sala else salas
+    dias = mv_cirurgia_mapa.montar_grade(linhas, salas_grade, todas_salas=not (sala or prestador or esp),
                                          bloqueios=bloqueios)
     visao = "linha" if request.args.get("visao") == "linha" else "grade"
     fases_legenda = {}
@@ -387,11 +391,21 @@ def cirurgia():
         "central/cirurgia.html",
         dias=dias, centros=mv_cirurgia_mapa.centros(), salas=salas, medicos=medicos,
         especialidades=especialidades,
+        # Opções dos filtros de várias escolhas: (código, texto).
+        opc={"esp": [(str(e["COD"]), f'{(e["NOME"] or "").title()} ({e["QT"]})') for e in especialidades],
+             "centro": [(str(c["COD"]), c["NOME"]) for c in mv_cirurgia_mapa.centros()],
+             "sala": [(str(x["COD"]), x["NOME"]) for x in salas],
+             "prestador": [(str(m["COD"]), m["NOME"]) for m in medicos]},
         situacoes_todas=mv_cirurgia_mapa.SITUACOES, por_situacao=por_situacao,
         duracao=mv_cirurgia_mapa.duracao,
-        filtros={"centro": centro or "", "sala": sala or "",
-                 "prestador": prestador or "", "esp": esp or "", "situacao": situacoes,
-                 "de": de.isoformat(), "ate": ate.isoformat()},
+        filtros={"centro": centro, "sala": sala,
+                 "prestador": prestador, "esp": esp, "situacao": situacoes,
+                 "de": de.isoformat(), "ate": ate.isoformat(),
+                 # Os filtros escolhidos, prontos para os links (navegação de dia,
+                 # visão, calendário, painel): ?centro=1&centro=2&sala=…
+                 "fq": urlencode([(k, v) for k, vs in (("centro", centro), ("sala", sala),
+                                                       ("esp", esp), ("prestador", prestador))
+                                  for v in vs])},
         hoje=hoje, total=len(linhas), ocupacao=ocupacao,
         minutos=sum(r["MINUTOS"] for r in linhas),
         periodo=_data_extenso(de) if de == ate
@@ -435,11 +449,9 @@ def cirurgia_calendario():
         print(f"[MAPA] salas ocultas não lidas: {e}")
 
     dias = mv_cirurgia_mapa.por_dia(
-        ini, fim, centro=_recurso(request.args.get("centro")),
-        sala=_recurso(request.args.get("sala")),
-        prestador=_recurso(request.args.get("prestador")),
-        situacoes=situacoes, ocultas=ocultas,
-        especialidade=_recurso(request.args.get("esp")))
+        ini, fim, centro=_recursos("centro"), sala=_recursos("sala"),
+        prestador=_recursos("prestador"), situacoes=situacoes, ocultas=ocultas,
+        especialidade=_recursos("esp"))
     return jsonify(mes=ini.strftime("%Y-%m"), dias=dias)
 
 
@@ -573,7 +585,7 @@ def cirurgia_relacoes(cd_aviso):
             db.close()
     except Exception as e:
         print(f"[MAPA] relações do aviso {cd_aviso}: {e}")
-        return jsonify({"erro": "Não foi possível ler as solicitações do SGA."}), 500
+        return jsonify({"erro": "Não foi possível ler as solicitações do SGI."}), 500
 
     outras = [{"aviso": r["COD"], "data": r["DATA"], "situacao": r["SITUACAO_NOME"],
                "sit": r["SITUACAO"], "sala": r.get("SALA_NOME") or "",
@@ -801,6 +813,25 @@ def cirurgia_acao_mv(cd_aviso, acao):
         res, erro = acoes.alterar_duracao(cd_aviso, d.get("minutos"), d.get("motivo"))
     elif acao == "suspender":
         res, erro = acoes.suspender(cd_aviso, d.get("motivo"), obs)
+        if not erro and (res or {}).get("gravado"):
+            # Suspensa no MV: a guia do aviso vai para Cirurgia Suspensa (40) no SGI.
+            from app.utils import mv_status_cirurgia
+            motivo = next((m["nome"] for m in acoes.motivos().get("suspensao", [])
+                           if str(m["cod"]) == str(d.get("motivo"))), "")
+            usuario = session.get("user") or {}
+            try:
+                movidas = mv_status_cirurgia.suspender_guias(
+                    cd_aviso, motivo, obs, session.get("usuario_id") or usuario.get("UsuarioID"),
+                    usuario.get("Nome") or "")
+                res["guias"] = movidas
+                if movidas:
+                    res["aviso"] += f" Guia {', '.join(movidas)} em Cirurgia Suspensa no SGI."
+                else:
+                    res["aviso"] += " Nenhuma guia do SGI ligada a este aviso para mover."
+            except Exception as e:
+                print(f"[MAPA] suspender {cd_aviso}: guia não movida: {e}")
+                res["aviso"] += (f" ATENÇÃO: suspensa no MV, mas a guia não foi para Cirurgia Suspensa"
+                                 f" no SGI ({e}). Mova manualmente.")
     else:
         res, erro = acoes.cancelar(cd_aviso, d.get("motivo"), obs)
     return _resposta_acao(cd_aviso, acao, res or {}, erro, obs)
@@ -890,8 +921,8 @@ def cirurgia_pre_internacao(cd_aviso):
 @login_required
 @perfil_required("MapaCirurgico")
 def cirurgia_liberadas():
-    """Solicitações na etapa Liberada (12), prontas para virar aviso — para
-    agendar clicando num horário vazio do mapa."""
+    """Solicitações na etapa Liberada (12) ou Cirurgia Suspensa (40, reagendar),
+    prontas para virar aviso — para agendar clicando num horário vazio do mapa."""
     if not _pode_mexer_sga():
         return jsonify(ok=False, erro="Seu perfil só consulta o mapa.", itens=[]), 403
     from app.utils.database import get_mysql_connection
@@ -902,7 +933,8 @@ def cirurgia_liberadas():
                         MAX(s.ConvenioNome) Convenio,
                         GROUP_CONCAT(DISTINCT s.ProcedimentoNome SEPARATOR ' + ') Procedimentos
                    FROM solicitacoes s JOIN autorizacao a ON a.SolicitacaoID = s.SolicitacaoID
-                  WHERE a.StatusID = 12"""
+                  WHERE a.StatusID IN (12, 40)
+                    AND COALESCE(s.Marca, '') <> 'NEOH STAND BY'"""
         p = []
         if q:
             sql += " AND (s.PacienteNome LIKE %s OR s.MedicoNome LIKE %s OR s.SolicitacaoID LIKE %s)"
@@ -1142,6 +1174,13 @@ def cirurgia_dia_acao(cd_aviso, acao):
         res, erro = cc.realizar(cd_aviso, umv, ini, fim)
 
     gravado = bool(res and res.get("gravado"))
+    if gravado and acao in ("paciente", "admitir"):
+        # Guia de cirurgia geral feita sem cadastro: o prontuário ligado agora entra na guia já.
+        try:
+            from app.utils import paciente_sem_cadastro
+            paciente_sem_cadastro.sincronizar()
+        except Exception as e:
+            print(f"[CENTRO_CIRURGICO] vínculo do paciente sem cadastro: {e}")
     c = get_mysql_connection(); cur = c.cursor(dictionary=True)
     try:
         recepcionistas.registrar_acao(cur, recep, acao, cd_aviso, d.get("paciente"), gravado,

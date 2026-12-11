@@ -1,9 +1,10 @@
 {% extends "base_sga.html" %}
 {% set active = 'painel_atrasos' %}
-{% block title %}Atrasos · SGA Max Day{% endblock %}
+{% block title %}Atrasos · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/filtro-multi.css', v='20261203a') }}">
 <style>
   .at-filtros { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 0 0 14px; }
   .at-tab { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 13px; }
@@ -17,6 +18,16 @@
   .at-sub { font-size: 11.5px; color: var(--label); }
   .at-proc { max-width: 320px; font-size: 12.5px; }
   .at-vazio { padding: 30px; text-align: center; color: var(--label); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  .at-garg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 12px; }
+  .at-garg__tit { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--label); margin-right: 4px; }
+  .at-garg__item { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border: 1px solid var(--border);
+                   border-radius: 999px; background: var(--surface); font-size: 12px; color: var(--ink-2); text-decoration: none; }
+  .at-garg__item strong { color: var(--ink); }
+  .at-garg__item:hover { border-color: var(--primary); }
+  .at-garg__item.is-on { background: var(--info-bg); border-color: var(--primary); color: var(--info-ink); }
+  .at-pac { font-weight: 700; color: var(--ink); text-decoration: none; }
+  .at-pac:hover { color: var(--primary); text-decoration: underline; }
+  .at-semdono { color: var(--alert-ink, #b42318); }
   @media (max-width: 800px) { .at-tab .at-opc { display: none; } }
 </style>
 {% endblock %}
@@ -42,13 +53,16 @@
 
 {% block content %}
 <form class="at-filtros" method="get">
-  <select class="field" name="etapa" onchange="this.form.submit()">
+  <select class="field js-multi" name="etapa" multiple data-enviar data-todos="Todas as etapas" data-rotulo="Etapas" aria-label="Etapas">
     <option value="">Todas as etapas</option>
-    {% for sid, nome in etapas %}<option value="{{ sid }}" {% if filtros.etapa == sid %}selected{% endif %}>{{ nome }}</option>{% endfor %}
+    {% for sid, nome in etapas %}<option value="{{ sid }}" {% if sid in filtros.etapa %}selected{% endif %}>{{ nome }}</option>{% endfor %}
   </select>
-  <select class="field" name="convenio" onchange="this.form.submit()">
+  <select class="field js-multi" name="convenio" multiple data-enviar data-todos="Todos os convênios" data-rotulo="Convênios" aria-label="Convênios">
     <option value="">Todos os convênios</option>
-    {% for cod, nome in convenios %}<option value="{{ cod }}" {% if filtros.convenio == cod %}selected{% endif %}>{{ nome }}</option>{% endfor %}
+    {% for cod, nome in convenios %}<option value="{{ cod }}" {% if cod in filtros.convenio %}selected{% endif %}>{{ nome }}</option>{% endfor %}
+  </select>
+  <select class="field js-multi" name="orientador" multiple data-enviar data-todos="Todos os orientadores" data-rotulo="Orientadores" aria-label="Orientadores">
+    {% for oid, nome in orientadores %}<option value="{{ oid }}" {% if oid in filtros.orientador %}selected{% endif %}>{{ nome }}</option>{% endfor %}
   </select>
   <select class="field" name="nivel" onchange="this.form.submit()">
     <option value="">Todos os níveis</option>
@@ -57,8 +71,21 @@
   <a class="link-btn" href="{{ url_for('painel.atrasos') }}">Limpar</a>
 </form>
 
+{# Onde está parado: as etapas com mais guias vencidas; o chip filtra. #}
+{% if gargalos %}
+{% set _args = request.args.to_dict(flat=False) %}{% set _ = _args.pop('etapa', None) %}
+<div class="at-garg">
+  <span class="at-garg__tit">Onde está parado</span>
+  {% for (sid, nome), n in gargalos[:8] %}
+  <a class="at-garg__item{% if sid in filtros.etapa %} is-on{% endif %}"
+     href="{{ url_for('painel.atrasos', **_args) if sid in filtros.etapa and filtros.etapa|length == 1 else url_for('painel.atrasos', etapa=sid, **_args) }}">
+    {{ nome }} <strong>{{ n }}</strong></a>
+  {% endfor %}
+</div>
+{% endif %}
+
 {% if not lista %}
-<div class="at-vazio">Nenhuma guia com prazo vencido{% if filtros.etapa or filtros.convenio or filtros.nivel is not none %} nesse filtro{% endif %}.</div>
+<div class="at-vazio">Nenhuma guia com prazo vencido{% if filtros.etapa or filtros.convenio or filtros.orientador or filtros.nivel is not none %} nesse filtro{% endif %}.</div>
 {% else %}
 <table class="at-tab">
   <thead><tr><th>Nível</th><th>Paciente</th><th>Procedimento</th><th>Etapa</th><th class="at-opc">Convênio</th>
@@ -67,7 +94,10 @@
   {% for g in lista %}
   <tr>
     <td><span class="at-nivel n{{ g.NivelAtual }}">{{ g.NivelAtual or '—' }}</span></td>
-    <td><strong>{{ g.PacienteNome }}</strong><div class="at-sub mono">guia {{ g.SolicitacaoID }}</div></td>
+    <td>{% if g.Quimio %}<strong>{{ g.PacienteNome }}</strong>{% else %}<a class="at-pac" href="/fluxo_autorizacao?busca={{ g.SolicitacaoID|urlencode }}&auto=1"
+           title="Abrir a guia no Fluxo de Autorização">{{ g.PacienteNome }}</a>{% endif %}
+      <div class="at-sub"><span class="mono">guia {{ g.SolicitacaoID }}</span>
+        · {% if g.OrientadorNome %}{{ g.OrientadorNome.split()[:2]|join(' ')|title }}{% else %}<span class="at-semdono">sem orientador</span>{% endif %}</div></td>
     <td class="at-proc">{{ g.Procedimentos or '—' }}
       {% if g.Quimio %}<div class="at-sub"><a href="/quimio?paciente={{ g.PacienteNome|urlencode }}"
          title="Guias de quimio ocular ficam na tela Tratamento Quimio Ocular, não em Solicitações">Na tela da Quimio ocular</a></div>{% endif %}</td>
@@ -82,4 +112,5 @@
   </tbody>
 </table>
 {% endif %}
+<script src="{{ url_for('static', filename='js/filtro-multi.js', v='20261203a') }}" defer></script>
 {% endblock %}

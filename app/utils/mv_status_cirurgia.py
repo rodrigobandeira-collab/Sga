@@ -26,9 +26,19 @@ from app.utils.database import get_mysql_connection
 # Situação no MV -> StatusID no SGC (statusautorizacao).
 AGENDADA, REALIZADA, CANCELADA, PENDENTE = "G", "R", "C", "P"
 STATUS_SGC = {REALIZADA: 15, CANCELADA: 16}          # 15 Realizada · 16 Cancelada
-STATUS_AGENDAMENTO = {15: "Cirurgia Realizada", 16: "Cirurgia Cancelada"}
+STATUS_AGENDAMENTO = {15: "Cirurgia Realizada", 16: "Cirurgia Cancelada", 40: "Cirurgia Suspensa"}
 # Só mexe em quem está neste status: aviso criado e ainda em andamento.
 STATUS_ACOMPANHADOS = (14,)                           # Cirurgia Agendada
+# Cancelamento vale em QUALQUER etapa não encerrada: depois do aviso a guia
+# pode ter ido para OPME (Em cotação, Validação…) ou outra etapa, e o
+# cancelamento no MV ficava sem chegar ao SGA (I00003/I00004 estavam em
+# "Em cotação" com aviso). Realizada continua só a partir de Cirurgia Agendada.
+ENCERRADAS = (15, 16, 17, 24, 37)
+# Cirurgia Suspensa (scripts/criar_status_cirurgia_suspensa.py): só se chega pelo
+# "Suspender cirurgia" do SGI e só se sai por Documentação, Desistência ou
+# reagendando. O sincronismo não mexe nela — o aviso suspenso que o MV cancelar
+# depois não leva a guia para Cirurgia Cancelada.
+SUSPENSA = 40
 
 
 def situacoes(avisos):
@@ -121,7 +131,7 @@ def _etapas_atuais(cur, onde, params):
     return cur.fetchall()
 
 
-def sincronizar(limite=500):
+def sincronizar(limite=5000):
     """Lê o MV e move no SGC o que mudou lá. (resumo, erro).
 
     resumo = {"verificados": n, "realizadas": n, "canceladas": n}
@@ -138,10 +148,11 @@ def sincronizar(limite=500):
     cur = conn.cursor(dictionary=True, buffered=True)
     resumo = {"verificados": 0, "realizadas": 0, "canceladas": 0}
     try:
-        ph = ",".join(["%s"] * len(STATUS_ACOMPANHADOS))
+        fora = list(ENCERRADAS) + [SUSPENSA]
+        ph = ",".join(["%s"] * len(fora))
         pendentes = _etapas_atuais(
-            cur, f"s.CirurgiaISN IS NOT NULL AND s.CirurgiaISN <> '' AND h.StatusID IN ({ph})",
-            list(STATUS_ACOMPANHADOS))[:int(limite)]
+            cur, f"s.CirurgiaISN IS NOT NULL AND s.CirurgiaISN <> '' AND h.StatusID NOT IN ({ph})",
+            fora)[:int(limite)]
     except Exception as e:
         cur.close(); conn.close()
         return resumo, f"Falha ao listar as cirurgias: {str(e).splitlines()[0]}"
@@ -150,7 +161,9 @@ def sincronizar(limite=500):
         cur.close(); conn.close()
         return resumo, None
 
-    estados = situacoes([p["CirurgiaISN"] for p in pendentes])
+    estados, avisos = {}, [p["CirurgiaISN"] for p in pendentes]
+    for i in range(0, len(avisos), 900):      # IN do Oracle: no máximo 1000 itens
+        estados.update(situacoes(avisos[i:i + 900]))
     resumo["verificados"] = len(pendentes)
     try:
         for p in pendentes:
@@ -164,6 +177,8 @@ def sincronizar(limite=500):
             novo = est["status_sgc"]
             if novo == p["StatusID"]:
                 continue
+            if novo == 15 and p["StatusID"] not in STATUS_ACOMPANHADOS:
+                continue   # realizada: só a partir de Cirurgia Agendada (regra de 19/10/2026)
             if novo == 15:
                 quando = est["realizada"] or est["inicio"]
                 coment = (f"Cirurgia realizada no MV — aviso nº {aviso}"
@@ -182,3 +197,149 @@ def sincronizar(limite=500):
     finally:
         cur.close()
         conn.close()
+
+
+def suspender_guias(cd_aviso, motivo="", observacao="", usuario_id=None, usuario_nome=""):
+    """Guias do aviso suspenso no MV pelo SGI → Cirurgia Suspensa (40).
+
+    A guia é a do aviso: a que o SGI criou (avisos_sga) ou a vinculada
+    (solicitacoes.CirurgiaISN). Guia encerrada ou já suspensa fica como está.
+    Devolve a lista de SolicitacaoID movidas.
+    """
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    movidas = []
+    try:
+        aviso = str(int(cd_aviso))
+        try:
+            cur.execute("SELECT SolicitacaoID FROM avisos_sga WHERE CdAviso = %s", (aviso,))
+            ids = {r["SolicitacaoID"] for r in cur.fetchall()}
+        except Exception:
+            ids = set()
+        cur.execute("SELECT DISTINCT SolicitacaoID FROM solicitacoes WHERE CirurgiaISN = %s", (aviso,))
+        ids |= {r["SolicitacaoID"] for r in cur.fetchall()}
+        if not ids:
+            return movidas
+        ph = ",".join(["%s"] * len(ids))
+        guias = _etapas_atuais(cur, f"s.SolicitacaoID IN ({ph})", list(ids))
+        coment = f"Cirurgia suspensa no MV — aviso nº {aviso}"
+        if motivo:
+            coment += f" · {motivo}"
+        if observacao:
+            coment += f" · {observacao}"
+        if usuario_nome:
+            coment += f" (por {usuario_nome})"
+        if usuario_id:
+            cur.execute("SET @usuario_id = %s", (usuario_id,))
+        for g in guias:
+            if g["StatusID"] in ENCERRADAS or g["StatusID"] == SUSPENSA:
+                continue
+            _mover(cur, g["SolicitacaoID"], SUSPENSA, coment[:255])
+            movidas.append(g["SolicitacaoID"])
+        conn.commit()
+        return movidas
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cur.close()
+        conn.close()
+
+
+def cancelar_agendadas():
+    """Guia em Cirurgia Agendada (14) com o aviso cancelado no MV → Cirurgia Cancelada (16).
+
+    Pedido de 11/12/2026: a guia não pode ficar em Agendada com a cirurgia já cancelada no MV
+    (havia 6 assim, todas canceladas em 10/12, porque o sincronismo só rodava ao abrir a
+    Agenda). Avisos da guia: os que o SGI criou (avisos_sga) e o vinculado
+    (solicitacoes.CirurgiaISN) — a mesma regra da trava (utils/fluxo.trava_manual): move só
+    se tem ao menos um e TODOS estão cancelados ('C'). Realizada não entra aqui.
+    Devolve (lista de (SolicitacaoID, avisos), erro).
+    """
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    movidas = []
+    try:
+        guias = _etapas_atuais(cur, "h.StatusID = %s", (14,))
+        if not guias:
+            return movidas, None
+        ids = [g["SolicitacaoID"] for g in guias]
+        avisos = {sid: set() for sid in ids}
+        for g in guias:
+            try:
+                if g["CirurgiaISN"] and int(str(g["CirurgiaISN"]).strip()) > 0:
+                    avisos[g["SolicitacaoID"]].add(int(str(g["CirurgiaISN"]).strip()))
+            except (TypeError, ValueError):
+                pass
+        try:
+            from app.utils import painel_cirurgias
+            painel_cirurgias.garantir(cur)
+            for i in range(0, len(ids), 500):
+                lote = ids[i:i + 500]
+                cur.execute(f"""SELECT SolicitacaoID, CdAviso FROM avisos_sga
+                                 WHERE SolicitacaoID IN ({",".join(["%s"] * len(lote))})""", lote)
+                for r in cur.fetchall():
+                    if r["CdAviso"]:
+                        avisos[r["SolicitacaoID"]].add(int(r["CdAviso"]))
+        except Exception as e:
+            print(f"[MV_STATUS_CIRURGIA] avisos_sga: {str(e).splitlines()[0]}")
+        todos = sorted({a for s in avisos.values() for a in s})
+        estados = {}
+        for i in range(0, len(todos), 900):
+            lote = todos[i:i + 900]
+            r = situacoes(lote)
+            if not r:
+                return movidas, "MV não respondeu (ou avisos não encontrados)"
+            estados.update(r)
+        for sid in ids:
+            cods = avisos.get(sid) or set()
+            if not cods or any((estados.get(a) or {}).get("situacao") != CANCELADA for a in cods):
+                continue
+            ultimo = max(cods)
+            motivo = (estados.get(ultimo) or {}).get("motivo")
+            lista = ", ".join(str(a) for a in sorted(cods))
+            coment = (f"Cirurgia cancelada no MV — aviso nº {lista}" + (f" · {motivo}" if motivo else ""))
+            _mover(cur, sid, 16, coment[:255])
+            movidas.append((sid, lista))
+        conn.commit()
+        return movidas, None
+    except Exception as e:
+        conn.rollback()
+        return movidas, f"Falha ao mover as canceladas: {str(e).splitlines()[0]}"
+    finally:
+        cur.close()
+        conn.close()
+
+
+def iniciar_vigia_canceladas():
+    """Roda cancelar_agendadas() de tempos em tempos (SGC_CANCELADAS_MIN, padrão 10; 0 desliga)."""
+    import os
+    import threading
+    import time
+    try:
+        minutos = float(os.getenv("SGC_CANCELADAS_MIN", "10") or 0)
+    except ValueError:
+        minutos = 10
+    if minutos <= 0:
+        return
+
+    def laco():
+        time.sleep(90)  # deixa o aquecimento do MV terminar
+        primeira = True
+        while True:
+            try:
+                movidas, erro = cancelar_agendadas()
+                if erro:
+                    print(f"[CANCELADAS_MV] {erro}")
+                elif movidas:
+                    print(f"[CANCELADAS_MV] {len(movidas)} guia(s) de Cirurgia Agendada → Cancelada: "
+                          + ", ".join(s for s, _ in movidas))
+                elif primeira:
+                    print("[CANCELADAS_MV] primeira conferência feita: nenhuma guia a mover")
+            except Exception as e:
+                print(f"[CANCELADAS_MV] {type(e).__name__}")
+            primeira = False
+            time.sleep(minutos * 60)
+
+    threading.Thread(target=laco, name="canceladas-mv", daemon=True).start()
+    print(f"[CANCELADAS_MV] ativo: confere a cada {minutos:g} min (1ª em 90 s)")

@@ -28,17 +28,21 @@
       <div class="anx-coluna">
         {# Envio. O input fica escondido: quem recebe o clique e o arraste é a
            área inteira, o que dá um alvo muito maior que um botão. #}
+        {# Documentos da guia: um lugar por tipo — arrastar em cima ou "Anexar" já grava com o tipo. #}
+        <div class="anx-obrig" id="anx-obrigatorios" hidden></div>
+        <input type="file" id="anx-arquivo-tipo" multiple hidden>
+
         <label class="anx-solta" id="anx-solta">
           <input type="file" id="anx-arquivos" multiple
                  accept=".pdf,.jpg,.jpeg,.png,.bmp,.tif,.tiff,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip">
-          <span class="anx-solta-titulo">Arraste arquivos ou clique para escolher</span>
-          <span class="anx-solta-dica">PDF, imagem, Word, Excel, texto ou ZIP</span>
+          <span class="anx-solta-ico" aria-hidden="true"><i class="fa-solid fa-cloud-arrow-up"></i></span>
+          <span class="anx-solta-txt">
+            <span class="anx-solta-titulo">Adicionar vários arquivos</span>
+            <span class="anx-solta-dica">Arraste, clique ou cole (Ctrl+V) · o tipo é sugerido pelo nome</span>
+          </span>
         </label>
 
         <div class="anx-envio" id="anx-envio" hidden></div>
-
-        <div class="anx-obrig" id="anx-obrigatorios" hidden></div>
-        <input type="file" id="anx-arquivo-tipo" hidden>
 
         <h4 class="anx-rotulo">Anexos existentes</h4>
         <ul id="lista-anexos" class="anx-lista"></ul>

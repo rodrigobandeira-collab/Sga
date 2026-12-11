@@ -218,7 +218,7 @@
         erroBox.textContent = "Escolha o procedimento na lista — a 1ª sessão já sai pedida com ele.";
         erroBox.hidden = false; return;
       }
-      enviar("/quimio/novo", {
+      var corpoNovo = {
         paciente_id: pacienteEscolhido.PacienteID,
         paciente_nome: pacienteEscolhido.PacienteNome,
         paciente_telefone: document.getElementById("qmTelefone").value,
@@ -238,11 +238,25 @@
         procedimento_nome: procedimentoEscolhido ? procedimentoEscolhido.ProcedimentoNome : "",
         diagnostico: document.getElementById("qmDiagnostico").value,
         data_inicio: document.getElementById("qmDataInicio").value
-      }).then(function (res) {
-        if (res && res.ok) { window.location.href = "/quimio/" + res.codigo; return; }
+      };
+      function criarNovo(corpo) { return enviar("/quimio/novo", corpo).then(async function (res) {
+        if (res && res.ok) { window.location.href = (window.SGA_URL||String)("/quimio/" + res.codigo); return; }
+        // Já há um bloco em andamento do paciente no mesmo olho: pergunta antes
+        // de criar o segundo (era assim que nasciam os tratamentos em dobro).
+        if (res && res.duplicado) {
+          var sim = window.confirmar ? await window.confirmar({
+            titulo: "Paciente já tem tratamento em andamento",
+            texto: res.error + " Criar outro mesmo assim? (Para continuar o mesmo bloco, abra " + res.duplicado + ".)",
+            ok: "Criar mesmo assim", cancelar: "Abrir " + res.duplicado, perigo: false })
+            : window.confirm(res.error + "\n\nCriar outro mesmo assim?");
+          if (sim) { corpo.forcar = true; return criarNovo(corpo); }
+          window.location.href = (window.SGA_URL||String)("/quimio/" + encodeURIComponent(res.duplicado));
+          return;
+        }
         erroBox.textContent = (res && res.error) || "Não foi possível criar.";
         erroBox.hidden = false;
-      }).catch(function () {
+      }); }
+      criarNovo(corpoNovo).catch(function () {
         erroBox.textContent = "Falha de comunicação. Tente novamente.";
         erroBox.hidden = false;
       });

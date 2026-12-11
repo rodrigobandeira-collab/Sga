@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Autorização SUS · SGA Max Day{% endblock %}
+{% block title %}Autorização SUS · SGI Saúde Integrada{% endblock %}
 
 {% block content %}
 
@@ -11,7 +11,7 @@
 
 <link rel="stylesheet" href="{{ url_for('static', filename='css/autorizacao_load.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/autorizacao.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css', v='20261210g') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css', v='20260929b') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-desfazer.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
@@ -202,10 +202,10 @@
 
 <!-- Scripts de modais e utilitários (devem carregar antes do JS principal) -->
 <script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js', v='20261210g') }}"></script>
 <script src="{{ url_for('static', filename='js/modal-status-sus.js') }}"></script>
 <script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
-<script src="{{ url_for('static', filename='js/lembretes.js', v='20260930a') }}"></script>
+<script src="{{ url_for('static', filename='js/lembretes.js', v='20261210a') }}"></script>
 <!-- JS específico para Autorização SUS (deve carregar por último) -->
 <script src="{{ url_for('static', filename='js/autorizacao_sus.js') }}"></script>
 

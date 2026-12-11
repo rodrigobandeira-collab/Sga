@@ -626,7 +626,7 @@
     el('agmv-paciente').textContent = btn.dataset.paciente || '—';
     el('agmv-pedido').textContent = '· pedido ' + ctx.pedido;
 
-    // Pedido que hoje só existe na prescrição do PEP: ao agendar, o SGA também
+    // Pedido que hoje só existe na prescrição do PEP: ao agendar, o SGI também
     // gera o pedido no MV e o amarra ao item prescrito. Quem opera precisa
     // saber disso — é o passo que faz o exame existir para o setor.
     carregarAgendaDoPaciente();

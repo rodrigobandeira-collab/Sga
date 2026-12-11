@@ -22,6 +22,23 @@ mesmo INSERT da tela do MV (app/utils/mv_opme.py). Sem aviso, o pedido fica
 tentativa automática ao abrir o pedido). Gravação travada por
 SGC_OPME_ESCRITA_MV; no modo treinamento, sempre liberada.
 
+Autorização do convênio
+-----------------------
+Correndo ao lado da logística, cada pedido tem a sua AUTORIZAÇÃO no convênio
+(AutEtapa): A pedir → Pedida/em análise → Exigência → Autorizada | Parcial |
+Negada (ou "Não precisa autorizar"). A guia de OPME é outra guia do convênio,
+com número próprio (AutGuia) e documentos próprios: os anexos do pedido se
+dividem em "autorizacao" (o que vai para o convênio) e "setor" (cotação, nota,
+etiqueta) e não se misturam com os anexos da solicitação. Menu: Autorização de
+OPME (/opme/autorizacao).
+
+Em alguns convênios (IRH Sassepe, cód. 39 — SGC_OPME_APOS_CIRURGIA_CONVENIOS)
+o OPME só pode ser pedido depois que a cirurgia estiver autorizada: até lá o
+pedido aparece como "Aguardando cirurgia" e o botão de pedir fica travado.
+
+O pedido pode ser aberto sem itens, só para MARCAR que a solicitação tem OPME;
+os itens entram depois, na tela do pedido.
+
 Módulos: Opme (abrir e acompanhar — orientadores) e OpmeSetor (atender:
 mudar etapa, situação dos itens, enviar ao MV).
 """
@@ -59,6 +76,70 @@ SITUACOES_ITEM = {
     "recebido": "Recebido",
     "indisponivel": "Indisponível",
 }
+
+# Autorização do OPME no convênio (independente da etapa da logística).
+AUT_ETAPAS = [
+    ("a_pedir", "A pedir", "fa-hourglass-start"),
+    ("em_analise", "Pedida / em análise", "fa-paper-plane"),
+    ("exigencia", "Exigência", "fa-triangle-exclamation"),
+    ("autorizada", "Autorizada", "fa-circle-check"),
+    ("parcial", "Autorizada parcialmente", "fa-circle-half-stroke"),
+    ("negada", "Negada", "fa-circle-xmark"),
+    ("nao_precisa", "Não precisa autorizar", "fa-minus"),
+]
+NOME_AUT = {e[0]: e[1] for e in AUT_ETAPAS}
+NOME_AUT["aguardando"] = "Aguardando cirurgia autorizada"   # a_pedir travado pela regra do convênio
+# Etapas do SGA em que a cirurgia já está autorizada (ou adiante).
+CIRURGIA_AUTORIZADA = {9, 10, 12, 13, 14, 15, 19, 20}
+CATEGORIAS_ANEXO = {"autorizacao": "Documentos para o convênio", "setor": "Do setor (cotação, nota, etiqueta)"}
+
+
+def convenios_apos_cirurgia():
+    """Convênios em que o OPME só é pedido com a cirurgia autorizada."""
+    txt = os.getenv("SGC_OPME_APOS_CIRURGIA_CONVENIOS", "39")
+    return {int(x) for x in txt.replace(";", ",").split(",") if x.strip().isdigit()}
+
+
+def situacao_cirurgia(cur, sids):
+    """{SolicitacaoID: {"status", "status_nome", "convenio"}} — etapa atual da guia no SGA."""
+    sids = [x for x in sids if x]
+    if not sids:
+        return {}
+    ph = ",".join(["%s"] * len(sids))
+    cur.execute(f"""SELECT a.SolicitacaoID, a.StatusID, st.StatusNome
+                      FROM autorizacao a LEFT JOIN statusautorizacao st ON st.StatusID = a.StatusID
+                     WHERE a.SolicitacaoID IN ({ph})""", sids)
+    out = {r["SolicitacaoID"]: {"status": r["StatusID"], "status_nome": r["StatusNome"] or ""} for r in cur.fetchall()}
+    cur.execute(f"SELECT SolicitacaoID, MAX(ConvenioCod) c FROM solicitacoes WHERE SolicitacaoID IN ({ph}) GROUP BY SolicitacaoID", sids)
+    for r in cur.fetchall():
+        out.setdefault(r["SolicitacaoID"], {"status": None, "status_nome": ""})["convenio"] = r["c"]
+    # IRH: a SP/SADT já autorizada no portal (a guia espera o OPME para ir a Autorizada) libera pedir o OPME.
+    from app.utils import sassepe_auto
+    for sid in sassepe_auto.sp_autorizada(cur, list(out)):
+        out[sid]["sp_autorizada"] = True
+    return out
+
+
+def bloqueio_pedir(sit):
+    """Texto do motivo quando o OPME ainda não pode ser pedido ao convênio; None se pode."""
+    sit = sit or {}
+    try:
+        conv = int(sit.get("convenio"))
+    except (TypeError, ValueError):
+        return None
+    if conv in convenios_apos_cirurgia() and sit.get("status") not in CIRURGIA_AUTORIZADA and not sit.get("sp_autorizada"):
+        return (f"Neste convênio o OPME só pode ser pedido com a cirurgia autorizada "
+                f"(etapa atual da cirurgia: {sit.get('status_nome') or 'desconhecida'}).")
+    return None
+
+
+def aut_exibida(p, sit):
+    """Etapa de autorização para a tela: 'a_pedir' vira 'aguardando' quando a regra trava."""
+    e = p.get("AutEtapa") or "a_pedir"
+    if e == "a_pedir" and bloqueio_pedir(sit):
+        return "aguardando"
+    return e
+
 
 EXT_ANEXO = {"pdf", "png", "jpg", "jpeg", "gif", "webp", "doc", "docx", "xls", "xlsx", "txt"}
 
@@ -137,6 +218,18 @@ def garantir_tabelas(cur):
             Quando      DATETIME NOT NULL,
             INDEX idx_pedido (PedidoID)
         ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+    cur.execute("SHOW COLUMNS FROM opme_pedido LIKE 'AutEtapa'")
+    if not cur.fetchall():
+        cur.execute("""ALTER TABLE opme_pedido
+                         ADD COLUMN AutEtapa  VARCHAR(20)  NOT NULL DEFAULT 'a_pedir',
+                         ADD COLUMN AutDesde  DATETIME     NULL,
+                         ADD COLUMN AutGuia   VARCHAR(40)  NULL,
+                         ADD COLUMN AutNumero VARCHAR(40)  NULL,
+                         ADD COLUMN AutMotivo VARCHAR(500) NULL,
+                         ADD INDEX idx_aut (AutEtapa)""")
+    cur.execute("SHOW COLUMNS FROM opme_anexo LIKE 'Categoria'")
+    if not cur.fetchall():
+        cur.execute("ALTER TABLE opme_anexo ADD COLUMN Categoria VARCHAR(20) NOT NULL DEFAULT 'setor'")
 
 
 def _db():
@@ -219,6 +312,9 @@ def _enviar_mv(cur, p, automatico=False):
         return None
     if not p.get("CdAviso"):
         return "A solicitação ainda não tem aviso de cirurgia no MV."
+    cur.execute("SELECT COUNT(*) n FROM opme_item WHERE PedidoID=%s", (p["PedidoID"],))
+    if not cur.fetchone()["n"]:
+        return None if automatico else "O pedido ainda não tem itens."
     cur.execute("SELECT * FROM opme_item WHERE PedidoID=%s AND CdItAvProdutos IS NULL", (p["PedidoID"],))
     faltam = cur.fetchall()
     if not faltam:
@@ -343,6 +439,27 @@ def quadro():
                            total=len(pedidos), atrasados=sum(1 for p in pedidos if p["atrasado"]))
 
 
+def _validar_itens(itens):
+    """Normaliza a lista vinda da tela; devolve (itens, erro)."""
+    itens = [i for i in (itens or []) if str(i.get("descricao") or "").strip()]
+    for i in itens:
+        try:
+            i["quantidade"] = max(float(str(i.get("quantidade") or 1).replace(",", ".")), 0.01)
+        except ValueError:
+            return None, f"Quantidade inválida em {i['descricao']}."
+    return itens, None
+
+
+def _inserir_itens(cur, pid, itens):
+    for i in itens:
+        cur.execute("""INSERT INTO opme_item (PedidoID, CdProduto, Descricao, Quantidade, Fornecedor,
+                           Observacao, AtualizadoEm) VALUES (%s,%s,%s,%s,%s,%s,NOW())""",
+                    (pid, int(i["cd_produto"]) if str(i.get("cd_produto") or "").isdigit() else None,
+                     str(i["descricao"]).strip()[:255], i["quantidade"],
+                     (i.get("fornecedor") or "").strip()[:150] or None,
+                     (i.get("observacao") or "").strip()[:500] or None))
+
+
 # --------------------------------------------------------------------------
 # Novo pedido
 # --------------------------------------------------------------------------
@@ -365,38 +482,33 @@ def novo():
                 return jsonify(ok=False, erro="Escolha a solicitação do paciente."), 400
             d = request.get_json(silent=True) or {}
             itens = [i for i in (d.get("itens") or []) if str(i.get("descricao") or "").strip()]
-            if not itens:
-                return jsonify(ok=False, erro="Inclua pelo menos um item."), 400
-            for i in itens:
-                try:
-                    i["quantidade"] = max(float(str(i.get("quantidade") or 1).replace(",", ".")), 0.01)
-                except ValueError:
-                    return jsonify(ok=False, erro=f"Quantidade inválida em {i['descricao']}."), 400
+            # Sem itens = só marcar que a solicitação tem OPME; os itens entram depois.
+            if not itens and not d.get("so_marcar"):
+                return jsonify(ok=False, erro="Inclua pelo menos um item (ou use “Só marcar que tem OPME”)."), 400
+            itens, erro = _validar_itens(itens)
+            if erro:
+                return jsonify(ok=False, erro=erro), 400
             uid, nome = _usuario()
             aviso = _aviso_int(sol.get("CirurgiaISN"))
             data = sol.get("DataCirurgia")
             cur.execute("""
                 INSERT INTO opme_pedido (SolicitacaoID, CdPaciente, PacienteNome, MedicoNome, ConvenioNome,
                     Procedimento, DataCirurgia, CdAviso, Etapa, EtapaDesde, Urgente, Observacao,
-                    CriadoPorID, CriadoPorNome, CriadoEm, AtualizadoEm, MvStatus)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'novo',NOW(),%s,%s,%s,%s,NOW(),NOW(),%s)""",
+                    CriadoPorID, CriadoPorNome, CriadoEm, AtualizadoEm, MvStatus, AutEtapa, AutDesde)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'novo',NOW(),%s,%s,%s,%s,NOW(),NOW(),%s,'a_pedir',NOW())""",
                         (sol["SolicitacaoID"], sol.get("PacienteID"), sol.get("PacienteNome"), sol.get("MedicoNome"),
                          sol.get("ConvenioNome"), (sol.get("Procedimento") or "")[:600],
                          data.date() if isinstance(data, datetime) else data, aviso,
                          1 if d.get("urgente") else 0, (d.get("observacao") or "").strip() or None,
                          uid, nome, "pendente" if aviso else "sem_aviso"))
             pid = cur.lastrowid
-            for i in itens:
-                cur.execute("""INSERT INTO opme_item (PedidoID, CdProduto, Descricao, Quantidade, Fornecedor,
-                                   Observacao, AtualizadoEm) VALUES (%s,%s,%s,%s,%s,%s,NOW())""",
-                            (pid, int(i["cd_produto"]) if str(i.get("cd_produto") or "").isdigit() else None,
-                             str(i["descricao"]).strip()[:255], i["quantidade"],
-                             (i.get("fornecedor") or "").strip()[:150] or None,
-                             (i.get("observacao") or "").strip()[:500] or None))
-            _evento(cur, pid, "criado", (d.get("observacao") or "").strip() or None, para="novo")
+            _inserir_itens(cur, pid, itens)
+            _evento(cur, pid, "criado", ((d.get("observacao") or "").strip()
+                                         or ("Marcado que a solicitação tem OPME; itens a definir." if not itens else None)),
+                    para="novo")
             c.commit()
             msg = None
-            if aviso:
+            if aviso and itens:
                 cur.execute("SELECT * FROM opme_pedido WHERE PedidoID=%s", (pid,))
                 msg = _enviar_mv(cur, cur.fetchone(), automatico=True)
                 c.commit()
@@ -486,6 +598,7 @@ def pedido(pedido_id):
         cur.execute("""SELECT st.StatusNome FROM autorizacao a LEFT JOIN statusautorizacao st ON st.StatusID=a.StatusID
                         WHERE a.SolicitacaoID=%s LIMIT 1""", (p["SolicitacaoID"],))
         etapa_sol = (cur.fetchone() or {}).get("StatusNome") or ""
+        sit = situacao_cirurgia(cur, [p["SolicitacaoID"]]).get(p["SolicitacaoID"])
     finally:
         cur.close(); c.close()
 
@@ -515,6 +628,8 @@ def pedido(pedido_id):
         dias=_dias_para(p["DataCirurgia"]), aviso_mv=aviso_mv, outros_no_aviso=outros_no_aviso,
         erro_mv=erro_mv, escrita_mv=mv_opme.escrita_habilitada(),
         compras=sorted(compras.values(), key=lambda s: s["cod"]) if compras else [],
+        aut_etapas=AUT_ETAPAS, nome_aut=NOME_AUT, aut=aut_exibida(p, sit), bloqueio=bloqueio_pedir(sit),
+        categorias=CATEGORIAS_ANEXO,
         pode_cancelar=_e_setor() or p["CriadoPorID"] == session.get("usuario_id"))
 
 
@@ -748,6 +863,7 @@ def _pasta_anexos(pedido_id):
 @perfil_required("Opme", "OpmeSetor")
 def anexar(pedido_id):
     arqs = request.files.getlist("arquivos")
+    categoria = request.form.get("categoria") if request.form.get("categoria") in CATEGORIAS_ANEXO else "setor"
     if not arqs:
         return jsonify(ok=False, erro="Escolha o arquivo."), 400
     c, cur = _db()
@@ -763,11 +879,11 @@ def anexar(pedido_id):
                 return jsonify(ok=False, erro=f"Tipo de arquivo não aceito: {nome or '?'}"), 400
             destino = os.path.join(pasta, f"{uuid.uuid4().hex}.{ext}")
             f.save(destino)
-            cur.execute("""INSERT INTO opme_anexo (PedidoID, Nome, Arquivo, Tamanho, UsuarioNome, Quando)
-                           VALUES (%s,%s,%s,%s,%s,NOW())""",
-                        (pedido_id, nome[:255], destino, os.path.getsize(destino), nome_usuario))
+            cur.execute("""INSERT INTO opme_anexo (PedidoID, Nome, Arquivo, Tamanho, UsuarioNome, Quando, Categoria)
+                           VALUES (%s,%s,%s,%s,%s,NOW(),%s)""",
+                        (pedido_id, nome[:255], destino, os.path.getsize(destino), nome_usuario, categoria))
             n += 1
-        _evento(cur, pedido_id, "anexo", f"{n} anexo(s): " + ", ".join(os.path.basename(f.filename) for f in arqs))
+        _evento(cur, pedido_id, "anexo", f"{n} anexo(s) em “{CATEGORIAS_ANEXO[categoria]}”: " + ", ".join(os.path.basename(f.filename) for f in arqs))
         c.commit()
     finally:
         cur.close(); c.close()
@@ -794,19 +910,202 @@ def ver_anexo(anexo_id):
 
 
 # --------------------------------------------------------------------------
+# Autorização do OPME no convênio
+# --------------------------------------------------------------------------
+ABAS_AUT = ["aguardando", "a_pedir", "em_analise", "exigencia", "autorizada", "parcial", "negada", "nao_precisa"]
+
+
+@bp.route("/autorizacao")
+@login_required
+@perfil_required("Opme", "OpmeSetor")
+def autorizacao():
+    """Fluxo de autorização dos OPME: uma aba por etapa da autorização no
+    convênio (a logística do setor segue no quadro)."""
+    aba = request.args.get("aut") or ""
+    q = (request.args.get("q") or "").strip()
+    convenio = (request.args.get("convenio") or "").strip()
+    c, cur = _db()
+    try:
+        onde, par = ["p.Etapa <> 'cancelado'"], []
+        if q:
+            onde.append("(p.PacienteNome LIKE %s OR p.SolicitacaoID LIKE %s OR p.MedicoNome LIKE %s "
+                        "OR p.CdPaciente = %s OR CAST(p.PedidoID AS CHAR) = %s OR p.AutGuia LIKE %s OR p.AutNumero LIKE %s)")
+            par += [f"%{q}%", f"%{q}%", f"%{q}%", q, q.lstrip("#"), f"%{q}%", f"%{q}%"]
+        if convenio:
+            onde.append("p.ConvenioNome = %s"); par.append(convenio)
+        cur.execute(f"""
+            SELECT p.*,
+                   (SELECT GROUP_CONCAT(CONCAT(TRIM(TRAILING '.00' FROM i.Quantidade), '× ', i.Descricao)
+                           ORDER BY i.ItemID SEPARATOR ' · ') FROM opme_item i WHERE i.PedidoID = p.PedidoID) Itens,
+                   (SELECT COUNT(*) FROM opme_anexo a WHERE a.PedidoID = p.PedidoID AND a.Categoria = 'autorizacao') DocsConvenio
+              FROM opme_pedido p WHERE {' AND '.join(onde)}
+             ORDER BY p.DataCirurgia IS NULL, p.DataCirurgia, p.AutDesde, p.CriadoEm LIMIT 1000""", par)
+        todos = cur.fetchall()
+        sit = situacao_cirurgia(cur, list({p["SolicitacaoID"] for p in todos}))
+        cur.execute("SELECT DISTINCT ConvenioNome FROM opme_pedido WHERE ConvenioNome IS NOT NULL ORDER BY ConvenioNome")
+        convenios = [r["ConvenioNome"] for r in cur.fetchall()]
+    finally:
+        cur.close(); c.close()
+    contagem = {k: 0 for k in ABAS_AUT}
+    for p in todos:
+        s_ = sit.get(p["SolicitacaoID"]) or {}
+        p["aut"] = aut_exibida(p, s_)
+        p["cirurgia"] = s_.get("status_nome") or ""
+        p["cirurgia_ok"] = s_.get("status") in CIRURGIA_AUTORIZADA
+        p["bloqueio"] = bloqueio_pedir(s_)
+        p["dias"] = _dias_para(p["DataCirurgia"])
+        desde = p.get("AutDesde") or p.get("CriadoEm")
+        p["parado"] = (datetime.now() - desde).days if desde else None
+        contagem[p["aut"]] = contagem.get(p["aut"], 0) + 1
+    # Como no Fluxo de Autorização: abre uma etapa por vez; sem escolha, a
+    # primeira do caminho que tem pedido.
+    if aba not in ABAS_AUT:
+        aba = next((k for k in ABAS_AUT if contagem.get(k)), "a_pedir")
+    pedidos = [p for p in todos if p["aut"] == aba]
+    view = "table" if request.args.get("view") == "table" else "cards"
+    return render_template("opme/autorizacao.html", pedidos=pedidos, contagem=contagem, aba=aba, q=q,
+                           abas=ABAS_AUT, nome_aut=NOME_AUT, nome_etapa=NOME_ETAPA, convenios=convenios,
+                           convenio=convenio, total=len(todos), view=view, aut_etapas=AUT_ETAPAS,
+                           em_aberto=sum(contagem.get(k, 0) for k in ("aguardando", "a_pedir", "em_analise", "exigencia")))
+
+
+@bp.route("/<int:pedido_id>/autorizacao", methods=["POST"])
+@login_required
+@perfil_required("Opme", "OpmeSetor")
+def mudar_autorizacao(pedido_id):
+    d = request.get_json(silent=True) or {}
+    para = d.get("etapa")
+    guia = (d.get("guia") or "").strip()[:40]
+    numero = (d.get("numero") or "").strip()[:40]
+    motivo = (d.get("motivo") or "").strip()[:500]
+    if para not in NOME_AUT or para == "aguardando":
+        return jsonify(ok=False, erro="Etapa de autorização inválida."), 400
+    c, cur = _db()
+    try:
+        p = _carregar(cur, pedido_id)
+        if p["Etapa"] == "cancelado":
+            return jsonify(ok=False, erro="Pedido cancelado."), 400
+        de = p.get("AutEtapa") or "a_pedir"
+        if para in ("em_analise", "exigencia", "autorizada", "parcial", "negada") and de in ("a_pedir", "nao_precisa"):
+            trava = bloqueio_pedir(situacao_cirurgia(cur, [p["SolicitacaoID"]]).get(p["SolicitacaoID"]))
+            if trava:
+                return jsonify(ok=False, erro=trava), 409
+        if para == "em_analise" and not (guia or p.get("AutGuia")):
+            return jsonify(ok=False, erro="Informe o nº da guia de OPME no convênio."), 400
+        if para in ("negada", "exigencia", "parcial") and not motivo:
+            return jsonify(ok=False, erro="Diga o motivo informado pelo convênio."), 400
+        if para in ("autorizada", "parcial") and not (numero or guia or p.get("AutNumero") or p.get("AutGuia")):
+            return jsonify(ok=False, erro="Informe o nº da autorização (ou da guia)."), 400
+        if para == de and not (guia or numero or motivo):
+            return jsonify(ok=True)
+        mud = {"AutEtapa": para, "AutMotivo": motivo or (p.get("AutMotivo") if para == de else None)}
+        if para != de:
+            mud["AutDesde"] = datetime.now()
+        if guia:
+            mud["AutGuia"] = guia
+        if numero:
+            mud["AutNumero"] = numero
+        elif para in ("autorizada", "parcial") and not p.get("AutNumero"):
+            mud["AutNumero"] = guia or p.get("AutGuia")
+        cur.execute(f"UPDATE opme_pedido SET {', '.join(k + '=%s' for k in mud)}, AtualizadoEm=NOW() WHERE PedidoID=%s",
+                    (*mud.values(), pedido_id))
+        partes = [f"Autorização no convênio: {NOME_AUT.get(de, de)} → {NOME_AUT[para]}"]
+        if guia:
+            partes.append(f"guia {guia}")
+        if numero:
+            partes.append(f"autorização {numero}")
+        if motivo:
+            partes.append(f"motivo: {motivo}")
+        _evento(cur, pedido_id, "autorizacao", " · ".join(partes) + ".")
+        c.commit()
+    finally:
+        cur.close(); c.close()
+    return jsonify(ok=True)
+
+
+@bp.route("/<int:pedido_id>/itens", methods=["POST"])
+@login_required
+@perfil_required("Opme", "OpmeSetor")
+def adicionar_itens(pedido_id):
+    """Itens que entram depois (pedido aberto só para marcar que tem OPME)."""
+    itens, erro = _validar_itens((request.get_json(silent=True) or {}).get("itens"))
+    if erro:
+        return jsonify(ok=False, erro=erro), 400
+    if not itens:
+        return jsonify(ok=False, erro="Inclua pelo menos um item."), 400
+    c, cur = _db()
+    try:
+        p = _carregar(cur, pedido_id)
+        if p["Etapa"] in ("cancelado", "concluido"):
+            return jsonify(ok=False, erro="Pedido encerrado."), 400
+        _inserir_itens(cur, pedido_id, itens)
+        _evento(cur, pedido_id, "item", f"{len(itens)} item(ns) incluído(s): "
+                + ", ".join(f"{i['quantidade']:g}× {i['descricao']}" for i in itens))
+        cur.execute("UPDATE opme_pedido SET AtualizadoEm=NOW() WHERE PedidoID=%s", (pedido_id,))
+        if p.get("CdAviso") and p["MvStatus"] == "gravado":
+            cur.execute("UPDATE opme_pedido SET MvStatus='pendente' WHERE PedidoID=%s", (pedido_id,))
+            p["MvStatus"] = "pendente"
+        c.commit()
+        if p.get("CdAviso"):
+            _enviar_mv(cur, _carregar(cur, pedido_id), automatico=True)
+            c.commit()
+    finally:
+        cur.close(); c.close()
+    return jsonify(ok=True)
+
+
+# --------------------------------------------------------------------------
 # Para outras telas (card da solicitação, mapa, equipe)
 # --------------------------------------------------------------------------
+def abrir_da_solicitacao(cur, sid, itens=None, observacao=None, urgente=False, origem="pedido completo"):
+    """Abre o pedido de OPME de uma solicitação vinda de outra tela (pedido
+    completo: "Possui OPME? Sim"). Sem itens, fica só marcado que tem OPME.
+    Não abre outro se a solicitação já tem pedido vivo: devolve o existente.
+    Não faz commit."""
+    garantir_tabelas(cur)
+    cur.execute("SELECT PedidoID FROM opme_pedido WHERE SolicitacaoID=%s AND Etapa <> 'cancelado' ORDER BY PedidoID DESC LIMIT 1",
+                (sid,))
+    ja = cur.fetchone()
+    if ja:
+        return ja["PedidoID"], False
+    sol = _dados_solicitacao(cur, sid)
+    if not sol:
+        return None, False
+    itens, erro = _validar_itens(itens)
+    if erro:
+        raise ValueError(erro)
+    uid, nome = _usuario()
+    aviso = _aviso_int(sol.get("CirurgiaISN"))
+    data = sol.get("DataCirurgia")
+    cur.execute("""
+        INSERT INTO opme_pedido (SolicitacaoID, CdPaciente, PacienteNome, MedicoNome, ConvenioNome,
+            Procedimento, DataCirurgia, CdAviso, Etapa, EtapaDesde, Urgente, Observacao,
+            CriadoPorID, CriadoPorNome, CriadoEm, AtualizadoEm, MvStatus, AutEtapa, AutDesde)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'novo',NOW(),%s,%s,%s,%s,NOW(),NOW(),%s,'a_pedir',NOW())""",
+                (sid, sol.get("PacienteID"), sol.get("PacienteNome"), sol.get("MedicoNome"), sol.get("ConvenioNome"),
+                 (sol.get("Procedimento") or "")[:600], data.date() if isinstance(data, datetime) else data, aviso,
+                 1 if urgente else 0, (observacao or "").strip() or None, uid, nome, "pendente" if aviso else "sem_aviso"))
+    pid = cur.lastrowid
+    _inserir_itens(cur, pid, itens)
+    _evento(cur, pid, "criado", f"Aberto pelo {origem}" + (f" com {len(itens)} item(ns)." if itens else "; itens a definir."),
+            para="novo")
+    return pid, True
+
 def resumo_por_solicitacao(cur, sids):
     """{SolicitacaoID: {"id", "etapa", "etapa_nome"}} do pedido mais recente."""
     sids = [s for s in sids if s]
     if not sids:
         return {}
     garantir_tabelas(cur)
-    cur.execute(f"""SELECT PedidoID, SolicitacaoID, Etapa FROM opme_pedido
-                     WHERE SolicitacaoID IN ({','.join(['%s'] * len(sids))})
+    cur.execute(f"""SELECT PedidoID, SolicitacaoID, Etapa, AutEtapa FROM opme_pedido
+                     WHERE SolicitacaoID IN ({','.join(['%s'] * len(sids))}) AND Etapa <> 'cancelado'
                      ORDER BY PedidoID""", list(sids))
+    linhas = cur.fetchall()
+    sit = situacao_cirurgia(cur, list({r["SolicitacaoID"] for r in linhas}))
     out = {}
-    for r in cur.fetchall():
-        out[r["SolicitacaoID"]] = {"id": r["PedidoID"], "etapa": r["Etapa"],
-                                   "etapa_nome": NOME_ETAPA.get(r["Etapa"], r["Etapa"])}
+    for r in linhas:
+        aut = aut_exibida(r, sit.get(r["SolicitacaoID"]))
+        out[r["SolicitacaoID"]] = {"id": r["PedidoID"], "etapa": r["Etapa"], "aut": aut, "aut_nome": NOME_AUT.get(aut, aut),
+                                   # O card mostra "OPME: <etapa>": leva junto a autorização no convênio.
+                                   "etapa_nome": f"{NOME_ETAPA.get(r['Etapa'], r['Etapa'])} · convênio: {NOME_AUT.get(aut, aut).lower()}"}
     return out

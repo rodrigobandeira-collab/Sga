@@ -1,8 +1,8 @@
 {% extends "base_sga.html" %}
 {% set active = 'opme' %}
-{% block title %}Pedido de OPME #{{ p.PedidoID }} · SGA Max Day{% endblock %}
+{% block title %}Pedido de OPME #{{ p.PedidoID }} · SGI Saúde Integrada{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-opme.css', v='20261112c') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-opme.css', v='20261204a') }}">
 {% endblock %}
 
 {% macro qt(v) %}{{ (v|float)|int if (v|float) == ((v|float)|int) else v }}{% endmacro %}
@@ -15,13 +15,14 @@
         <h1 class="page-title">Pedido de OPME #{{ p.PedidoID }}</h1>
         <span class="op-etapa op-etapa--{{ p.Etapa }}">{{ nome_etapa[p.Etapa] }}</span>
         {% if p.Urgente %}<span class="op-chip op-chip--urgente">Urgente</span>{% endif %}
+        <span class="op-aut op-aut--{{ aut }}" title="Autorização do OPME no convênio">Convênio: {{ nome_aut[aut] }}</span>
       </div>
       <div class="page-counters">
         <span>Aberto por {{ p.CriadoPorNome }} em {{ p.CriadoEm.strftime('%d/%m/%Y %H:%M') }}</span><span class="sep"></span>
         <span>nesta etapa desde {{ p.EtapaDesde.strftime('%d/%m %H:%M') }}</span>
       </div>
     </div>
-    <div class="page-actions"><a class="btn" href="{{ url_for('opme.fila') }}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Fila</a></div>
+    <div class="page-actions"><a class="btn" href="{{ url_for('opme.autorizacao') }}"><i class="fa-solid fa-file-shield" aria-hidden="true"></i> Autorização de OPME</a><a class="btn" href="{{ url_for('opme.fila') }}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Fila</a></div>
   </div>
 </header>
 {% endblock %}
@@ -33,7 +34,7 @@
       <h2>Paciente e cirurgia</h2>
       <dl class="op-dl">
         <div><dt>Paciente</dt><dd><strong>{{ p.PacienteNome }}</strong> · pront. {{ p.CdPaciente }}</dd></div>
-        <div><dt>Guia (SGA)</dt><dd>{{ p.SolicitacaoID }}{% if etapa_sol %} · {{ etapa_sol }}{% endif %}</dd></div>
+        <div><dt>Guia (SGI)</dt><dd>{{ p.SolicitacaoID }}{% if etapa_sol %} · {{ etapa_sol }}{% endif %}</dd></div>
         <div><dt>Procedimento</dt><dd>{{ p.Procedimento }}</dd></div>
         <div><dt>Médico</dt><dd>{{ p.MedicoNome }}</dd></div>
         <div><dt>Convênio</dt><dd>{{ p.ConvenioNome }}</dd></div>
@@ -73,10 +74,21 @@
               {% else %}<span class="op-sit-txt op-sit-txt--{{ i.Situacao }}">{{ situacoes.get(i.Situacao, i.Situacao) }}</span>{% endif %}
             </td>
           </tr>
+        {% else %}
+          <tr><td colspan="4" class="op-mudo">Itens a definir — a solicitação foi marcada como tendo OPME. Inclua os itens abaixo.</td></tr>
         {% endfor %}
         </tbody>
       </table>
       </div>
+      {% if p.Etapa not in ('cancelado', 'concluido') %}
+      <div class="op-add-item">
+        <label class="op-campo">Incluir item — buscar OPME no cadastro do MV
+          <input type="search" id="opBuscaProd" autocomplete="off" placeholder="Ex.: parafuso, lâmina, âncora — ou o código do produto">
+        </label>
+        <ul class="op-sugestoes" id="opProdLista"></ul>
+        <button type="button" class="btn btn-sm" id="opItemLivre"><i class="fa-solid fa-pen" aria-hidden="true"></i> Item sem cadastro (descrever)</button>
+      </div>
+      {% endif %}
     </section>
 
     <section class="op-card">
@@ -135,7 +147,7 @@
       {% set para_compra = itens | selectattr('CdSolCom', 'none') | list %}
       {% if setor and p.Etapa not in ('cancelado', 'concluido') and para_compra %}
         <div class="op-gerar-compra">
-          <p class="op-mudo">Itens sem estoque: marque e gere a solicitação de compra de OPME no MV (Suprimentos › Compras). O comprador cota e gera a ordem de compra lá; o SGA acompanha a autorização e a entrada da nota sozinho.</p>
+          <p class="op-mudo">Itens sem estoque: marque e gere a solicitação de compra de OPME no MV (Suprimentos › Compras). O comprador cota e gera a ordem de compra lá; o SGI acompanha a autorização e a entrada da nota sozinho.</p>
           <ul class="op-lista">
             {% for i in para_compra %}
               <li><label class="op-chk"><input type="checkbox" class="op-compra-item" value="{{ i.ItemID }}" {{ 'checked' if i.Situacao in ('compra', 'indisponivel') or (i.saldo is none or not i.saldo or i.saldo.total < (i.Quantidade|float)) }} {{ 'disabled' if not i.CdProduto }}>
@@ -152,6 +164,33 @@
   </div>
 
   <div class="op-col op-col--lateral">
+    <section class="op-card" id="opAut">
+      <h2>Autorização no convênio</h2>
+      <p><span class="op-aut op-aut--{{ aut }}">{{ nome_aut[aut] }}</span>
+        {% if p.AutDesde %}<small class="op-mudo">desde {{ p.AutDesde.strftime('%d/%m/%Y %H:%M') }}</small>{% endif %}</p>
+      <dl class="op-dl">
+        <div><dt>Cirurgia no SGI</dt><dd>{{ etapa_sol or '—' }}</dd></div>
+        {% if p.AutGuia %}<div><dt>Guia de OPME</dt><dd>{{ p.AutGuia }}</dd></div>{% endif %}
+        {% if p.AutNumero %}<div><dt>Nº da autorização</dt><dd>{{ p.AutNumero }}</dd></div>{% endif %}
+        {% if p.AutMotivo %}<div><dt>Motivo do convênio</dt><dd>{{ p.AutMotivo }}</dd></div>{% endif %}
+      </dl>
+      {% if bloqueio and aut == 'aguardando' %}<p class="op-aviso">{{ bloqueio }}</p>{% endif %}
+      {% if p.Etapa != 'cancelado' %}
+        <div class="op-aut-campos">
+          <label class="op-campo">Nº da guia de OPME<input type="text" id="opAutGuia" value="{{ p.AutGuia or '' }}" maxlength="40"></label>
+          <label class="op-campo">Nº da autorização<input type="text" id="opAutNumero" value="{{ p.AutNumero or '' }}" maxlength="40"></label>
+        </div>
+        <label class="op-campo">Motivo / observação do convênio
+          <textarea id="opAutMotivo" rows="2" placeholder="Obrigatório em exigência, negada e parcial"></textarea></label>
+        <div class="op-etapas-btn">
+          {% for k, nome, ic in aut_etapas if k != (p.AutEtapa or 'a_pedir') %}
+            {% set travado = bloqueio and k in ('em_analise', 'exigencia', 'autorizada', 'parcial', 'negada') and (p.AutEtapa or 'a_pedir') in ('a_pedir', 'nao_precisa') %}
+            <button type="button" class="btn btn-sm op-aut-mover" data-etapa="{{ k }}" {% if travado %}disabled title="{{ bloqueio }}"{% endif %}><i class="fa-solid {{ ic }}" aria-hidden="true"></i> {{ 'Pedido ao convênio' if k == 'em_analise' else nome }}</button>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </section>
+
     {% if setor and p.Etapa not in ('cancelado', 'concluido') %}
     <section class="op-card">
       <h2>Atender</h2>
@@ -184,14 +223,20 @@
       </ol>
     </section>
 
-    <section class="op-card">
-      <h2>Anexos</h2>
-      <ul class="op-lista">
-        {% for a in anexos %}<li><a href="{{ url_for('opme.ver_anexo', anexo_id=a.AnexoID) }}" target="_blank" rel="noopener"><i class="fa-regular fa-file" aria-hidden="true"></i> {{ a.Nome }}</a> <small>{{ a.UsuarioNome }} · {{ a.Quando.strftime('%d/%m %H:%M') }}</small></li>
-        {% else %}<li class="op-mudo">Nenhum anexo (cotação, nota, etiqueta...).</li>{% endfor %}
-      </ul>
-      <label class="btn btn-sm"><i class="fa-solid fa-paperclip" aria-hidden="true"></i> Anexar
-        <input type="file" id="opArquivos" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.txt"></label>
+    <section class="op-card" id="opAnexos">
+      <h2>Anexos do OPME</h2>
+      <p class="op-mudo">Ficam no pedido de OPME, separados dos anexos da solicitação.</p>
+      {% for cat, rotulo in categorias.items() %}
+      <div class="op-anexos-grupo">
+        <h3>{{ rotulo }}</h3>
+        <ul class="op-lista">
+          {% for a in anexos if (a.Categoria or 'setor') == cat %}<li><a href="{{ url_for('opme.ver_anexo', anexo_id=a.AnexoID) }}" target="_blank" rel="noopener"><i class="fa-regular fa-file" aria-hidden="true"></i> {{ a.Nome }}</a> <small>{{ a.UsuarioNome }} · {{ a.Quando.strftime('%d/%m %H:%M') }}</small></li>
+          {% else %}<li class="op-mudo">{{ 'Nenhum (laudo, justificativa, exames, cotação para o convênio).' if cat == 'autorizacao' else 'Nenhum (cotação, nota, etiqueta...).' }}</li>{% endfor %}
+        </ul>
+        <label class="btn btn-sm"><i class="fa-solid fa-paperclip" aria-hidden="true"></i> Anexar
+          <input type="file" class="op-arquivos" data-categoria="{{ cat }}" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.txt"></label>
+      </div>
+      {% endfor %}
     </section>
 
     {% if pode_cancelar and p.Etapa not in ('cancelado', 'concluido') %}
@@ -203,5 +248,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/opme-pedido.js', v='20261112b') }}"></script>
+<script src="{{ url_for('static', filename='js/opme-pedido.js', v='20261204a') }}"></script>
 {% endblock %}

@@ -63,7 +63,7 @@ def salvar(cur, usuario_id, usuario_mv, ativo, autor):
     garantir(cur)
     usuario_mv = (usuario_mv or "").strip().upper()
     if not str(usuario_id or "").isdigit():
-        return "Escolha o usuário do SGA."
+        return "Escolha o usuário do SGI."
     if not usuario_mv:
         return "Informe o usuário do MV."
     if not mv_usuario.existe_no_mv(usuario_mv):
@@ -84,6 +84,21 @@ def salvar(cur, usuario_id, usuario_mv, ativo, autor):
     return None
 
 
+PERFIL_RECEPCIONISTA = 10
+
+
+def _do_perfil(cur, usuario_id):
+    """Quem tem o perfil Recepcionista e a matrícula do MV no cadastro do usuário já é recepcionista,
+    sem precisar da linha em Configurações › Recepcionistas. Uma linha desativada lá continua barrando."""
+    cur.execute("SELECT 1 FROM recepcionistas WHERE UsuarioID = %s", (int(usuario_id),))
+    if cur.fetchone():
+        return None
+    cur.execute("""SELECT UsuarioID, Nome, UPPER(TRIM(UsuarioMV)) UsuarioMV FROM usuarios
+                    WHERE UsuarioID = %s AND PerfilID = %s AND Ativo = 1
+                      AND COALESCE(TRIM(UsuarioMV), '') <> ''""", (int(usuario_id), PERFIL_RECEPCIONISTA))
+    return cur.fetchone()
+
+
 def do_usuario(cur, usuario_id):
     """{UsuarioID, Nome, UsuarioMV} do recepcionista ativo, ou None."""
     if not usuario_id:
@@ -93,6 +108,8 @@ def do_usuario(cur, usuario_id):
                      LEFT JOIN usuarios u ON u.UsuarioID = r.UsuarioID
                     WHERE r.UsuarioID = %s AND r.Ativo = 1""", (int(usuario_id),))
     r = cur.fetchone()
+    if not r:
+        r = _do_perfil(cur, usuario_id)
     if not r:
         return None
     return {"UsuarioID": _v(r, "UsuarioID", 0), "Nome": _v(r, "Nome", 1), "UsuarioMV": _v(r, "UsuarioMV", 2)}

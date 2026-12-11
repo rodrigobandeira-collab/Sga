@@ -1,7 +1,7 @@
 {% import '_macros/fmt.html' as fmt %}
 {% extends "base.html" %}
 
-{% block title %}Agendar Cirurgia · SGA Max Day{% endblock %}
+{% block title %}Agendar Cirurgia · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/agendar_cirurgia.css') }}">
@@ -62,6 +62,7 @@
 
   .sca-note { display:flex; gap:8px; margin:10px 0 9px; padding:7px 9px; border-radius:6px;
               background:#fbf7ec; border:1px solid #efe2c4; font:400 11px/1.35 'IBM Plex Sans'; color:#6b5a28; }
+  .sca-note--semcad { display:block; margin-top:0; background:#e0f1ff; border-color:#b9dbf7; color:#12609f; font-size:12px; }
   .sca-toggle { display:inline-flex; align-items:center; gap:6px; font:400 11.5px/1 'IBM Plex Sans'; color:#3d4653; cursor:pointer; }
   .sca-toggle input { width:13px; height:13px; }
   .sca-btn-ghost { padding:5px 10px; border-radius:6px; background:#fff; border:1px solid #cfd8e3;
@@ -151,9 +152,17 @@
 
         <div class="sca-card">
           <div class="sca-ctitle">Paciente</div>
+          {% if solicitacao.SemCadastro %}
+          <div class="sca-note sca-note--semcad">
+            <strong>Paciente sem cadastro no MV.</strong> O aviso vai só com nome, sexo, idade
+            ({{ solicitacao.SemCadastro.Idade }} anos, nasc. {{ solicitacao.SemCadastro.Nascimento.strftime('%d/%m/%Y') }}) e telefone,
+            e nada é cadastrado no MV. A recepção cadastra o paciente na admissão e vincula ao aviso;
+            o prontuário entra na guia sozinho.
+          </div>
+          {% endif %}
           <div class="sca-grid sg4">
             <div class="sca-field"><label>Código</label>
-              <input type="text" name="pacienteCodigo" value="{{ solicitacao.PacienteCodigo }}" readonly></div>
+              <input type="text" name="pacienteCodigo" value="{{ solicitacao.PacienteCodigo or '' }}" {% if solicitacao.SemCadastro %}placeholder="sem cadastro"{% endif %} readonly></div>
             <div class="sca-field span3"><label>Paciente <span class="req">*</span></label>
               <input type="text" name="pacienteNome" value="{{ solicitacao.PacienteNome }}" readonly></div>
             <div class="sca-field"><label>Sexo <span class="req">*</span></label>
@@ -165,7 +174,7 @@
             <div class="sca-field"><label>Nome da mãe</label>
               <input type="text" id="mae" name="mae" value="{{ (solicitacao.PacienteMV or {}).mae or '' }}" placeholder="Nome completo da mãe"></div>
           </div>
-          <div class="sca-note">Se o paciente ainda não existir no MV, preencha o cadastro abaixo — ele é criado automaticamente ao enviar.</div>
+          {% if not solicitacao.SemCadastro %}<div class="sca-note">Se o paciente ainda não existir no MV, preencha o cadastro abaixo — ele é criado automaticamente ao enviar.</div>{% endif %}
           <div class="sca-grid sg4">
             <div class="sca-field"><label>CEP</label>
               <input type="text" id="cep" name="cep" value="{{ (solicitacao.PacienteMV or {}).cep or '' }}" maxlength="8" inputmode="numeric" pattern="\d*" placeholder="somente números"></div>
@@ -277,7 +286,8 @@
                   <select name="lateralidadeItem"><option value="">—</option>
                     <option value="D" {% if p.Lado == 'D' %}selected{% endif %}>Direito</option>
                     <option value="E" {% if p.Lado == 'E' %}selected{% endif %}>Esquerdo</option>
-                    <option value="A" {% if p.Lado == 'A' %}selected{% endif %}>Ambos</option></select></div>
+                    <option value="A" {% if p.Lado == 'A' %}selected{% endif %}>Ambos</option>
+                    <option value="N" {% if p.Lado == 'N' %}selected{% endif %}>Não se aplica</option></select></div>
                 <div class="sca-field span3" style="justify-content:flex-end;">
                   <div style="display:flex;gap:16px;align-items:center;height:30px;">
                     <label class="sca-toggle"><input type="checkbox" name="particularItem" value="1"> Particular</label>

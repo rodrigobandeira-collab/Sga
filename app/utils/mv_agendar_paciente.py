@@ -216,6 +216,14 @@ def planos(cd_convenio):
     return [{"cd_con_pla": int(r["CD_CON_PLA"]), "nome": r["NOME"]} for r in linhas]
 
 
+def subplanos(cd_convenio, cd_con_pla):
+    """Subplanos ativos do plano (DBAMV.SUB_PLANO). A maioria dos planos não tem nenhum."""
+    linhas = _fetch("""SELECT CD_SUB_PLANO, TRIM(DS_SUB_PLANO) NOME FROM DBAMV.SUB_PLANO
+                        WHERE CD_CONVENIO = :c AND CD_CON_PLA = :p AND NVL(SN_ATIVO, 'S') = 'S'
+                        ORDER BY TRIM(DS_SUB_PLANO)""", {"c": int(cd_convenio), "p": int(cd_con_pla)})
+    return [{"cd_sub_plano": str(r["CD_SUB_PLANO"]), "nome": r["NOME"] or str(r["CD_SUB_PLANO"])} for r in linhas]
+
+
 def gravar_convenio(cd_paciente, slots, cd_convenio, cd_con_pla):
     """Convênio e plano escolhidos nas vagas que acabaram de ser marcadas. A procedure do MV grava o da carteira mais
     nova (ou nenhum, sem carteira); aqui fica o que a pessoa escolheu. Só nas vagas deste paciente. (ok, mensagem)"""

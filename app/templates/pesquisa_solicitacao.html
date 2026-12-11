@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Pesquisa de Solicitações · SGA Max Day{% endblock %}
+{% block title %}Pesquisa de Solicitações · SGI Saúde Integrada{% endblock %}
 
 {% block content %}
 
 <link rel="stylesheet" href="{{ url_for('static', filename='css/autorizacao.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/pesquisa.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css', v='20261210g') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
 
 <style>
@@ -90,7 +90,7 @@
             <h2>{{ a.PacienteNome }}</h2>
 
             <p><strong>Solicitação:</strong> {{ a.SolicitacaoID }}</p>
-            <p><strong>Prontuário:</strong> {{ a.PacienteID }}</p>
+            <p><strong>Prontuário:</strong> {{ a.PacienteID or 'sem cadastro' }}</p>
 
             <p><strong>Procedimentos:</strong></p>
             <ul>
@@ -181,9 +181,9 @@
 ========================================================== -->
 <script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
 <script src="{{ url_for('static', filename='js/pesquisa_solicitacao.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261019c') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261130b') }}"></script>
 <script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js', v='20261210g') }}"></script>
 <script src="{{ url_for('static', filename='js/modal-vincular-requisicao.js') }}"></script>
 
 {% endblock %}

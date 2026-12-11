@@ -119,7 +119,9 @@
 
   function iniciar() {
     carregar();
-    setInterval(carregar, INTERVALO_MS);
+    // Aba em segundo plano não consulta: quem deixa dez abas do SGI abertas
+    // fazia dez consultas por minuto à toa. Ao voltar para a aba, relê na hora.
+    setInterval(function () { if (!document.hidden) carregar(); }, INTERVALO_MS);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) carregar();
     });
@@ -140,8 +142,12 @@
   if (!foco) return;
 
   function destacar() {
+    // Cirurgia: data-solicitacao; pedido de exame (fila de exames): data-pedido;
+    // tabela densa: a linha com o mesmo número.
+    const f = (window.CSS && CSS.escape) ? CSS.escape(foco) : foco;
     const alvo = document.querySelector(
-      '.card[data-solicitacao="' + foco + '"], .hs-linha[data-id="' + foco + '"]');
+      '.card[data-solicitacao="' + f + '"], .card[data-pedido="' + f + '"], ' +
+      '[data-solicitacao="' + f + '"], [data-pedido="' + f + '"], .hs-linha[data-id="' + f + '"]');
     if (!alvo) return false;
 
     const container = alvo.closest('.cards-container, #cardsContainer, .cards-grid');

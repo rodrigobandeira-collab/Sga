@@ -30,15 +30,17 @@
    cai no login e não consegue mais entrar. Templates recarregam do disco;
    rotas .py só depois do restart. #}
 {% set NAV_CIRURGIA = [
-    {'id': 'solicitacoes', 'modulo': 'Solicitacao',       'label': 'Solicitações',           'icone': 'fa-file-medical',    'url': url_for('solicitacao.solicitacao')},
-    {'id': 'solicitacoes_medico', 'modulo': 'SolicitacoesMedico', 'label': 'Solicitações',      'icone': 'fa-layer-group',     'url': '/secretaria/solicitacoes'},
+    {'id': 'solicitacoes', 'modulo': 'Solicitacao', 'sem_modulos': ['Autorizacao', 'AutorizacaoOrientador'], 'label': 'Solicitações', 'icone': 'fa-file-medical', 'url': url_for('solicitacao.solicitacao')},
+    {'id': 'fluxo_autorizacao', 'modulo': 'SolicitacoesMedico', 'sem_modulos': ['Autorizacao', 'AutorizacaoOrientador'], 'sem_marca': 'MAX DAY HOSPITAL', 'label': 'Fluxo de Autorização', 'icone': 'fa-clipboard-check', 'url': '/fluxo_autorizacao'},
     {'id': 'fluxo_autorizacao', 'modulos': ['Autorizacao', 'AutorizacaoOrientador'], 'label': 'Fluxo de Autorização', 'icone': 'fa-clipboard-check', 'url': '/fluxo_autorizacao'},
+    {'id': 'fluxo_geral', 'modulos': ['Autorizacao', 'AutorizacaoOrientador', 'SolicitacoesMedico'], 'marca': 'MAX DAY HOSPITAL', 'label': 'Fluxo Geral', 'icone': 'fa-diagram-project', 'url': '/fluxo_geral'},
     {'id': 'agenda', 'modulo': 'Agenda',             'label': 'Agenda',                 'icone': 'fa-calendar-days',   'url': url_for('agenda.agenda')},
     {'id': 'equipe_cirurgias', 'modulo': 'EquipeAssistencial', 'label': 'Cirurgias do dia', 'icone': 'fa-user-nurse', 'url': '/equipe/cirurgias'},
     {'id': 'mapa_cirurgico', 'modulo': 'MapaCirurgico',     'label': 'Mapa cirúrgico',         'icone': 'fa-hospital',        'url': '/central/cirurgia'},
     {'id': 'centro_cirurgico', 'modulo': 'CentroCirurgico', 'label': 'Centro cirúrgico do dia', 'icone': 'fa-user-check', 'url': '/central/cirurgia/dia'},
     {'id': 'opme_setor', 'modulo': 'OpmeSetor', 'label': 'Setor de OPME', 'icone': 'fa-boxes-stacked', 'url': '/opme/quadro'},
     {'id': 'opme', 'modulo': 'Opme', 'label': 'Pedidos de OPME', 'icone': 'fa-screwdriver-wrench', 'url': '/opme/?etapa=abertos'},
+    {'id': 'opme_autorizacao', 'modulos': ['Opme', 'OpmeSetor'], 'label': 'Autorização de OPME', 'icone': 'fa-file-shield', 'url': '/opme/autorizacao'},
     {'id': 'quimio', 'modulo': 'QuimioOcular',       'label': 'Tratamento Quimio Ocular', 'icone': 'fa-eye',           'url': '/quimio'},
     {'id': 'orcamentos', 'modulo': 'Orcamentos',         'label': 'Orçamentos',             'icone': 'fa-file-invoice-dollar', 'url': '/orcamento/consulta'},
     {'id': 'creditos', 'modulo': 'Creditos',           'label': 'Créditos (tesouraria)',  'icone': 'fa-money-bill-wave',  'url': '/orcamento/creditos'}
@@ -49,7 +51,10 @@
    Ocultos por decisão de uso — as rotas seguem acessíveis por link direto.
    Autorização e Autorização Orientador viraram um item só, o Fluxo de
    Autorização (as duas listas de etapas somadas, em fases); /autorizacao e
-   /autorizacao_orientador continuam respondendo:
+   /autorizacao_orientador continuam respondendo.
+   "Solicitações" (09/12/2026) virou a etapa Solicitação Recebida do Fluxo: o
+   item some para quem abre o Fluxo (sem_modulos) e fica só para quem não o tem,
+   como o perfil Médico. /solicitacao continua respondendo:
    {'id': 'autorizacao_sus', 'label': 'Autorização SUS', 'url': url_for('autorizacao.autorizacao_sus_orientador')} #}
 
 {% set NAV_EXAMES = [
@@ -71,7 +76,7 @@
      'url': '/agendar-paciente/'}
 ] %}
 
-{# Trocar senha não tem módulo: aparece para todo usuário (auth.trocar_senha).
+{# Minha conta (antes "Trocar senha") não tem módulo: aparece para todo usuário (auth.trocar_senha).
    Caminho literal pelo mesmo motivo de "Todas as solicitações". #}
 {# Convênios e Tipos de anexo saíram desta lista: agora são abas dentro de
    Configurações (partials/tabs_configuracoes.html). O comentário fica aqui
@@ -83,7 +88,8 @@
     {'id': 'historico', 'modulo': 'Historico',     'label': 'Histórico',        'icone': 'fa-clock-rotate-left', 'url': url_for('historico.historico_geral')},
     {'id': 'relatorios', 'modulo': 'Relatorios',    'label': 'Relatórios',       'icone': 'fa-chart-line',        'url': url_for('relatorios.index')},
     {'id': 'configuracoes', 'modulo': 'Configuracoes', 'label': 'Configurações',    'icone': 'fa-gear',              'url': url_for('configuracoes.pagina_configuracoes')},
-    {'id': 'trocar_senha', 'label': 'Trocar senha', 'icone': 'fa-key', 'url': '/trocar_senha'}
+    {'id': 'treinamento', 'modulo': 'Configuracoes', 'label': 'Portal de treinamento', 'icone': 'fa-graduation-cap', 'url': '/treinamento/'},
+    {'id': 'trocar_senha', 'label': 'Minha conta', 'icone': 'fa-user-gear', 'url': '/trocar_senha'}
 ] %}
 
 {# Categoria à mostra: a da tela aberta, quando ela é de uma das duas (link
@@ -118,7 +124,10 @@
 {% set _bloq = telas_bloqueadas if telas_bloqueadas is defined else [] %}
 {% macro itens(lista) -%}
     {% for item in lista if (_mods is none or (not item.modulo and not item.modulos) or item.modulo in _mods
-                             or (item.modulos and (item.modulos | select('in', _mods) | list))) and not (item.tela and item.tela in _bloq) %}
+                             or (item.modulos and (item.modulos | select('in', _mods) | list))) and not (item.tela and item.tela in _bloq)
+                             and not (_mods is not none and item.sem_modulos and (item.sem_modulos | select('in', _mods) | list))
+                             and not (item.marca and item.marca not in (marcas_permitidas or []))
+  and not (item.sem_marca and item.sem_marca in (marcas_permitidas or [])) %}
     <a class="nav-item {% if active is defined and active == item.id %}is-active{% endif %}" href="{{ item.url }}" title="{{ item.label }}"{% if item.nova_aba %} target="_blank" rel="noopener"{% endif %}>
         <i class="fa-solid {{ item.icone }}"></i><span>{{ item.label }}</span>
     </a>
@@ -137,23 +146,23 @@
 {% set _html_sis = itens(NAV_SISTEMA) %}
 {% set _recolhe = menu_recolhido is defined %}
 {# Celular (≤900px): o menu vira gaveta. Esta barra só aparece lá (menu-modo.css)
-   e só nas cascas com .app (SGA e SGC); o base.html antigo tem o próprio botão. #}
+   e só nas cascas com .app (SGI e SGC); o base.html antigo tem o próprio botão. #}
 <div class="nav-movel">
     <button type="button" class="nav-movel__btn" id="navAbrir" aria-controls="sidebar" aria-expanded="false" aria-label="Abrir menu">
         <i class="fa-solid fa-bars" aria-hidden="true"></i>
     </button>
-    <img class="nav-movel__logo" src="{{ url_for('static', filename='img/maxday-logo-horizontal-claro.png') }}"
-         alt="Max Day Hospital" width="120" height="29">
+    <img class="nav-movel__logo" src="{{ url_for('static', filename='img/sgi-saude-logo-claro.svg') }}"
+         alt="SGI Saúde Integrada" width="120" height="25">
 </div>
 <div class="nav-fundo" id="navFundo" hidden></div>
 <aside class="sidebar{% if _mini %} is-mini{% endif %}" id="sidebar">
     <div class="nav-brand sidebar__brand sidebar-logo">
-        {# Logo do Max Day: a versão com o texto em branco, para o fundo escuro do
-           menu; recolhido (mapa cirúrgico), só o símbolo. #}
-        <img class="nav-brand-logo" src="{{ url_for('static', filename='img/maxday-logo-horizontal-claro.png') }}"
-             alt="Max Day Hospital" width="150" height="36">
-        <img class="nav-brand-simbolo" src="{{ url_for('static', filename='img/maxday-simbolo.png') }}"
-             alt="Max Day Hospital" width="34" height="25">
+        {# Logo do SGI Saúde (modelo: Manual da marca SGI): a versão para fundo
+           escuro do menu; recolhido (mapa cirúrgico), só o símbolo. #}
+        <img class="nav-brand-logo" src="{{ url_for('static', filename='img/sgi-saude-logo-claro.svg') }}"
+             alt="SGI Saúde Integrada" width="150" height="31">
+        <img class="nav-brand-simbolo" src="{{ url_for('static', filename='img/sgi-saude-simbolo-fundo-escuro.svg') }}"
+             alt="SGI Saúde Integrada" width="34" height="34">
     </div>
 {% if _recolhe %}
     <button type="button" class="nav-recolher" id="navRecolher"
@@ -209,8 +218,10 @@
     </nav>
 
     <div class="sidebar__user">
-        <span class="avatar">{{ _iniciais }}</span>
-        <span class="grow truncate">{{ _nome }}</span>
+        <a class="sidebar__conta" href="/trocar_senha" title="Minha conta: dados, senha e acesso">
+            <span class="avatar">{{ _iniciais }}</span>
+            <span class="grow truncate">{{ _nome }}</span>
+        </a>
         <a class="btn btn--sm" href="{{ url_for('auth.logout') }}" title="Sair">Sair</a>
     </div>
 </aside>

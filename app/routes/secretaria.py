@@ -47,7 +47,15 @@ def _preparar():
 @login_required
 @perfil_required("SolicitacoesMedico")
 def solicitacoes():
+    from flask import redirect, request, session
     from app.routes import autorizacao as aut
+    from app.utils import fluxo_geral as fg
+    # Secretária do Geral trabalha no Fluxo Geral (mesmas fases do NEOH), só consulta + nova solicitação.
+    # A do Oftalmo, no Fluxo de Autorização (somente leitura + nova solicitação).
+    qs = f"?{request.query_string.decode()}" if request.query_string else ""
+    if fg.MARCA in (session.get("marcas_permitidas") or []):
+        return redirect(url_for("autorizacao.fluxo_geral") + qs)
+    return redirect(url_for("autorizacao.fluxo_autorizacao") + qs)
     _preparar()
     resposta = inspect.unwrap(aut.autorizacao)()
     # A listagem redireciona para si mesma em alguns desvios; aqui a pessoa

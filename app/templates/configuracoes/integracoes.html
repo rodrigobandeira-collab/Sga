@@ -1,0 +1,222 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' %}
+{% set cf_ativa = 'integracoes' %}
+{% block title %}Integrações · SGI Saúde Integrada{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-convenios.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+<style>
+  .itg-lista { display: grid; gap: 16px; }
+  .itg-card { background: var(--surface, #fff); border: 1px solid var(--border, #e3e6ea); border-radius: 12px; overflow: hidden; }
+  .itg-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 14px 18px;
+              border-bottom: 1px solid var(--border, #e3e6ea); }
+  .itg-topo h2 { margin: 0; font-size: 15px; }
+  .itg-sub { font-size: 12px; color: var(--label, #6b7480); margin-top: 2px; }
+  .itg-selo { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .itg-selo--tela { background: #e3f5e9; color: #1f6b3a; }
+  .itg-selo--env { background: #fff3d6; color: #8a5a00; }
+  .itg-selo--nada { background: #fde2e1; color: #af2c1f; }
+  .itg-corpo { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.3fr); gap: 0; }
+  .itg-bloco { padding: 14px 18px; }
+  .itg-bloco + .itg-bloco { border-left: 1px solid var(--border, #e3e6ea); }
+  .itg-bloco h3 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--label, #6b7480); }
+  .itg-campo { margin-bottom: 10px; }
+  .itg-campo label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+  .itg-campo input { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--border, #d6dae0); border-radius: 7px; font: inherit; }
+  .itg-senha { display: flex; gap: 6px; }
+  .itg-senha input { flex: 1; }
+  .itg-acoes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .itg-msg { font-size: 12.5px; margin-top: 8px; }
+  .itg-msg--ok { color: #1f6b3a; } .itg-msg--erro { color: #af2c1f; }
+  .itg-op { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid #f0f1f3; }
+  .itg-op:first-of-type { border-top: 0; padding-top: 0; }
+  .itg-op__txt { flex: 1; }
+  .itg-op__rot { font-size: 13px; font-weight: 600; }
+  .itg-op__desc { font-size: 12px; color: var(--label, #6b7480); margin-top: 2px; }
+  .itg-op__meta { font-size: 11px; color: #8a929c; margin-top: 3px; }
+  .itg-sem { font-size: 12.5px; color: var(--label, #6b7480); }
+  .itg-novo { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; }
+  .itg-novo select { padding: 7px 9px; border: 1px solid var(--border, #d6dae0); border-radius: 7px; font: inherit; min-width: 280px; }
+  @media (max-width: 900px) { .itg-corpo { grid-template-columns: 1fr; } .itg-bloco + .itg-bloco { border-left: 0; border-top: 1px solid var(--border, #e3e6ea); } }
+</style>
+{% endblock %}
+
+{% block header %}{% endblock %}
+
+{% block content %}
+<div class="cf">
+{% include 'partials/config_nav.html' %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Integrações</span>
+    <h1 class="cf-topo__titulo">Convênios e portais</h1>
+    <p class="cf-topo__desc">Usuário e senha de cada portal de convênio e o que cada automação faz. A senha é gravada cifrada e
+      nunca aparece de novo; para trocar, digite a nova. As chaves valem em até 20 segundos, sem reiniciar o serviço.</p>
+  </div>
+</header>
+<div class="cf-corpo">
+
+{% if convenios %}
+<div class="itg-novo">
+  <select id="itg-novo-conv" aria-label="Convênio">
+    <option value="">Cadastrar credencial de outro convênio…</option>
+    {% for c in convenios %}<option value="{{ c.ConvenioCod }}">{{ c.ConvenioNome }}</option>{% endfor %}
+  </select>
+  <button type="button" class="btn" id="itg-novo-btn">Adicionar</button>
+</div>
+{% endif %}
+
+<div class="itg-lista">
+{% for i in itens %}
+  <section class="itg-card" data-convenio="{{ i.convenio }}">
+    <header class="itg-topo">
+      <div>
+        <h2>{{ i.nome }}</h2>
+        <div class="itg-sub">{{ i.portal or 'Portal do convênio' }}{% if i.url %} · {{ i.url }}{% endif %}</div>
+      </div>
+      {% if i.origem == 'tela' %}<span class="itg-selo itg-selo--tela">Credencial da tela</span>
+      {% elif i.origem == '.env' %}<span class="itg-selo itg-selo--env">Usando o .env do servidor</span>
+      {% else %}<span class="itg-selo itg-selo--nada">Sem credencial</span>{% endif %}
+    </header>
+    <div class="itg-corpo">
+      <div class="itg-bloco">
+        <h3>Acesso ao portal</h3>
+        {% if not i.automacao %}
+        <div class="itg-campo"><label>Portal</label><input class="itg-portal" value="{{ i.portal }}" placeholder="Nome do portal"></div>
+        <div class="itg-campo"><label>Endereço</label><input class="itg-url" value="{{ i.url }}" placeholder="https://…"></div>
+        {% endif %}
+        <div class="itg-campo"><label>Usuário</label><input class="itg-login" value="{{ i.login }}" autocomplete="off"
+               placeholder="{{ 'o do .env vale enquanto ficar vazio' if i.origem == '.env' else 'usuário do portal' }}"></div>
+        <div class="itg-campo"><label>Senha</label>
+          <div class="itg-senha">
+            <input type="password" class="itg-senha-in" autocomplete="new-password"
+                   placeholder="{{ 'gravada — digite só para trocar' if i.tem_senha else 'senha do portal' }}">
+            <button type="button" class="btn btn--sm itg-ver" aria-label="Mostrar a senha digitada">Mostrar</button>
+          </div>
+        </div>
+        <div class="itg-campo"><label>Observação</label><input class="itg-obs" value="{{ i.observacao }}" placeholder="Ex.: login do faturamento"></div>
+        <div class="itg-acoes">
+          <button type="button" class="btn btn--primary btn--sm itg-salvar">Salvar acesso</button>
+          {% if i.automacao %}<button type="button" class="btn btn--sm itg-testar">Testar login</button>{% endif %}
+          {% if i.origem == 'tela' or i.login %}<button type="button" class="btn btn--sm itg-remover">Apagar da tela</button>{% endif %}
+        </div>
+        {% if i.atualizado_em %}<div class="itg-op__meta">Alterado em {{ i.atualizado_em.strftime('%d/%m/%Y %H:%M') }} por {{ i.atualizado_por or '—' }}</div>{% endif %}
+        <div class="itg-msg" hidden></div>
+      </div>
+      <div class="itg-bloco">
+        <h3>O que a automação faz</h3>
+        {% for o in i.opcoes %}
+        <div class="itg-op">
+          <div class="itg-op__txt">
+            <div class="itg-op__rot">{{ o.rotulo }}</div>
+            <div class="itg-op__desc">{{ o.desc }}</div>
+            <div class="itg-op__meta">{% if o.origem == 'tela' %}Alterado em {{ o.quando.strftime('%d/%m/%Y %H:%M') if o.quando else '—' }} por {{ o.por or '—' }}{% else %}Vindo do .env do servidor{% endif %}</div>
+          </div>
+          <label class="switch" title="{{ 'Ligada' if o.ligada else 'Desligada' }}">
+            <input type="checkbox" class="itg-op-chk" data-nome="{{ o.nome }}" data-rotulo="{{ o.rotulo }}" {{ 'checked' if o.ligada }}>
+            <span class="switch__trilho"><span class="switch__bola"></span></span>
+          </label>
+        </div>
+        {% else %}
+        <p class="itg-sem">Este convênio ainda não tem automação no SGI: a credencial fica guardada para quando tiver.</p>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+{% else %}
+  <p class="itg-sem">Nenhum convênio com integração.</p>
+{% endfor %}
+</div>
+
+</div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  function url(p) { return window.SGA_URL ? window.SGA_URL(p) : p; }
+  function post(p, dados) {
+    return fetch(url(p), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+                           body: JSON.stringify(dados) }).then(function (r) { return r.json(); });
+  }
+  function aviso(card, texto, ok) {
+    var m = card.querySelector('.itg-msg'); if (!m) return;
+    m.textContent = texto; m.hidden = !texto;
+    m.className = 'itg-msg ' + (ok ? 'itg-msg--ok' : 'itg-msg--erro');
+  }
+  function nomeConv(card) { return card.querySelector('h2').textContent.trim(); }
+
+  document.addEventListener('click', function (ev) {
+    var card = ev.target.closest('.itg-card');
+    if (!card) return;
+    var conv = card.dataset.convenio;
+    var ver = ev.target.closest('.itg-ver');
+    if (ver) {
+      var s = card.querySelector('.itg-senha-in');
+      s.type = s.type === 'password' ? 'text' : 'password';
+      ver.textContent = s.type === 'password' ? 'Mostrar' : 'Ocultar';
+      return;
+    }
+    if (ev.target.closest('.itg-salvar')) {
+      var dados = { convenio: conv, login: card.querySelector('.itg-login').value,
+                    senha: card.querySelector('.itg-senha-in').value,
+                    observacao: card.querySelector('.itg-obs').value };
+      var pt = card.querySelector('.itg-portal'), u = card.querySelector('.itg-url');
+      if (pt) dados.portal = pt.value;
+      if (u) dados.url = u.value;
+      post('/configuracoes/integracoes/credencial', dados).then(function (d) {
+        if (!d.ok) { aviso(card, d.erro || 'Não gravou.', false); return; }
+        aviso(card, 'Acesso gravado.', true);
+        setTimeout(function () { location.reload(); }, 800);
+      }).catch(function () { aviso(card, 'Não gravou.', false); });
+      return;
+    }
+    var t = ev.target.closest('.itg-testar');
+    if (t) {
+      t.disabled = true; t.textContent = 'Testando…';
+      aviso(card, 'Entrando no portal (até 1 minuto)…', true);
+      post('/configuracoes/integracoes/testar', { convenio: conv }).then(function (d) {
+        t.disabled = false; t.textContent = 'Testar login';
+        aviso(card, d.mensagem || (d.ok ? 'Login aceito.' : 'Falhou.'), d.ok);
+      }).catch(function () { t.disabled = false; t.textContent = 'Testar login'; aviso(card, 'Falha no teste.', false); });
+      return;
+    }
+    if (ev.target.closest('.itg-remover')) {
+      if (!confirm('Apagar o acesso de ' + nomeConv(card) + ' gravado na tela? Se houver um no .env do servidor, ele volta a valer.')) return;
+      post('/configuracoes/integracoes/remover', { convenio: conv }).then(function (d) {
+        if (!d.ok) { aviso(card, d.erro || 'Não apagou.', false); return; }
+        location.reload();
+      });
+    }
+  });
+
+  // Liga/desliga com confirmação: a chave muda o que a automação faz no portal e no SGI.
+  document.addEventListener('change', function (ev) {
+    var chk = ev.target.closest('.itg-op-chk');
+    if (!chk) return;
+    var card = chk.closest('.itg-card');
+    var ligar = chk.checked;
+    var texto = (ligar ? 'ATIVAR' : 'DESATIVAR') + ' "' + chk.dataset.rotulo + '" em ' + nomeConv(card) + '?';
+    if (!confirm(texto)) { chk.checked = !ligar; return; }
+    chk.disabled = true;
+    post('/configuracoes/integracoes/opcao', { nome: chk.dataset.nome, ligada: ligar }).then(function (d) {
+      chk.disabled = false;
+      if (!d.ok) { chk.checked = !ligar; aviso(card, d.erro || 'Não gravou.', false); return; }
+      aviso(card, '"' + chk.dataset.rotulo + '" ' + (ligar ? 'ativada' : 'desativada') + '.', true);
+      setTimeout(function () { location.reload(); }, 900);
+    }).catch(function () { chk.disabled = false; chk.checked = !ligar; aviso(card, 'Não gravou.', false); });
+  });
+
+  var nb = document.getElementById('itg-novo-btn');
+  if (nb) nb.addEventListener('click', function () {
+    var sel = document.getElementById('itg-novo-conv');
+    if (sel.value) location.search = '?novo=' + encodeURIComponent(sel.value);
+  });
+})();
+</script>
+{% endblock %}

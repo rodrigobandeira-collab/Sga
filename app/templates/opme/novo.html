@@ -1,8 +1,8 @@
 {% extends "base_sga.html" %}
 {% set active = 'opme' %}
-{% block title %}Novo pedido de OPME · SGA Max Day{% endblock %}
+{% block title %}Novo pedido de OPME · SGI Saúde Integrada{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-opme.css', v='20261112c') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-opme.css', v='20261204a') }}">
 {% endblock %}
 
 {% block header %}
@@ -23,7 +23,7 @@
     <h2>1. Paciente e solicitação</h2>
     {% if sol %}
       <div class="op-sol">
-        <div><strong>{{ sol.PacienteNome }}</strong><small>Prontuário {{ sol.PacienteID }} · Guia {{ sol.SolicitacaoID }}</small></div>
+        <div><strong>{{ sol.PacienteNome }}</strong><small>Prontuário {{ sol.PacienteID or 'sem cadastro' }} · Guia {{ sol.SolicitacaoID }}</small></div>
         <div><span>Procedimento</span>{{ sol.Procedimento }}</div>
         <div><span>Médico</span>{{ sol.MedicoNome }}</div>
         <div><span>Convênio</span>{{ sol.ConvenioNome }}</div>
@@ -69,6 +69,7 @@
 
   <div class="op-acoes">
     <span class="op-erro" id="opErro" role="alert"></span>
+    <button type="button" class="btn" id="opSoMarcar" title="Registra que a solicitação tem OPME; os itens e os documentos entram depois, no pedido"><i class="fa-solid fa-tag" aria-hidden="true"></i> Só marcar que tem OPME</button>
     <button type="button" class="btn btn-primary" id="opSalvar" data-sol="{{ sol.SolicitacaoID }}"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Enviar pedido ao setor</button>
   </div>
   {% endif %}
@@ -77,5 +78,5 @@
 
 {% block scripts %}
 <script>window.OPME_VOLTAR = {{ voltar|tojson }};</script>
-<script src="{{ url_for('static', filename='js/opme-novo.js', v='20261112a') }}"></script>
+<script src="{{ url_for('static', filename='js/opme-novo.js', v='20261204a') }}"></script>
 {% endblock %}

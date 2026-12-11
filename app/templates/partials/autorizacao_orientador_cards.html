@@ -17,7 +17,7 @@
 
     <h2>{{ a.PacienteNome }}</h2>
     <p><strong>Solicitação:</strong> {{ a.SolicitacaoID }}</p>
-    <p><strong>Prontuário:</strong> {{ a.PacienteID }}</p>
+    <p><strong>Prontuário:</strong> {{ a.PacienteID or 'sem cadastro' }}</p>
     <p><strong>Procedimentos:</strong></p>
     <ul>{% for p in a.Procedimentos %}<li>{{ p }}</li>{% endfor %}</ul>
     <p><strong>Lateralidade:</strong> {{ a.Lateralidade }}</p>

@@ -27,7 +27,7 @@
 
     <div>
         <div class="dense-strong" title="{{ c.PacienteNome }}">{{ c.PacienteNome }}</div>
-        <div class="dense-sub is-mono">{{ c.SolicitacaoID }} · pront. {{ c.PacienteID }}{% if c.PacienteTelefone %} · {{ fmt.telefone(c.PacienteTelefone) }}{% endif %}</div>
+        <div class="dense-sub is-mono">{{ c.SolicitacaoID }} · pront. {{ c.PacienteID or 'sem cadastro' }}{% if c.PacienteTelefone %} · {{ fmt.telefone(c.PacienteTelefone) }}{% endif %}</div>
     </div>
     <div>
         {%- set proc = fmt.procedimentos(c.Procedimentos)|trim -%}
@@ -54,22 +54,22 @@
                title="Informe o convênio na solicitação">Agendar</a>
             {% endif %}
             <button type="button" class="btn btn-secondary btn-sm" disabled
-                title="Informe o convênio na solicitação">Autorizar</button>
+                title="Informe o convênio na solicitação">Enviar</button>
         {% else %}
             {% if not eh_sus %}
             <button type="button" class="btn btn-success btn-sm js-agendar"
                     data-codigo="{{ c.SolicitacaoID }}"
                     data-paciente="{{ c.PacienteNome }}"
-                    data-cod="pront. {{ c.PacienteID }}">Agendar</button>
+                    data-cod="pront. {{ c.PacienteID or 'sem cadastro' }}">Agendar</button>
             {% endif %}
             <form method="POST" action="{{ url_for('autorizacao.autorizar') }}"
                   class="form-autorizar"
                   data-nome="{{ c.PacienteNome }}"
-                  data-cod="{{ c.SolicitacaoID }} · pront. {{ c.PacienteID }}">
+                  data-cod="{{ c.SolicitacaoID }} · pront. {{ c.PacienteID or 'sem cadastro' }}">
                 <input type="hidden" name="SolicitacaoID" value="{{ c.SolicitacaoID }}">
                 <button type="submit"
                     class="btn btn-sm {{ 'btn-success' if eh_sus else 'btn-secondary' }}"
-                    title="Envia para autorização na etapa de Documentação">Autorizar</button>
+                    title="Envia a solicitação para a etapa Documentação do fluxo de autorização">Enviar</button>
             </form>
         {% endif %}
         {{ ui.icon_button('fa-pen', 'Editar', "abrirModalEdicao('" ~ c.SolicitacaoID ~ "')") }}

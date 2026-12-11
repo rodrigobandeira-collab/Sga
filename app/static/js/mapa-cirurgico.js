@@ -88,6 +88,11 @@
     return '<button type="button" class="btn btn--sm btn--block' + (opc.perigo ? " mc-btn--perigo" : "") +
       '" data-ferr="' + acao + '"><i class="fa-solid ' + icone + '" aria-hidden="true"></i> ' + ESC(rotulo) + "</button>";
   }
+  // Cirurgia Agendada e Realizada não se movem à mão (app/utils/fluxo.py, TRAVADAS_MANUAL).
+  function travadaNoSGI(fase) {
+    var f = String(fase || "").trim().toUpperCase();
+    return ["CIRURGIA AGENDADA", "CIRURGIA REALIZADA", "AGENDADO", "REALIZADO"].indexOf(f) >= 0;
+  }
   function grupo(titulo, html) {
     return '<div class="mc-ferr__grupo"><h4 class="mc-ferr__tit">' + titulo + "</h4>" + html + "</div>";
   }
@@ -100,8 +105,9 @@
     if (x.sid) {
       h += grupo("Solicitação " + ESC(x.sid) + (x.sidVia ? ' <span class="mc-ferr__via">' + ESC(x.sidVia) + "</span>" : ""),
         botao("rastrear", "fa-route", "Rastrear pedido") +
-        (CFG.pode_sga ? botao("fase", "fa-right-left", "Alterar etapa") +
-                        botao("pendencia", "fa-circle-exclamation", "Registrar pendência") +
+        (CFG.pode_sga ? (travadaNoSGI(x.fase) ? '<p class="mc-ferr__nota">Em ' + ESC(x.fase) + ": a etapa só muda pelas ações do MV abaixo.</p>"
+                                              : botao("fase", "fa-right-left", "Alterar etapa") +
+                                                botao("pendencia", "fa-circle-exclamation", "Registrar pendência")) +
                         botao("nota", "fa-note-sticky", "Tomar nota") : "") +
         (CFG.pode_historico ? '<a class="btn btn--sm btn--block" href="/historico/' + encodeURIComponent(x.sid) +
         '"><i class="fa-solid fa-paperclip" aria-hidden="true"></i> Anexos e comentários</a>' : ""));
@@ -110,6 +116,11 @@
       if (x.sit === "C" || x.sit === "R") {
         h += grupo("No MV", '<p class="mc-ferr__nota">Cirurgia ' + (x.sit === "C" ? "cancelada" : "realizada") +
                             ": não pode mais ser alterada no MV.</p>");
+      } else if (x.sit === "S") {
+        // Suspensa: a guia está em Cirurgia Suspensa no SGI e reagenda por lá (aviso novo).
+        h += grupo("No MV", '<p class="mc-ferr__nota">Cirurgia suspensa. Para reagendar, use “Reagendar cirurgia” ' +
+                            "na guia (etapa Cirurgia Suspensa): o SGI cria um aviso novo.</p>" +
+          botao("cancelar", "fa-ban", "Cancelar cirurgia", { perigo: true }));
       } else {
         h += grupo("No MV",
           botao("transferir", "fa-right-left", "Transferir (horário / sala)") +
@@ -172,7 +183,7 @@
   }
 
   function imprimir(x) {
-    window.open("/central/cirurgia/aviso/" + x.aviso + "/resumo?dia=" + encodeURIComponent(x.dia), "_blank");
+    window.open((window.SGA_URL||String)("/central/cirurgia/aviso/" + x.aviso + "/resumo?dia=" + encodeURIComponent(x.dia)), "_blank");
   }
 
   var CAMPOS_PRE = [["Anestesista", "Anestesista"], ["Instrumentador", "Instrumentador"],
@@ -203,15 +214,27 @@
 
   function alterarFase(x) {
     carregarOpcoes().then(function (o) {
-      abrirModal("Alterar etapa no SGA", cabecalho(x) +
+      abrirModal("Alterar etapa no SGI", cabecalho(x) +
         '<form class="mc-form" id="mcFase"><label>Etapa atual<input value="' + ESC(x.fase || "—") + '" disabled></label>' +
         '<label>Nova etapa *<select name="StatusID" required>' +
         opts(o.etapas.map(function (e) { return { cod: e.StatusID, nome: e.StatusNome }; }), "", "Selecione…") + "</select></label>" +
+        '<label class="mc-form__largo" id="mcMotivoNR" hidden><span>Motivo *</span><textarea name="motivo" rows="3" maxlength="240"></textarea></label>' +
         '<p class="mc-modal__acoes"><button type="button" class="btn" data-fechar>Fechar</button>' +
         '<button type="submit" class="btn btn--primary">Mover</button></p></form>');
-      corpo.querySelector("#mcFase").addEventListener("submit", function (ev) {
+      var formFase = corpo.querySelector("#mcFase");
+      // "Não Realizará" (17) pede o motivo, obrigatório.
+      // "Não Realizará" (17) e "Pendente" (7) pedem o motivo, obrigatório.
+      formFase.StatusID.addEventListener("change", function () {
+        var v = formFase.StatusID.value, bloco = corpo.querySelector("#mcMotivoNR");
+        bloco.hidden = v !== "17" && v !== "7";
+        bloco.querySelector("span").textContent = v === "7" ? "Motivo da pendência *" : "Motivo de não realizar *";
+      });
+      formFase.addEventListener("submit", function (ev) {
         ev.preventDefault();
+        var motivo = (ev.target.motivo.value || "").trim();
+        if ((ev.target.StatusID.value === "17" || ev.target.StatusID.value === "7") && !motivo) { avisar("Informe o motivo.", "erro"); ev.target.motivo.focus(); return; }
         var fd = new FormData(); fd.append("SolicitacaoID", x.sid); fd.append("StatusID", ev.target.StatusID.value);
+        if (motivo) fd.append("MotivoEtapa", motivo);
         fetch("/mover_status", { method: "POST", body: fd }).then(function (r) {
           return r.text().then(function (t) {
             if (r.ok) { avisar("Etapa alterada.", "sucesso"); fecharModal(); setTimeout(function () { location.reload(); }, 800); }
@@ -399,10 +422,10 @@
     if (!CFG.pode_sga) return;   // perfil de consulta não agenda pelo mapa
     var dataBR = slot.dia.split("-").reverse().join("/");
     abrirModal("Agendar cirurgia", '<p class="mc-modal__sub"><strong>' + ESC(slot.sala_nome) + "</strong> · " + dataBR + " às " + ESC(slot.hora) + "</p>" +
-      '<p class="mc-modal__nota">Escolha uma solicitação Liberada para abrir o agendamento já com este horário e sala.</p>' +
+      '<p class="mc-modal__nota">Escolha uma solicitação Liberada (ou Cirurgia Suspensa, para reagendar) para abrir o agendamento já com este horário e sala.</p>' +
       '<input class="field" type="search" id="mcLibBusca" placeholder="Buscar paciente, médico ou nº">' +
       '<ul class="mc-lib" id="mcLib"><li class="mc-modal__carregando">Carregando…</li></ul>' +
-      '<p class="mc-modal__acoes"><a class="btn" href="/solicitacao?nova=externa">Nova solicitação</a><span class="mc-espaco"></span>' +
+      '<p class="mc-modal__acoes"><a class="btn" href="/solicitacao/nova">Nova solicitação</a><span class="mc-espaco"></span>' +
       '<button type="button" class="btn" data-fechar>Fechar</button></p>');
     var lista = corpo.querySelector("#mcLib"), t = null;
     function buscar(q) {
@@ -484,7 +507,9 @@
     corpo.querySelector("#mcLivres").addEventListener("submit", function (ev) {
       ev.preventDefault();
       var q = new URLSearchParams(new FormData(ev.target));
-      if (f.centro) q.set("centro", f.centro);
+      // Centro escolhido no mapa (pode ser mais de um): o horário livre procura em um só.
+      var cen = Array.isArray(f.centro) ? (f.centro.length === 1 ? f.centro[0] : "") : f.centro;
+      if (cen) q.set("centro", cen);
       var res = corpo.querySelector("#mcLivresRes");
       res.innerHTML = '<p class="mc-modal__carregando">Procurando…</p>';
       fetch("/central/cirurgia/livres?" + q.toString()).then(function (r) { return r.json(); }).then(function (j) {

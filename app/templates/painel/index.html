@@ -1,6 +1,6 @@
 {% extends "base_sga.html" %}
 {% set active = 'painel' %}
-{% block title %}Painel · SGA Max Day{% endblock %}
+{% block title %}Painel · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
@@ -33,14 +33,14 @@
 
   <section class="kpis">
     {% for k in kpis %}
-    <div class="kpi">
+    {% if k.url %}<a class="kpi kpi--link" href="{{ k.url }}">{% else %}<div class="kpi">{% endif %}
       <div class="kpi__label">{{ k.label }}</div>
       <div class="kpi__value-row">
         <span class="kpi__value">{{ k.valor }}</span>
         {% if k.delta %}<span class="kpi__delta {% if k.melhor %}is-up{% else %}is-down{% endif %}">{{ k.delta }}</span>{% endif %}
       </div>
       <div class="kpi__hint">{{ k.hint }}</div>
-    </div>
+    {% if k.url %}</a>{% else %}</div>{% endif %}
     {% endfor %}
   </section>
 

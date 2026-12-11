@@ -9,16 +9,16 @@
     <option value="taxa" {% if it and it.tipo == 'taxa' %}selected{% endif %}>Taxa de sala</option>
   </select>
   <div class="item__proc">
-    {# Dois campos de busca: o de cima procura nas tabelas de preço do SGA
+    {# Dois campos de busca: o de cima procura nas tabelas de preço do SGI
        (planilhas carregadas); o de baixo no catálogo do MV, para o que ainda
        não entrou nelas. Escolher em qualquer um preenche o item. #}
     <input class="field" type="text" name="item_pro_fat[]" required
-           value="{{ it.descricao if it else '' }}" placeholder="Tabela do SGA: código ou nome"
-           title="Busca nas tabelas de preço do SGA">
+           value="{{ it.descricao if it else '' }}" placeholder="Tabela do SGI: código ou nome"
+           title="Busca nas tabelas de preço do SGI">
     <input type="hidden" name="item_cd_pro_fat[]" value="{{ it.cd_pro_fat if it else '' }}">
-    <button class="icon-btn js-buscar-proc" type="button" title="Buscar na tabela do SGA">&#8981;</button>
+    <button class="icon-btn js-buscar-proc" type="button" title="Buscar na tabela do SGI">&#8981;</button>
     <input class="field js-busca-mv" type="text" placeholder="Buscar no MV: código ou nome"
-           title="Busca no catálogo do MV (inclui o que não está nas tabelas do SGA)">
+           title="Busca no catálogo do MV (inclui o que não está nas tabelas do SGI)">
   </div>
   <input class="field field--mono num" type="number" name="item_qtde[]" min="1" step="1"
          value="{{ it.qtde if it else 1 }}" required>

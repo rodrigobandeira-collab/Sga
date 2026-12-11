@@ -246,6 +246,9 @@ def _coletar_marcas_disponiveis(cur):
             print(f"[CONFIGURACOES] fonte de marcas indisponível ({sql.split('FROM')[-1].strip()}): {e}")
 
     marcas.add("SUS")
+    # Cirurgia geral (Nova solicitação › Área): precisa estar na lista antes da
+    # primeira guia existir, para liberar a marca aos usuários.
+    marcas.add("MAX DAY HOSPITAL")
     return sorted(marcas)
 
 
@@ -2621,10 +2624,20 @@ def obter_regras_transicao():
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
+        if request.args.get("fluxo") == "geral":
+            # Fluxo Geral: passagens do NEOH e os nomes das fases de lá.
+            from app.utils import fluxo_geral
+            cur.execute("SELECT StatusID, StatusNome FROM statusautorizacao WHERE Ativo = 1 OR Ativo IS NULL")
+            status_list = [{"id": r["StatusID"], "nome": fluxo_geral.NOME.get(r["StatusID"], r["StatusNome"])}
+                           for r in cur.fetchall()]
+            regras = fluxo.transicoes(cur, fluxo.CIRURGIA, so_ativos=True)
+            regras.update(fluxo_geral.transicoes(cur))   # fases do NEOH: as passagens de lá
+            return jsonify(success=True, regras=regras, status=status_list)
         _ensure_status_transicao_table(cur)
         # Os modais de "Enviar para" não oferecem etapa desativada.
         transicoes = fluxo.transicoes(cur, modo, so_ativos=True)
-        status_list = [{"id": r["StatusID"], "nome": r["StatusNome"]}
+        status_list = [{"id": r["StatusID"],
+                        "nome": fluxo.nome_no_modo(r["StatusID"], r["StatusNome"], modo) if modo else r["StatusNome"]}
                        for r in (fluxo.status_do_modo(cur, modo, so_ativos=True) or [])]
         return jsonify(success=True, regras=transicoes, status=status_list)
     except Exception as e:
@@ -3298,9 +3311,11 @@ def _auditar_convenios(descricao, campos):
 @login_required
 @bloquear_perfil_sus
 def tipos_anexo():
+    from app.utils.anexos_regras import garantir_coluna_geral
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
+        garantir_coluna_geral(cur)
         cur.execute("""
             SELECT t.*,
                    (SELECT COUNT(*) FROM anexossolicitacao a
@@ -3343,6 +3358,7 @@ def tipos_anexo_salvar():
         "CodigoIntegracao": (d.get("codigo_integracao") or "").strip() or None,
         "Carater": (d.get("carater") or "").strip() or None,
         "Obrigatorio": 1 if d.get("obrigatorio") else 0,
+        "ObrigatorioGeral": 1 if d.get("obrigatorio_geral") else 0,
         "ObrigatorioMedico": 1 if d.get("obrigatorio_medico") else 0,
         "GeraPendencia": 1 if d.get("gera_pendencia") else 0,
         "Ativo": 1 if d.get("ativo", True) else 0,
@@ -3360,7 +3376,7 @@ def tipos_anexo_salvar():
 
         if tipo_id:
             cur.execute("""UPDATE tipos_anexo SET Nome=%s, Descricao=%s, CodigoIntegracao=%s,
-                             Carater=%s, Obrigatorio=%s, ObrigatorioMedico=%s,
+                             Carater=%s, Obrigatorio=%s, ObrigatorioGeral=%s, ObrigatorioMedico=%s,
                              GeraPendencia=%s, Ativo=%s WHERE TipoAnexoID=%s""",
                         (*campos.values(), tipo_id))
             acao = "editado"
@@ -3368,8 +3384,8 @@ def tipos_anexo_salvar():
             cur.execute("""SELECT COALESCE(MAX(Ordem),0)+1 AS N FROM tipos_anexo""")
             ordem = cur.fetchone()["N"]
             cur.execute("""INSERT INTO tipos_anexo (Nome, Descricao, CodigoIntegracao, Carater,
-                             Obrigatorio, ObrigatorioMedico, GeraPendencia, Ativo, Ordem)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                             Obrigatorio, ObrigatorioGeral, ObrigatorioMedico, GeraPendencia, Ativo, Ordem)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                         (*campos.values(), ordem))
             tipo_id = cur.lastrowid
             acao = "criado"
@@ -3458,6 +3474,15 @@ def tempos_alertas():
         hora_email = _regua.hora_email(cur)
         cur.execute("SELECT PerfilID, PerfilNome FROM perfis WHERE Ativo = 1 ORDER BY PerfilNome")
         perfis_lista = cur.fetchall()
+        # Em Análise por convênio: o prazo vigente e a média que o alimenta.
+        medias = _t.medias_por_convenio(cur, 6)
+        cur.execute("""SELECT t.ConvenioCod, t.Horas, t.AtualizadoPor, c.ConvenioNome
+                         FROM tempos_convenio t LEFT JOIN convenios c ON c.ConvenioCod = t.ConvenioCod
+                        WHERE t.StatusID = 6 ORDER BY c.ConvenioNome""")
+        em_analise = [{"cod": r["ConvenioCod"], "nome": r["ConvenioNome"] or str(r["ConvenioCod"]),
+                       "horas": r["Horas"], "auto": r["AtualizadoPor"] == _t.AUTOMATICO,
+                       "media": (medias.get(int(r["ConvenioCod"])) or (None, 0))[0],
+                       "n": (medias.get(int(r["ConvenioCod"])) or (None, 0))[1]} for r in cur.fetchall()]
         conn.commit()
     finally:
         cur.close()
@@ -3475,7 +3500,25 @@ def tempos_alertas():
                            destinos=destinos, etapas=etapas, limites=_t.LIMITES,
                            convenios_lista=convenios_lista, por_convenio=por_conv,
                            regras_regua=regras_regua, perfis_lista=perfis_lista,
-                           hora_email=hora_email, smtp_ok=bool(_regua.smtp_config()))
+                           hora_email=hora_email, smtp_ok=bool(_regua.smtp_config()),
+                           em_analise=em_analise, dias_media=_t.DIAS_MEDIA, minimo_media=_t.MINIMO_PASSAGENS)
+
+
+@bp.route("/tempos/media", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def tempos_media_recalcular():
+    """Recalcula agora o prazo automático de Em Análise (média por convênio)."""
+    from app.utils import tempos as _t
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    try:
+        n = _t.atualizar_automatico(cur, forcar=True)
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+    return jsonify(ok=True, gravados=n)
 
 
 @bp.route("/regua", methods=["POST"])
@@ -3550,9 +3593,9 @@ def regua_teste_email():
     except Exception as e:
         return jsonify(success=False, error=f"Falha ao enviar: {e}"), 500
     try:
-        _regua._enviar_email(cfg, u["Email"].strip(), "SGA · teste do aviso de atrasos",
-                             f"<p>Olá, {u.get('Nome') or ''}. Este é um teste do e-mail diário de atrasos do SGA.</p>",
-                             "Teste do e-mail diário de atrasos do SGA.")
+        _regua._enviar_email(cfg, u["Email"].strip(), "SGI · teste do aviso de atrasos",
+                             f"<p>Olá, {u.get('Nome') or ''}. Este é um teste do e-mail diário de atrasos do SGI.</p>",
+                             "Teste do e-mail diário de atrasos do SGI.")
     except Exception as e:
         return jsonify(success=False, error=f"Falha ao enviar: {e}"), 500
     return jsonify(success=True, email=u["Email"].strip())
@@ -4522,3 +4565,139 @@ def recepcionistas_pagina():
         cur.close()
         conn.close()
     return render_template("configuracoes/recepcionistas.html", lista=lista, usuarios=usuarios)
+
+
+# ==============================================================
+# 🔹 Integrações: credenciais dos portais e chaves das automações
+# ==============================================================
+# Usuário e senha de cada portal de convênio (cifrada, nunca volta para a tela) e os botões de liga/desliga
+# de cada automação. Só o Administrador (perfil 1): quem troca a senha troca o acesso do hospital ao portal.
+def _so_admin():
+    return session.get("perfil_id") == 1
+
+
+def _quem():
+    return (session.get("UsuarioNome") or (session.get("user") or {}).get("Nome") or session.get("nome") or "Usuário")
+
+
+@bp.route("/integracoes")
+@login_required
+@bloquear_perfil_sus
+def integracoes():
+    if not _so_admin():
+        return "Só o administrador configura as integrações.", 403
+    from app.utils import credenciais
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    try:
+        itens = credenciais.listar(cur)
+        cur.execute("""SELECT ConvenioCod, ConvenioNome FROM convenios WHERE Ativo = 1 ORDER BY ConvenioNome""")
+        convenios = [c for c in cur.fetchall() if int(c["ConvenioCod"]) not in {i["convenio"] for i in itens}]
+        novo = next((c for c in convenios if str(c["ConvenioCod"]) == (request.args.get("novo") or "")), None)
+        if novo:  # cartão em branco para cadastrar o acesso de um convênio sem automação
+            convenios.remove(novo)
+            itens.insert(0, {"convenio": int(novo["ConvenioCod"]), "nome": novo["ConvenioNome"], "portal": "", "url": "",
+                             "login": "", "tem_senha": False, "observacao": "", "origem": "", "automacao": False,
+                             "atualizado_em": None, "atualizado_por": "", "opcoes": []})
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+    return render_template("configuracoes/integracoes.html", itens=itens, convenios=convenios)
+
+
+@bp.route("/integracoes/credencial", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def integracoes_credencial():
+    if not _so_admin():
+        return jsonify(ok=False, erro="Só o administrador."), 403
+    from app.utils import credenciais
+    from app.routes.auditoria import auditar_acao
+    d = request.get_json(silent=True) or {}
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    try:
+        erro = credenciais.salvar(cur, d.get("convenio"), d.get("login"), d.get("senha") or "", _quem(),
+                                  d.get("portal"), d.get("url"), d.get("observacao"))
+        if erro:
+            return jsonify(ok=False, erro=erro), 400
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+    try:  # a senha nunca entra na auditoria
+        auditar_acao(modulo="Integracoes", acao="CREDENCIAL",
+                     descricao=f"Credencial do convênio {d.get('convenio')}: usuário {str(d.get('login') or '').strip()}"
+                               f"{', senha trocada' if d.get('senha') else ''} por {_quem()}")
+    except Exception as e:
+        print(f"[INTEGRACOES] auditoria: {e}")
+    return jsonify(ok=True)
+
+
+@bp.route("/integracoes/remover", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def integracoes_remover():
+    if not _so_admin():
+        return jsonify(ok=False, erro="Só o administrador."), 403
+    from app.utils import credenciais
+    from app.routes.auditoria import auditar_acao
+    d = request.get_json(silent=True) or {}
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    try:
+        credenciais.remover(cur, d.get("convenio"))
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+    try:
+        auditar_acao(modulo="Integracoes", acao="CREDENCIAL_REMOVIDA",
+                     descricao=f"Credencial do convênio {d.get('convenio')} apagada da tela por {_quem()}")
+    except Exception as e:
+        print(f"[INTEGRACOES] auditoria: {e}")
+    return jsonify(ok=True)
+
+
+@bp.route("/integracoes/opcao", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def integracoes_opcao():
+    if not _so_admin():
+        return jsonify(ok=False, erro="Só o administrador."), 403
+    from app.utils import credenciais
+    from app.routes.auditoria import auditar_acao
+    d = request.get_json(silent=True) or {}
+    ligada = bool(d.get("ligada"))
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    try:
+        erro = credenciais.salvar_opcao(cur, d.get("nome"), ligada, _quem())
+        if erro:
+            return jsonify(ok=False, erro=erro), 400
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+    try:
+        auditar_acao(modulo="Integracoes", acao="LIGAR" if ligada else "DESLIGAR",
+                     descricao=f"{d.get('nome')} {'ligada' if ligada else 'desligada'} por {_quem()}")
+    except Exception as e:
+        print(f"[INTEGRACOES] auditoria: {e}")
+    return jsonify(ok=True)
+
+
+@bp.route("/integracoes/testar", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def integracoes_testar():
+    if not _so_admin():
+        return jsonify(ok=False, erro="Só o administrador."), 403
+    from app.utils import credenciais
+    d = request.get_json(silent=True) or {}
+    try:
+        ok, msg = credenciais.testar(d.get("convenio"))
+    except Exception as e:
+        ok, msg = False, str(e).splitlines()[0][:250]
+    return jsonify(ok=ok, mensagem=msg)

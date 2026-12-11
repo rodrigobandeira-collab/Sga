@@ -27,8 +27,20 @@
     return "(" + d.slice(0, 2) + ") " + d.slice(2, 3) + " " + d.slice(3, 7) + "-" + d.slice(7);
   }
 
+  // Cirurgia geral (guia MAX DAY HOSPITAL): lado do corpo. Oftalmologia: olho.
+  var LADOS_GERAL = ["DIREITO", "ESQUERDO", "BILATERAL", "NAO SE APLICA"];
+  var ROT_GERAL = { "DIREITO": "Dir.", "ESQUERDO": "Esq.", "BILATERAL": "Bilat.", "NAO SE APLICA": "N/A" };
+  var geral = false;
+  function lados() { return geral ? LADOS_GERAL : ["OD", "OE"].concat(divisao.quimio ? [] : ["AO"]); }
+
   function marcarLado(v) {
-    $("lateralidade").value = v || "";
+    var sel = $("lateralidade");
+    // Valor gravado que a tela não conhece (guia antiga, outro sistema): entra
+    // como opção para não virar "" e ser apagado no salvar.
+    if (v && ![].some.call(sel.options, function (o) { return o.value === v; })) {
+      sel.appendChild(new Option(v, v));
+    }
+    sel.value = v || "";
     // Só o seletor geral: as linhas (dividir por olho) têm botões próprios.
     document.querySelectorAll("#modal-edicao .me-seg:not(.me-seg--mini) [data-lado]").forEach(function (b) {
       b.setAttribute("aria-checked", b.dataset.lado === (v || "") ? "true" : "false");
@@ -138,7 +150,10 @@
         info.push("TUSS: " + (tuss.length ? tuss.filter(function (t, i) { return tuss.indexOf(t) === i; }).join(", ") : "não encontrado"));
         $("me-info-guia").textContent = info.join(" · ");
       }
-      marcarLado(d.Lateralidade || "");
+      geral = String(d.Marca || "").toUpperCase() === "MAX DAY HOSPITAL";
+      $("me-lados-geral").hidden = !geral;
+      $("me-lados-olho").hidden = geral;
+      marcarLado(String(d.Lateralidade || "").toUpperCase());
       var selO = $("me-orientador");
       if (selO) {
         selO.replaceChildren(new Option("Sem orientador", ""));
@@ -199,13 +214,14 @@
       nome.textContent = (i + 1) + ". " + (l.ProcedimentoNome || l.ProcedimentoID || "Procedimento");
       var cod = document.createElement("span"); cod.className = "me-mono me-linha__cod"; cod.textContent = l.SolicitacaoProcedID;
       var seg = document.createElement("span"); seg.className = "me-seg me-seg--mini"; seg.setAttribute("role", "radiogroup");
-      seg.setAttribute("aria-label", "Olho da linha " + (i + 1));
+      seg.setAttribute("aria-label", (geral ? "Lado da linha " : "Olho da linha ") + (i + 1));
       // OD/OE: dois olhos tratados são duas linhas, uma em cada bloco. AO só
       // fora da quimio e nos convênios que autorizam os dois olhos numa linha
       // (Unimed, Saúde Recife) — ajustarAO mostra/esconde conforme o convênio.
-      ["OD", "OE"].concat(divisao.quimio ? [] : ["AO"]).forEach(function (lado) {
+      lados().forEach(function (lado) {
         var b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "radio");
-        b.textContent = lado; b.dataset.lado = lado;
+        b.textContent = geral ? ROT_GERAL[lado] : lado; b.dataset.lado = lado;
+        if (geral) { b.title = lado === "NAO SE APLICA" ? "Não se aplica" : lado.charAt(0) + lado.slice(1).toLowerCase(); }
         if (lado === "AO") { b.className = "me-linha-ao"; b.hidden = !ehUnimed(); }
         b.setAttribute("aria-checked", l.Lateralidade === lado ? "true" : "false");
         b.addEventListener("click", function () {
@@ -216,7 +232,7 @@
         });
         seg.appendChild(b);
       });
-      if (["OD", "OE"].concat(divisao.quimio ? [] : ["AO"]).indexOf(l.Lateralidade) >= 0) { divisao.lados[l.SolicitacaoProcedID] = l.Lateralidade; }
+      if (lados().indexOf(l.Lateralidade) >= 0) { divisao.lados[l.SolicitacaoProcedID] = l.Lateralidade; }
       var txt = document.createElement("span"); txt.className = "me-linha__txt"; txt.append(nome, cod);
       li.append(txt, seg);
       ol.appendChild(li);
@@ -233,7 +249,7 @@
     var usa = divisao.quimio && divisao.multi;
     box.hidden = !usa;
     var rot = document.querySelector("#me-dividir .me-dividir__topo .me-rotulo");
-    if (rot) { rot.textContent = usa ? divisao.n + " procedimentos nesta guia" : "Um olho por procedimento"; }
+    if (rot) { rot.textContent = usa ? divisao.n + " procedimentos nesta guia" : (geral ? "Lado de cada procedimento" : "Um olho por procedimento"); }
     box.querySelectorAll("[data-modo],[data-olho]").forEach(function (b) { b.setAttribute("aria-checked", "false"); });
     $("me-sessoes-olho").hidden = true;
     if (usa) { aplicarModo(null); }
@@ -266,6 +282,14 @@
     }
   });
   function avaliarDivisao(n) {
+    if (geral) {
+      // Cirurgia geral: só o lado de cada procedimento, gravado no Salvar.
+      // Separar por olho / em dois cards é coisa da oftalmologia.
+      $("me-dividir-btn").hidden = true;
+      if ($("me-desmembrar-btn")) { $("me-desmembrar-btn").hidden = true; }
+      $("me-dividir-dica").textContent = "Marque o lado de cada procedimento; vale ao salvar.";
+      return;
+    }
     var lados = Object.keys(divisao.lados).map(function (k) { return divisao.lados[k]; });
     // Todas as linhas precisam de olho; olhos iguais também valem: gravar o
     // olho certo é o que faz as próximas guias caírem no bloco daquele olho.
@@ -442,7 +466,7 @@
       .catch(function (err) { st.textContent = err.message; bt.disabled = false; });
   });
 
-  // ------------------------------------------------ duplicar card (só SGA)
+  // ------------------------------------------------ duplicar card (só SGI)
   var dup = { id: null, olho: "" };
   function montarDuplicar(id, info) {
     var sec = $("me-dup");
@@ -452,7 +476,7 @@
     bt.disabled = !info.pode;
     $("me-dup-rot").textContent = info.olho ? "Duplicar para " + info.olho : "Duplicar";
     $("me-dup-dica").textContent = info.pode
-      ? "Cria outro card desta guia só no SGA (não vai ao MV)" + (info.olho ? ", com o olho " + info.olho : "") +
+      ? "Cria outro card desta guia só no SGI (não vai ao MV)" + (info.olho ? ", com o olho " + info.olho : "") +
         ", na mesma etapa e com os anexos. Máximo de 2 por paciente e procedimento."
       : (info.motivo || "Não dá para duplicar esta guia.");
     sec.hidden = false;
@@ -461,7 +485,7 @@
     if (!ev.target.closest || !ev.target.closest("#me-dup-btn")) { return; }
     var bt = $("me-dup-btn"), dica = $("me-dup-dica");
     if (!dup.id || bt.disabled) { return; }
-    var msg = "Criar outro card da guia " + dup.id + (dup.olho ? " para o olho " + dup.olho : "") + "? Fica só no SGA.";
+    var msg = "Criar outro card da guia " + dup.id + (dup.olho ? " para o olho " + dup.olho : "") + "? Fica só no SGI.";
     var ok = window.confirmar ? await window.confirmar(msg) : confirm(msg);
     if (!ok) { return; }
     bt.disabled = true; dica.textContent = "Duplicando…";
@@ -552,7 +576,8 @@
         });
         var r = await resp.json();
         if (r.sucesso) {
-          alert("Dados do paciente atualizados.");
+          // Guia agendada: diz se o aviso no MV acompanhou a troca de convênio.
+          alert("Dados do paciente atualizados." + (r.aviso_mv ? "\n\n" + r.aviso_mv : ""));
           window.fecharModalEdicao();
           location.reload();
           return;

@@ -506,7 +506,7 @@ function salvarReagendamento() {
     }
 
     function visualizarAnexos(id) {
-        window.open('/visualizar_anexos?consulta_id=' + id, '_blank');
+        window.open((window.SGA_URL||String)('/visualizar_anexos?consulta_id=' + id), '_blank');
     }
 
 
@@ -707,7 +707,9 @@ function salvarReagendamento() {
 // async por causa do confirmar(): a caixa do sistema é desenhada em HTML e
 // só devolve a resposta quando o usuário clica.
 async function moverParaStatus17(solicitacaoID) {
-    if (!await confirmar("Marcar como 'Não Realizará'?")) return;
+    // O motivo é obrigatório (o servidor recusa sem ele).
+    const motivo = ((await perguntar({ titulo: "Marcar como 'Não Realizará'", texto: "Qual o motivo?" })) || "").trim();
+    if (!motivo) return;
 
     const form = document.createElement('form');
     form.method = 'POST';
@@ -724,6 +726,12 @@ async function moverParaStatus17(solicitacaoID) {
     inputStatus.name = 'StatusID';
     inputStatus.value = 17;  // Status “Não Realizará”
     form.appendChild(inputStatus);
+
+    const inputMotivo = document.createElement('input');
+    inputMotivo.type = 'hidden';
+    inputMotivo.name = 'MotivoNaoRealiza';
+    inputMotivo.value = motivo;
+    form.appendChild(inputMotivo);
 
     document.body.appendChild(form);
     form.submit();

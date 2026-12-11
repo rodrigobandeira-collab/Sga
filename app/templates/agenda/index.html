@@ -1,10 +1,11 @@
 {% extends "base_sga.html" %}
 {% set active = 'agenda' %}
-{% block title %}Agenda de orientação · SGA Max Day{% endblock %}
+{% block title %}Agenda de orientação · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-agenda.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/filtro-multi.css', v='20261203a') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css', v='20261210g') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-agendar.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-edicao.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
@@ -40,16 +41,16 @@
     <input type="hidden" name="status" value="{{ filtros.status or 'todos' }}">
     <input class="field field--grow" type="search" name="q" value="{{ filtros.q or '' }}"
            placeholder="Buscar paciente, código ou telefone">
-    <select class="field" name="orientador">
+    <select class="field js-multi" name="orientador" multiple data-todos="Todos os orientadores" data-rotulo="Orientadores" aria-label="Orientadores">
       <option value="">Todos os orientadores</option>
       {% for o in orientadores %}
-        <option value="{{ o.codigo }}" {% if filtros.orientador == o.codigo|string %}selected{% endif %}>{{ o.nome }}</option>
+        <option value="{{ o.codigo }}" {% if o.codigo|string in (filtros.orientador or []) %}selected{% endif %}>{{ o.nome }}</option>
       {% endfor %}
     </select>
-    <select class="field" name="convenio">
+    <select class="field js-multi" name="convenio" multiple data-todos="Todos os convênios" data-rotulo="Convênios" aria-label="Convênios">
       <option value="">Todos os convênios</option>
       {% for c in convenios %}
-        <option value="{{ c.codigo }}" {% if filtros.convenio == c.codigo|string %}selected{% endif %}>{{ c.nome }}</option>
+        <option value="{{ c.codigo }}" {% if c.codigo|string in (filtros.convenio or []) %}selected{% endif %}>{{ c.nome }}</option>
       {% endfor %}
     </select>
     <button class="btn btn--sm" type="submit">Filtrar</button>
@@ -85,9 +86,22 @@
         {% endfor %}
       </ul>
       <hr class="panel__rule">
-      <h2 class="panel__label">Negociação</h2>
-      <p class="resumo__valor"><span class="mono">{{ propostas.total_fmt }}</span> <span>em propostas</span></p>
-      <p class="resumo__nota">{{ propostas.aceitas }} aceitas · {{ propostas.recusadas }} recusada(s) · {{ propostas.aguardando }} aguardando</p>
+      <h2 class="panel__label">Negociação do dia</h2>
+      <p class="resumo__valor"><span class="mono">{{ propostas.total_fmt }}</span>
+        <span>em {{ propostas.com }} orçamento{{ '' if propostas.com == 1 else 's' }}</span></p>
+      <ul class="resumo">
+        <li class="resumo__item"><span class="dot dot--ok"></span><span class="resumo__label">Crédito pago</span>
+          <span class="resumo__n" title="{{ propostas.pagos_fmt }}">{{ propostas.pagos }}</span></li>
+        <li class="resumo__item"><span class="dot dot--warn"></span><span class="resumo__label">Crédito aguardando</span>
+          <span class="resumo__n" title="{{ propostas.aguardando_fmt }}">{{ propostas.aguardando }}</span></li>
+        <li class="resumo__item"><span class="dot dot--info"></span><span class="resumo__label">Orçado, sem crédito</span>
+          <span class="resumo__n">{{ propostas.sem_credito }}</span></li>
+        <li class="resumo__item"><span class="dot dot--alert"></span><span class="resumo__label" title="Concluído ou em atendimento e nenhum orçamento emitido">Atendido sem orçamento</span>
+          <span class="resumo__n">{{ propostas.sem_orcamento }}</span></li>
+      </ul>
+      {% if propostas.pagos or propostas.aguardando %}
+      <p class="resumo__nota">{{ propostas.pagos_fmt }} pagos · {{ propostas.aguardando_fmt }} a receber</p>
+      {% endif %}
     </section>
   </div>
 
@@ -135,8 +149,9 @@
   {% include 'componentes/modal_anexos.html' %}
   {% include 'partials/modal_agendar.html' %}
   <script src="{{ url_for('static', filename='js/sga-agenda.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/filtro-multi.js', v='20261203a') }}" defer></script>
   <script src="{{ url_for('static', filename='js/agenda-orcamentos.js', v='20261001a') }}" defer></script>
   <script src="{{ url_for('static', filename='js/auditoria.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/modal_anexos.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/modal_anexos.js', v='20261210g') }}" defer></script>
   <script src="{{ url_for('static', filename='js/modal-agendar.js') }}" defer></script>
 {% endblock %}

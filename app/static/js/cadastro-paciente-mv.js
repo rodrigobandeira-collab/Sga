@@ -60,7 +60,7 @@
     '<div class="cpm-fundo" data-cpm-fechar></div>' +
     '<form class="cpm-caixa" autocomplete="off">' +
       '<header class="cpm-topo">' +
-        '<h3>Cadastrar paciente no MV</h3>' +
+        '<h3>Cadastrar paciente</h3>' +
         '<button type="button" class="cpm-x" data-cpm-fechar aria-label="Fechar">&times;</button>' +
       '</header>' +
       '<div class="cpm-corpo">' +

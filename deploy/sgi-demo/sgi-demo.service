@@ -1,0 +1,17 @@
+[Unit]
+Description=SGI Demo - demonstração com dados fictícios (porta 5071)
+After=sgi-demo-db.service
+Requires=sgi-demo-db.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/administrador/www/Cirurgia
+EnvironmentFile=/home/administrador/sgi-demo/demo.env
+ExecStart=/home/administrador/www/Cirurgia/.venv/bin/python -m waitress --listen=0.0.0.0:5071 --threads=8 run:app
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/home/administrador/sgi-demo/run/sgi-demo.log
+StandardError=append:/home/administrador/sgi-demo/run/sgi-demo.log
+
+[Install]
+WantedBy=default.target

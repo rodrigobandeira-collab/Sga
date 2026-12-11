@@ -314,3 +314,47 @@
 }
 .ext-guias-aviso ul { margin: 4px 0 0; padding-left: 18px; }
 .ext-guias-aviso small { color: inherit; opacity: .75; }
+
+/* Área da cirurgia (Oftalmologia / Cirurgia geral) e o lado da cirurgia geral. */
+.ext-seg[hidden] { display: none; }
+.ext-seg[data-cols="4"] { grid-template-columns: repeat(4, 1fr); }
+.ext-area { margin-bottom: 14px; }
+@media (max-width: 560px) { .ext-seg[data-cols="4"] { grid-template-columns: 1fr 1fr; } }
+
+/* =============================================================================
+   Revisão 25/11/2026: procedimento escolhido vira cartão (código + nome
+   inteiro, sem cortar), lado junto dos procedimentos e rodapé que diz o que
+   ainda falta para salvar.
+============================================================================= */
+.ext-secao .ext-label + .ext-proc-lista { margin-top: 0; }
+.ext-proc-linha > .ext-busca,
+.ext-proc-linha > .ext-proc-card { flex: 1; min-width: 0; }
+.ext-proc-card {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 8px 8px 10px; border-radius: 8px;
+  background: var(--cor-superficie-alt, #f5f5f8);
+  border: 1px solid var(--cor-borda, #e7e7ea);
+}
+.ext-proc-cod {
+  flex: 0 0 auto; padding: 2px 7px; border-radius: 6px;
+  background: #fff; border: 1px solid var(--cor-borda-forte, #d4d4d7);
+  font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--cor-acao, #416180);
+}
+.ext-proc-nome {
+  flex: 1; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.35;
+  color: var(--cor-texto, #1d1f20); overflow-wrap: anywhere;
+}
+.ext-proc-trocar { flex: 0 0 auto; }
+/* O × fica sempre no lugar (a linha não pula de largura); na única linha
+   ainda vazia ele não tem o que fazer e some. */
+.ext-proc-linha:only-child .ext-proc-remover { visibility: visible; }
+.ext-proc-linha:only-child:not(.escolhido) .ext-proc-remover { visibility: hidden; }
+
+#ext_lat_rot { margin-top: 16px; }
+.ext-seg button { min-height: 40px; align-items: center; }
+.ext-hint--fraca { color: var(--cor-texto-fraco, #7a7a7d); }
+
+/* Rodapé: o que falta, ao vivo. */
+.ext-foot__nota { font-weight: 500; }
+.ext-foot__nota.pronto { color: var(--cor-ok, #1e7a4c); font-weight: 600; }

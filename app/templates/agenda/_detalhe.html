@@ -94,12 +94,8 @@
           </p>
           <a class="btn btn--sm btn--block" href="/orcamento/creditos?q={{ a.orcamento.numero }}">Ver na tesouraria</a>
         {% else %}
-          {# Gera a ordem de pagamento com o valor do orçamento. Não lança no
-             caixa do MV: quem confirma o recebimento é a tesouraria. #}
-          <form method="post" action="/orcamento/{{ a.orcamento.numero }}/credito">
-            <input type="hidden" name="agendamento" value="{{ a.id }}">
-            <button class="btn btn--sm btn--ok btn--block" type="submit">Gerar crédito</button>
-          </form>
+          {# Sem crédito a gerar: o paciente paga na tesouraria com o número. #}
+          <p class="neg__vinculo">Pagamento na tesouraria informando o orçamento <strong>{{ a.orcamento.numero }}</strong>.</p>
         {% endif %}
       {% else %}
         {# Caminho literal: url_for('orcamento.consulta') quebraria a tela toda

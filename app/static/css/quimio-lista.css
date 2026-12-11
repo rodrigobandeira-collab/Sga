@@ -167,3 +167,31 @@
 
 /* Celular: chips de filtro com área de toque. */
 @media (max-width: 640px) { .ql-chip { min-height: 36px; } }
+
+/* ---- Tratamentos à vista: um paciente por linha, procedimentos ao expandir ---- */
+.etapas-lado .etapa--trat .etapa__bola { background: var(--primary); }
+.etapas-lado .ql-cap-etapas { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider); }
+.fluxo .ql-kpis { margin-bottom: 10px; }
+.ql-grupo[hidden] { display: none; }
+.ql-grupo { border-bottom: 1px solid #f2f3f5; }
+.ql-grupo .ql-linha-t { border-bottom: 0; }
+.ql-linha-p { cursor: pointer; }
+.ql-linha-p:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.ql-pac__nome--grupo { display: inline-flex; align-items: center; gap: 6px; }
+.ql-seta { display: inline-block; width: 12px; color: var(--ink-3); transition: transform .15s; }
+.ql-linha-p[aria-expanded="true"] .ql-seta { transform: rotate(90deg); }
+.ql-linha-p[aria-expanded="true"] { background: var(--info-bg, #eef5fc); }
+.ql-ver { margin-left: 6px; text-decoration: underline; }
+.ql-linha-p[aria-expanded="true"] .ql-ver { visibility: hidden; }
+.ql-filhos { background: #fafbfc; border-top: 1px solid var(--divider); }
+.ql-filhos .ql-linha-f { padding-left: 38px; }
+.ql-filhos .ql-linha-f + .ql-linha-f { border-top: 1px dashed var(--divider); }
+.ql-bolas__sep { display: inline-block; width: 1px; height: 12px; margin: 0 4px; background: var(--border); vertical-align: middle; }
+
+/* Possível duplicidade: dois blocos abertos do mesmo paciente/olho/procedimento. */
+.ql-dup { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px;
+          background: #fff1e0; color: #9a4a00; font-size: 11px; font-weight: 600;
+          text-decoration: none; vertical-align: middle; white-space: nowrap; }
+a.ql-dup:hover { text-decoration: underline; }
+.ql-chip--dup { border-color: #f3c48b; color: #9a4a00; }
+.ql-chip--dup.is-on { background: #fff1e0; }

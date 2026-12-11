@@ -181,3 +181,5 @@
 .me-dup__txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .me-dup .me-btn { flex-shrink: 0; white-space: nowrap; }
 .me-dup .me-btn i { margin-right: 4px; }
+#modal-edicao .me-seg--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#modal-edicao .me-seg[hidden] { display: none; }

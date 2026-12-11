@@ -87,6 +87,22 @@
     atualizarVazio();
 
     /* ---------- Enviar ---------- */
+    var soMarcar = $("opSoMarcar");
+    if (soMarcar) {
+        soMarcar.addEventListener("click", function () {
+            var btn = this, erro = $("opErro");
+            erro.textContent = "";
+            btn.disabled = true;
+            fetch("/opme/novo?solicitacao=" + encodeURIComponent($("opSalvar").dataset.sol), {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ itens: [], so_marcar: true, observacao: $("opObs").value, urgente: $("opUrgente").checked })
+            }).then(function (r) { return r.json(); }).then(function (j) {
+                if (!j.ok) { throw new Error(j.erro || "Não foi possível salvar."); }
+                location.href = j.url;
+            }).catch(function (e) { erro.textContent = e.message; btn.disabled = false; });
+        });
+    }
+
     $("opSalvar").addEventListener("click", function () {
         var btn = this, erro = $("opErro");
         erro.textContent = "";

@@ -1,5 +1,5 @@
 /* =============================================================================
-   SGA — Todas as solicitações: modal "Ver detalhes"
+   SGI — Todas as solicitações: modal "Ver detalhes"
    -----------------------------------------------------------------------------
    O card mostra o pedido resumido; aqui abre a solicitação inteira — dados do
    paciente, do pedido e a tabela de exames com código, grupo, lateralidade,
@@ -71,7 +71,7 @@
                 campo("Convênio", dados.convenio ?
                       dados.convenio + (dados.convenioCod ? " (" + dados.convenioCod + ")" : "") : "") +
                 campo("Atendimento", dados.atendimento, true) +
-                campo("Etapa no SGA", dados.etapa) +
+                campo("Etapa no SGI", dados.etapa) +
             "</dl>" +
             '<h4 class="dtl-rotulo">' + (dados.exames || []).length + " exame" +
                 ((dados.exames || []).length === 1 ? "" : "s") + " no pedido</h4>" +

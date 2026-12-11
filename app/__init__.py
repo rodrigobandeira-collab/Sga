@@ -5,6 +5,11 @@ import threading
 from flask import Flask
 from app.config import Config
 from app.extensions import login_manager
+from app.utils import demo as _demo
+
+# Modo demonstração: corta MV, e-mail e portais antes de qualquer outro import
+# do app poder guardar a função original (ver app/utils/demo.py).
+_demo.bloquear()
 
 
 def create_app(config_class=Config):
@@ -23,6 +28,7 @@ def create_app(config_class=Config):
                 template_folder=os.path.join(base_dir, 'templates'),
                 static_folder=os.path.join(base_dir, 'static'))
     app.config.from_object(config_class)
+    _demo.instalar(app)
 
     # Publicação atrás do Nginx num SUBCAMINHO (ex.: /sga). O proxy remove o
     # prefixo e manda X-Forwarded-Prefix; o ProxyFix transforma isso em
@@ -106,7 +112,7 @@ def create_app(config_class=Config):
         # servidor também barra: app/utils/envio_unico.py).
         script += f'<script src="{raiz}/static/js/envio-unico.js?v=20261001a"></script>'
         script += (f'<link rel="stylesheet" href="{raiz}/static/css/lembrete-alerta.css?v=20260930a">'
-                   f'<script src="{raiz}/static/js/lembretes-alerta.js?v=20260930a" defer></script>')
+                   f'<script src="{raiz}/static/js/lembretes-alerta.js?v=20261210a" defer></script>')
         # Faixa de TREINAMENTO. Entra aqui, e não nos templates, pelo mesmo
         # motivo do resto: há telas que não estendem base nenhuma, e esta é a
         # marca que impede alguém de achar que está atendendo de verdade.
@@ -124,6 +130,8 @@ def create_app(config_class=Config):
     # lento" não tem como virar diagnóstico: o log dizia qual rota foi chamada,
     # mas não quanto demorou.
     LIMITE_LENTO = float(os.environ.get("SGC_LOG_LENTO_SEG", "1.0"))
+    # Teto de cada chamada ao MV nas telas (conexao_mv.get_mv_connection).
+    os.environ.setdefault("MV_CALL_TIMEOUT_MS", "90000")
 
     @app.before_request
     def _marcar_inicio():
@@ -133,8 +141,60 @@ def create_app(config_class=Config):
     # anexar, mover etapa, lembrete, pendência — em tela nenhuma. Esconder os
     # botões não basta, porque botão escondido não impede um POST.
     LIVRES_MEDICO = {"auth.login", "auth.logout", "auth.trocar_senha", "auth.preencher_dados",
-                     "relatorios.executar", "static"}
-    LIVRES_SECRETARIA = {"solicitacao.inserir_solicitacao_externa", "lookups.cadastrar_paciente_mv"}
+                     "relatorios.executar", "static", "treinamento.assistido"}
+    # Médico e secretária abrem solicitação no nome do(s) médico(s) do vínculo
+    # (inserir_externa trava o médico; pedido_completo.salvar grava por ela).
+    LIVRES_SECRETARIA = {"solicitacao.inserir_solicitacao_externa", "lookups.cadastrar_paciente_mv",
+                         "pedido_completo.salvar"}
+
+    # Cirurgia Agendada (14) e Realizada (15) só mudam pelo mapa cirúrgico ou pelo
+    # MV (app/utils/fluxo.py, TRAVADAS_MANUAL). Estas são as rotas de mover à mão.
+    MOVER_A_MAO = {"autorizacao.mover_status", "autorizacao.desfazer_status", "autorizacao.autorizar",
+                   "pendencia.registrar_pendencia", "pendencia.resolver_pendencia",
+                   "pendencia.confirmar_pendencia", "pendencia.devolver_pendencia"}
+    LISTAS_QUE_MOVEM = {"autorizacao.autorizacao", "autorizacao.autorizacao_orientador",
+                        "autorizacao.autorizacao_sus", "autorizacao.autorizacao_sus_orientador",
+                        "autorizacao.fluxo_autorizacao", "autorizacao.fluxo_geral",
+                        "autorizacao.alterar_status"}
+
+    @app.before_request
+    def _trava_cirurgia_agendada():
+        if _request.method != "POST":
+            return None
+        ep = _request.endpoint
+        if ep not in MOVER_A_MAO and not (ep in LISTAS_QUE_MOVEM and _request.form.get("StatusID")):
+            return None
+        sid = (_request.form.get("SolicitacaoID") or _request.form.get("solicitacao_id") or "").strip()
+        aid = (_request.form.get("AutorizacaoID") or "").strip()
+        if not sid and not aid:
+            return None
+        # Sem login, quem responde é o @login_required da rota (a trava diria o nº do aviso).
+        from flask_login import current_user as _cu
+        if not _cu.is_authenticated:
+            return None
+        from app.utils import fluxo as _fl
+        from app.utils.database import get_mysql_connection as _con
+        c = _con(); cur = c.cursor(dictionary=True, buffered=True)
+        try:
+            msg = _fl.trava_manual(cur, sid or None, aid or None)
+        except Exception as e:
+            print(f"[TRAVA_AGENDADA] não avaliada: {e}")
+            msg = None
+        finally:
+            cur.close(); c.close()
+        if not msg:
+            return None
+        if ep == "autorizacao.desfazer_status":
+            from flask import jsonify as _json
+            return _json({"error": msg}), 400
+        if ep.startswith("pendencia."):
+            from flask import jsonify as _json
+            return _json(success=False, error=msg)
+        if ep in LISTAS_QUE_MOVEM:
+            from flask import flash as _flash, redirect as _redirect
+            _flash(msg, "error")
+            return _redirect(_request.referrer or _request.full_path)
+        return "❌ " + msg, 400
 
     @app.before_request
     def _medico_somente_leitura():
@@ -150,8 +210,24 @@ def create_app(config_class=Config):
         # Secretária de médico consulta como o médico, mas abre solicitação
         # (e cadastra o paciente no MV, quando ele ainda não existe lá). O
         # médico da solicitação é travado na própria rota.
-        if ctx.get("secretaria") and _request.endpoint in LIVRES_SECRETARIA:
+        if _request.endpoint in LIVRES_SECRETARIA:
             return None
+        # Anexos do pedido completo, logo depois de criar a guia: só em guia de
+        # um dos médicos dela (modo_medico.solicitacao_alheia).
+        # Contar páginas de um PDF não grava nada (é o "Separar páginas" antes de anexar).
+        if _request.endpoint == "anexos.pdf_info":
+            return None
+        if _request.endpoint in ("anexos.salvar_anexos", "anexos.dividir_anexo_pdf"):
+            sid = (_request.form.get("solicitacao_id") or "").strip()
+            if sid and not modo_medico.solicitacao_alheia(sid):
+                return None
+        # Remover ou trocar o tipo: só do anexo que ELE MESMO enviou, em guia do vínculo.
+        if _request.endpoint in ("anexos.remover_anexo", "anexos.alterar_tipo_anexo"):
+            if modo_medico.anexo_proprio((_request.view_args or {}).get("anexo_id")):
+                return None
+            msg = "Você só pode alterar ou remover os anexos que você mesmo enviou."
+            return _json({"ok": False, "sucesso": False, "status": "erro", "erro": msg, "error": msg,
+                          "mensagem": msg}), 403
         msg = "Seu acesso é só de consulta."
         return _json({"ok": False, "sucesso": False, "erro": msg, "error": msg, "mensagem": msg}), 403
 
@@ -161,9 +237,28 @@ def create_app(config_class=Config):
         if inicio is not None:
             segundos = _time.perf_counter() - inicio
             if segundos >= LIMITE_LENTO:
-                print(f"[LENTO] {segundos:.2f}s {_request.method} {_request.full_path} "
+                # Só os NOMES dos parâmetros: o valor de ?busca= ou ?nome= pode
+                # ser nome de paciente, e log não é lugar de dado de paciente.
+                chaves = "&".join(sorted(_request.args.keys()))
+                print(f"[LENTO] {segundos:.2f}s {_request.method} {_request.path}"
+                      f"{'?' + chaves if chaves else ''} "
+                      f"@{_time.strftime('%d/%m %H:%M:%S')} "
                       f"-> {resposta.status_code}", flush=True)
         return resposta
+
+    # Vigia: requisição presa há mais de SGC_VIGIA_SEG põe no log a pilha de
+    # todas as threads — o [LENTO] só diz quanto demorou, não onde parou.
+    from app.utils import vigia as _vigia
+    _vigia.iniciar()
+
+    @app.before_request
+    def _vigia_entrou():
+        if _request.endpoint not in ("static", "saude.live", "saude.ready"):
+            _vigia.entrou(_request.method, _request.path)
+
+    @app.teardown_request
+    def _vigia_saiu(_erro=None):
+        _vigia.saiu()
     
     # Inicializa extensões
     login_manager.init_app(app)
@@ -205,6 +300,8 @@ def create_app(config_class=Config):
     app.register_blueprint(orcamento.bp)
     from app.routes import central
     app.register_blueprint(central.bp)
+    from app.routes import pedido_completo
+    app.register_blueprint(pedido_completo.bp)
     
     # Registra blueprints - Módulos individuais
     from app.routes import anexos, auditoria, cirurgia, configuracoes
@@ -229,6 +326,11 @@ def create_app(config_class=Config):
     app.register_blueprint(equipe.bp)
     from app.routes import opme
     app.register_blueprint(opme.bp)
+    from app.routes import treinamento
+    app.register_blueprint(treinamento.bp)
+    # /health/live e /health/ready, sem login, para o monitoramento.
+    from app.routes import saude
+    app.register_blueprint(saude.bp)
     
     # Garante tabelas essenciais (perfil_modulo para menus por perfil)
     try:
@@ -315,8 +417,23 @@ def _aquecer(app):
             print("OK: pool do MV aquecido")
         except Exception as e:
             print(f"[AQUECIMENTO] MV: {str(e).splitlines()[0]}")
+            return
+        # Lista de documentos do Centro cirúrgico do dia: ~7 s para montar.
+        try:
+            from app.utils import mv_documentos
+            mv_documentos.documentos()
+        except Exception as e:
+            print(f"[AQUECIMENTO] documentos do MV: {str(e).splitlines()[0]}")
 
+    if _demo.ativo():
+        return
     try:
         threading.Thread(target=_aquecer_mv, name="aquecer-mv", daemon=True).start()
     except Exception as e:
         print(f"[AQUECIMENTO] MV não agendado: {e}")
+    # Guia em Cirurgia Agendada com o aviso cancelado no MV vai para Cirurgia Cancelada.
+    try:
+        from app.utils import mv_status_cirurgia as _msc
+        _msc.iniciar_vigia_canceladas()
+    except Exception as e:
+        print(f"[CANCELADAS_MV] não agendado: {e}")

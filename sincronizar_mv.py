@@ -234,6 +234,159 @@ def garantir_status_inicial(cur, solicitacao_id):
     return True
 
 
+# ==========================================================================
+# CAPSULOTOMIA VAI PARA EXAMES
+# ==========================================================================
+# No PEP a capsulotomia (YAG) está no grupo "Proced.Cirúrgico", e por isso
+# chegava como cirurgia. A operação a trata como exame — recurso YAG, fila de
+# exames — e a equipe vinha movendo cada uma à mão para "Tratando por outro
+# sistema" (37). Agora ela entra direto em solicitacoes_exames, com a mesma
+# regra de autorização do catálogo de exames (exame + convênio).
+#
+# PedidoID/PedidoItemID levam 'PC-' (não 'PM-'): 'PM-' é o item de prescrição
+# que a fila de exames sabe transformar em PED_RX, e capsulotomia não é isso.
+PROCEDIMENTOS_PARA_EXAME = {"2139": ("IMAGEM", "896")}   # CD_CIRURGIA -> exame
+EXAME_CAPSULOTOMIA = ("IMAGEM", "896")
+PREFIXO_EXAME = "PC-"
+STATUS_TRATANDO_OUTRO_SISTEMA = 37
+STATUS_EXAME_PARA_AGENDAR = 35
+
+
+def destino_exame(linha):
+    """(TipoExame, CodigoExame) se o item deve ir para Exames; senão None."""
+    cod = str(linha.get("PROCEDIMENTOID") or "")
+    if cod in PROCEDIMENTOS_PARA_EXAME:
+        return PROCEDIMENTOS_PARA_EXAME[cod]
+    if "CAPSULOTOM" in (linha.get("PROCEDIMENTONOME") or "").upper():
+        return EXAME_CAPSULOTOMIA
+    return None
+
+
+def regra_exames(cur):
+    """A mesma regra do sincronizar_exames_mv: exame+convênio marcados exigem
+    autorização (status 1); convênio ativo sem exigência vai para agendar (35)."""
+    cur.execute("""
+        SELECT e.TipoExame, e.CodigoExame, c.ConvenioCod
+          FROM exames_catalogo e
+          JOIN exames_catalogo_convenio c ON c.ExameCatalogoID = e.ExameCatalogoID
+          JOIN convenios cv ON cv.ConvenioCod = c.ConvenioCod AND cv.TrazerSolicitacoes = 1
+         WHERE e.RequerAutorizacao = 1""")
+    marcados = {(t, str(cod), int(conv)) for t, cod, conv in cur.fetchall()}
+    cur.execute("SELECT ConvenioCod FROM convenios WHERE TrazerSolicitacoes = 1")
+    ativos = {int(r[0]) for r in cur.fetchall() if r[0] is not None}
+    cur.execute("SELECT TipoExame, CodigoExame, NomeExame, NoFluxo FROM exames_catalogo")
+    nomes, fora = {}, set()
+    for t, cod, nome, no_fluxo in cur.fetchall():
+        nomes[(t, str(cod))] = nome
+        if no_fluxo == 0:
+            fora.add((t, str(cod)))
+    return {"marcados": marcados, "ativos": ativos, "fora": fora, "nomes": nomes}
+
+
+def status_exame(regra, destino, convenio):
+    if convenio is None or destino in regra["fora"]:
+        return None
+    conv = int(convenio)
+    if (destino[0], destino[1], conv) in regra["marcados"]:
+        return STATUS_INICIAL
+    if conv in regra["ativos"]:
+        return STATUS_EXAME_PARA_AGENDAR
+    return None
+
+
+SQL_UPSERT_EXAME = """
+INSERT INTO solicitacoes_exames (
+    TipoExame, PedidoID, PedidoItemID, DataSolicitacao,
+    PacienteID, PacienteNome, PacienteTelefone,
+    CodigoExame, NomeExame, Lateralidade,
+    MedicoCod, MedicoNome, ConvenioCod, ConvenioNome,
+    Atendimento, StatusID, Observacao, Marca, Origem, OrigemPedido
+) VALUES (
+    %(TipoExame)s, %(PedidoID)s, %(PedidoItemID)s, %(DataSolicitacao)s,
+    %(PacienteID)s, %(PacienteNome)s, %(PacienteTelefone)s,
+    %(CodigoExame)s, %(NomeExame)s, NULL,
+    %(MedicoCod)s, %(MedicoNome)s, %(ConvenioCod)s, %(ConvenioNome)s,
+    %(Atendimento)s, %(StatusID)s, %(Observacao)s, %(Marca)s, 'MV', 'prescricao'
+)
+ON DUPLICATE KEY UPDATE
+    PacienteNome     = VALUES(PacienteNome),
+    PacienteTelefone = VALUES(PacienteTelefone),
+    MedicoCod        = VALUES(MedicoCod),
+    MedicoNome       = VALUES(MedicoNome),
+    ConvenioCod      = VALUES(ConvenioCod),
+    ConvenioNome     = VALUES(ConvenioNome),
+    Atendimento      = VALUES(Atendimento)
+"""
+# StatusID, Marca e Observacao fora do UPDATE: daqui em diante é trabalho da equipe.
+
+
+def registro_exame(linha, destino, status, regra):
+    r = montar_registro(linha)
+    return {
+        "TipoExame": destino[0],
+        "PedidoID": f"{PREFIXO_EXAME}{linha['SOLICITACAOID']}",
+        "PedidoItemID": f"{PREFIXO_EXAME}{linha['SOLICITACAOPROCEDID']}",
+        "DataSolicitacao": r["DataSolicitacao"],
+        "PacienteID": r["PacienteID"],
+        "PacienteNome": r["PacienteNome"],
+        "PacienteTelefone": r["PacienteTelefone"],
+        "CodigoExame": destino[1],
+        "NomeExame": (regra["nomes"].get(destino) or r["ProcedimentoNome"])[:255],
+        "MedicoCod": r["MedicoCod"],
+        "MedicoNome": r["MedicoNome"],
+        "ConvenioCod": r["ConvenioCod"],
+        "ConvenioNome": r["ConvenioNome"],
+        "Atendimento": r["Atendimento"],
+        "StatusID": status,
+        "Observacao": " · ".join(x for x in (r["ObservacaoSolicitacao"], r["IndicacaoClinica"]) if x) or None,
+        "Marca": r["Marca"],
+    }
+
+
+def situacao_cirurgia(cur, solicitacao_id):
+    """(status atual, nº de registros no histórico) da guia de cirurgia, ou None."""
+    cur.execute("SELECT 1 FROM solicitacoes WHERE SolicitacaoID = %s LIMIT 1", (solicitacao_id,))
+    if not cur.fetchone():
+        return None
+    cur.execute("""SELECT (SELECT StatusID FROM autorizacaostatushistorico
+                            WHERE SolicitacaoID = %s ORDER BY StatusHistoricoID DESC LIMIT 1),
+                          (SELECT COUNT(*) FROM autorizacaostatushistorico WHERE SolicitacaoID = %s)""",
+                (solicitacao_id, solicitacao_id))
+    return cur.fetchone()
+
+
+def encerrar_cirurgia_movida(cur, solicitacao_id):
+    cur.execute("SELECT COALESCE(MAX(Posicao), 0) + 1 FROM autorizacaostatushistorico WHERE SolicitacaoID = %s",
+                (solicitacao_id,))
+    pos = cur.fetchone()[0]
+    cur.execute("""INSERT INTO autorizacaostatushistorico
+                       (SolicitacaoID, StatusID, Comentario, DataRegistro, Posicao)
+                   VALUES (%s, %s, %s, NOW(), %s)""",
+                (solicitacao_id, STATUS_TRATANDO_OUTRO_SISTEMA,
+                 "Capsulotomia segue pelo fluxo de Exames (movida automaticamente)", pos))
+
+
+def enviar_para_exames(cur, linha, destino, regra):
+    """Grava o item em solicitacoes_exames. Devolve 'exame', 'movida' ou 'cirurgia'.
+
+    'cirurgia' = a guia já existia como cirurgia e a equipe já mexeu nela: fica
+    como está (não duplica o que já foi tratado à mão)."""
+    sid = f"{PREFIXO_MV}{linha['SOLICITACAOID']}"
+    situacao = situacao_cirurgia(cur, sid)
+    # Já está no SGA como cirurgia: só a que ninguém tocou (só a importação no
+    # histórico, ainda em Solicitação Recebida) é levada para Exames.
+    if situacao is not None and not (situacao[0] == STATUS_INICIAL and situacao[1] <= 1):
+        return "cirurgia"
+    status = status_exame(regra, destino, linha.get("CONVENIOCOD"))
+    if status is None:
+        return None
+    cur.execute(SQL_UPSERT_EXAME, registro_exame(linha, destino, status, regra))
+    if situacao is not None:
+        encerrar_cirurgia_movida(cur, sid)
+        return "movida"
+    return "exame"
+
+
 def sincronizar(desde, dry_run=False):
     inicio = time.time()
     sql = ARQUIVO_SQL.read_text(encoding="utf-8").rstrip().rstrip(";")
@@ -256,7 +409,15 @@ def sincronizar(desde, dry_run=False):
 
     try:
         excluidos = itens_excluidos(cur)
+        regra = regra_exames(cur)
+        para_exames = {}
         for linha in linhas:
+            destino = destino_exame(linha)
+            if destino:
+                r = enviar_para_exames(cur, linha, destino, regra)
+                para_exames[r] = para_exames.get(r, 0) + 1
+                if r != "cirurgia":
+                    continue
             registro = montar_registro(linha)
             if registro["SolicitacaoProcedID"] in excluidos:
                 remover_item(cur, registro["SolicitacaoID"], registro["SolicitacaoProcedID"])
@@ -277,6 +438,10 @@ def sincronizar(desde, dry_run=False):
         )
         conn.commit()
         log(f"OK: {gravados} solicitações gravadas, {historicos} históricos abertos.")
+        if para_exames.get("exame") or para_exames.get("movida") or para_exames.get(None):
+            log(f"Capsulotomia -> Exames: {para_exames.get('exame', 0)} no fluxo de exames, "
+                f"{para_exames.get('movida', 0)} tirada(s) da fila de cirurgia, "
+                f"{para_exames.get(None, 0)} sem regra para o convênio.")
 
     except Exception as e:
         conn.rollback()

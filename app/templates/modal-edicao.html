@@ -39,8 +39,18 @@
            uma guia. O botão aparece e some com o convênio escolhido. #}
         <select id="lateralidade" class="me-oculto" tabindex="-1" aria-hidden="true">
           <option value=""></option><option value="OD">OD</option><option value="OE">OE</option><option value="AO">AO</option>
+          <option value="DIREITO">Direito</option><option value="ESQUERDO">Esquerdo</option>
+          <option value="BILATERAL">Bilateral</option><option value="NAO SE APLICA">Não se aplica</option>
         </select>
-        <div class="me-seg" role="radiogroup" aria-labelledby="me-rot-lado">
+        {# Cirurgia geral (guia MAX DAY HOSPITAL): lado do corpo em vez do olho.
+           modal-edicao.js mostra um grupo ou o outro pela marca da guia. #}
+        <div class="me-seg me-seg--4" role="radiogroup" aria-labelledby="me-rot-lado" id="me-lados-geral" hidden>
+          <button type="button" role="radio" data-lado="DIREITO" aria-checked="false"><strong>Direito</strong></button>
+          <button type="button" role="radio" data-lado="ESQUERDO" aria-checked="false"><strong>Esquerdo</strong></button>
+          <button type="button" role="radio" data-lado="BILATERAL" aria-checked="false"><strong>Bilateral</strong></button>
+          <button type="button" role="radio" data-lado="NAO SE APLICA" aria-checked="false"><strong>Não se aplica</strong></button>
+        </div>
+        <div class="me-seg" role="radiogroup" aria-labelledby="me-rot-lado" id="me-lados-olho">
           <button type="button" role="radio" data-lado="OD" aria-checked="false"><strong>OD</strong> Olho direito</button>
           <button type="button" role="radio" data-lado="OE" aria-checked="false"><strong>OE</strong> Olho esquerdo</button>
           <button type="button" role="radio" data-lado="AO" aria-checked="false" id="me-lado-ao"><strong>AO</strong> Ambos os olhos</button>
@@ -101,7 +111,7 @@
         <span class="me-dica" id="me-procs-status" aria-live="polite"></span>
       </section>
 
-      {# Duplicar card: só no SGA (não vai ao MV). Para quando o médico pediu um
+      {# Duplicar card: só no SGI (não vai ao MV). Para quando o médico pediu um
          olho e o paciente vai operar os dois. No máximo 2 cards vivos por
          paciente e procedimento. POST /solicitacao/<id>/duplicar. #}
       <section class="me-dup" id="me-dup" hidden>

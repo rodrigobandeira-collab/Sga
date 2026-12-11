@@ -181,6 +181,22 @@ def agendar_cirurgia(solicitacao_id):
         except Exception as e:
             print(f"[CIRURGIA] pré-preenchimento de {solicitacao_id}: {e}")
 
+        # Cirurgia geral com paciente sem cadastro no MV: o aviso vai só com nome,
+        # nascimento (idade), sexo e telefone; a recepção vincula o cadastro na admissão.
+        try:
+            from app.utils import paciente_sem_cadastro
+            psc = paciente_sem_cadastro.ler(cur, solicitacao_id)
+            if psc and not psc.get("CdPacienteMV"):
+                solicitacao["SemCadastro"] = psc
+                pmv = solicitacao.setdefault("PacienteMV", {})
+                pmv["sexo"] = psc["Sexo"]
+                pmv["nascimento"] = psc["Nascimento"].strftime("%Y-%m-%d") if psc["Nascimento"] else ""
+                pmv["email"] = pmv.get("email") or psc.get("Email") or ""
+                if not solicitacao.get("PacienteTelefone"):
+                    solicitacao["PacienteTelefone"] = psc["Telefone"] or ""
+        except Exception as e:
+            print(f"[CIRURGIA] paciente sem cadastro de {solicitacao_id}: {e}")
+
         return render_template("agendar_cirurgia.html", solicitacao=solicitacao, origem=origem)
 
     except Exception as e:
@@ -313,7 +329,9 @@ def _preencher_da_solicitacao(cur, solicitacao):
     origem = r.get("Origem")
     lado = {"OD": "D", "D": "D", "DIREITO": "D", "RTE": "D",
             "OE": "E", "E": "E", "ESQUERDO": "E", "LFT": "E",
-            "AO": "A", "A": "A", "AMBOS": "A"}
+            "AO": "A", "A": "A", "AMBOS": "A", "BILATERAL": "A",
+            # Cirurgia geral sem lado: vai ao MV como 'N'.
+            "NAO SE APLICA": "N", "N": "N"}
     for p in solicitacao.get("Procedimentos", []):
         p["Lado"] = lado.get(str(p.get("Lateralidade") or "").strip().upper(), "")
         p["Vinculado"] = mv_aviso_cirurgia.vinculo_sugerido(p.get("ProcedimentoID"), origem)
@@ -455,6 +473,34 @@ def agendar_cirurgia_sus(solicitacao_id):
 # 🧩 INSERIR CIRURGIA — SQL Server + Atualização MySQL + Auditoria (Seguro)
 # ======================================================
 
+def _aviso_vivo(cur, solicitacao_id):
+    """Mensagem de recusa se a guia já tem aviso de cirurgia vivo no MV (não cancelado nem
+    suspenso — a guia em Cirurgia Suspensa reagenda com aviso novo), ou None.
+    Olha os avisos que o SGI criou para ela (avisos_sga) e o vinculado (solicitacoes.CirurgiaISN)."""
+    from app.utils import painel_cirurgias
+    painel_cirurgias.garantir(cur)
+    cur.execute("""SELECT CdAviso, CriadoEm, CriadoPor FROM avisos_sga WHERE SolicitacaoID = %s
+                   UNION SELECT CirurgiaISN, NULL, NULL FROM solicitacoes
+                    WHERE SolicitacaoID = %s AND CirurgiaISN IS NOT NULL""", (solicitacao_id, solicitacao_id))
+    linhas = {int(r["CdAviso"]): r for r in cur.fetchall() if r["CdAviso"]}
+    if not linhas:
+        return None
+    from conexao_mv import fetch_all
+    ph = ",".join(str(n) for n in linhas)
+    vivos = fetch_all(f"""SELECT a.CD_AVISO_CIRURGIA, a.TP_SITUACAO, g.DT_INICIO_AGE_CIR
+                            FROM DBAMV.AVISO_CIRURGIA a LEFT JOIN DBAMV.AGE_CIR g ON g.CD_AVISO_CIRURGIA = a.CD_AVISO_CIRURGIA
+                           WHERE a.CD_AVISO_CIRURGIA IN ({ph}) AND a.TP_SITUACAO <> 'C'
+                             AND NOT (a.TP_SITUACAO = 'P' AND NVL(a.SN_SUSPENSAO, 'N') = 'S')""")
+    if not vivos:
+        return None
+    v = vivos[0]
+    r = linhas.get(int(v["CD_AVISO_CIRURGIA"])) or {}
+    quando = f" para {v['DT_INICIO_AGE_CIR']:%d/%m/%Y %H:%M}" if v.get("DT_INICIO_AGE_CIR") else ""
+    por = (f", criado por {r['CriadoPor']} em {r['CriadoEm']:%d/%m %H:%M}" if r.get("CriadoPor") and r.get("CriadoEm") else "")
+    return (f"Esta guia já tem o aviso de cirurgia nº {v['CD_AVISO_CIRURGIA']} no MV{quando}{por}. "
+            f"Para mudar data ou sala, transfira o aviso; para agendar de novo, cancele-o antes.")
+
+
 @bp.route('/inserir', methods=['POST'])
 @login_required
 @perfil_required("Solicitacao")
@@ -475,7 +521,50 @@ def inserir_cirurgia():
     if not solicitacao_id:
         return jsonify({"status": "error", "msg": "Solicitação não informada."}), 400
 
-    resultado, erro = mv_aviso_cirurgia.criar_aviso(dados)
+    # Um aviso por guia. Em 30/11/2026 a M102727 ganhou dois avisos (26284 e 26287) com 70 s de diferença:
+    # dois usuários estavam com a tela de agendar aberta e os dois salvaram. A trava (GET_LOCK) segura o
+    # agendamento simultâneo da mesma guia, e a conferência recusa guia que já tem aviso vivo no MV.
+    trava = get_mysql_connection()
+    tcur = trava.cursor(dictionary=True, buffered=True)
+    try:
+        tcur.execute("SELECT GET_LOCK(%s, 0) AS ok", (f"sgi_aviso_{solicitacao_id}",))
+        if not (tcur.fetchone() or {}).get("ok"):
+            return jsonify({"status": "error",
+                            "msg": "Outro usuário está agendando esta guia agora. Atualize a tela e confira."}), 409
+        vivo = _aviso_vivo(tcur, solicitacao_id)
+        if vivo:
+            return jsonify({"status": "error", "msg": vivo}), 409
+        # Guia com paciente sem cadastro no MV (cirurgia geral): decide o servidor, não a
+        # tela. O aviso vai sem CD_PACIENTE e o paciente NÃO é cadastrado no MV aqui.
+        from app.utils import paciente_sem_cadastro
+        psc = paciente_sem_cadastro.ler(tcur, solicitacao_id)
+        if psc and not psc.get("CdPacienteMV"):
+            dados["semCadastro"] = True
+            dados["pacienteCodigo"] = ""
+            dados["pacienteNome"] = psc["Nome"]
+            if psc["Nascimento"]:
+                dados["nascimento"] = psc["Nascimento"].strftime("%d/%m/%Y")
+            dados["sexo"] = dados.get("sexo") or psc["Sexo"]
+            if not "".join(ch for ch in str(dados.get("telefonePaciente") or "") if ch.isdigit()):
+                dados["telefonePaciente"] = psc["Telefone"] or ""
+        resultado, erro = mv_aviso_cirurgia.criar_aviso(dados)
+        if not erro and resultado.get("gravado"):
+            # Registra o aviso como do SGI ainda com a trava: é por este registro que o próximo vê que já tem.
+            try:
+                from app.utils import painel_cirurgias
+                painel_cirurgias.registrar(tcur, resultado["cd_aviso"], solicitacao_id,
+                                           (session.get("user") or {}).get("Nome"))
+                if dados.get("semCadastro"):
+                    paciente_sem_cadastro.marcar_aviso(tcur, solicitacao_id, resultado["cd_aviso"])
+                trava.commit()
+            except Exception as e:
+                print(f"[CIRURGIA] aviso {resultado.get('cd_aviso')} criado, mas não registrado como do SGI: {e}")
+    finally:
+        try:
+            tcur.execute("SELECT RELEASE_LOCK(%s)", (f"sgi_aviso_{solicitacao_id}",))
+        except Exception:
+            pass
+        tcur.close(); trava.close()
     if erro:
         return jsonify({"status": "error", "msg": erro}), 400
 
@@ -488,34 +577,31 @@ def inserir_cirurgia():
 
     cd_aviso = resultado["cd_aviso"]
 
-    # Registro de que este aviso nasceu no SGA (é o que o painel de cirurgias
-    # conta como "pelo SGA"). Falhar aqui não pode desfazer o aviso já criado.
-    try:
-        from app.utils import painel_cirurgias
-        _c = get_mysql_connection(); _cur = _c.cursor()
-        try:
-            painel_cirurgias.registrar(_cur, cd_aviso, solicitacao_id,
-                                       (session.get("user") or {}).get("Nome"))
-            _c.commit()
-        finally:
-            _cur.close(); _c.close()
-    except Exception as e:
-        print(f"[CIRURGIA] aviso {cd_aviso} criado, mas não registrado como do SGA: {e}")
-
     # Aviso criado no MV → move 12 → 14 (mesmo padrão de autorizacao.vincular_cirurgia).
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True, buffered=True)
     try:
         cur.execute("SELECT StatusID FROM autorizacao WHERE SolicitacaoID=%s", (solicitacao_id,))
         row = cur.fetchone()
-        if row and row["StatusID"] == 12:
+        # Geral agenda direto de AUTORIZADO (9), como no NEOH (app/utils/fluxo_geral.py).
+        from app.utils import fluxo_geral
+        # Cirurgia Suspensa (40): reagendar é o mesmo agendar, com aviso novo.
+        reagendando = bool(row) and row["StatusID"] == 40
+        pode_agendar = bool(row) and (row["StatusID"] in (12, 40) or (
+            row["StatusID"] in fluxo_geral.AGENDA_DE and fluxo_geral.eh_geral(cur, solicitacao_id)))
+        if pode_agendar:
             cur.execute("UPDATE solicitacoes SET CirurgiaISN=%s WHERE SolicitacaoID=%s",
                         (cd_aviso, solicitacao_id))
             cur.execute("""SELECT COALESCE(MAX(Posicao),0)+1 AS NovaPos
                              FROM autorizacaostatushistorico WHERE SolicitacaoID=%s""",
                         (solicitacao_id,))
             nova_pos = cur.fetchone()["NovaPos"]
-            coment = f"Aviso de cirurgia nº {cd_aviso} criado no MV — Status: Cirurgia Agendada"
+            coment = (f"Cirurgia reagendada: novo aviso de cirurgia nº {cd_aviso} criado no MV"
+                      if reagendando else f"Aviso de cirurgia nº {cd_aviso} criado no MV")
+            coment += " — Status: Cirurgia Agendada"
+            if dados.get("semCadastro"):
+                coment += (" (paciente sem cadastro no MV: a recepção vincula o cadastro ao aviso"
+                           " na admissão)")
             cur.execute("""INSERT INTO autorizacaostatushistorico
                              (SolicitacaoID, StatusID, Comentario, DataRegistro, Posicao)
                            VALUES (%s, 14, %s, NOW(), %s)""",
@@ -538,7 +624,7 @@ def inserir_cirurgia():
         # O aviso JÁ foi criado no MV; avisa para não perder o rastro.
         return jsonify({"status": "error",
                         "msg": (f"Aviso nº {cd_aviso} criado no MV, mas falhou ao mover o "
-                                f"status no SGA: {e}. Ajuste o status manualmente.")}), 500
+                                f"status no SGI: {e}. Ajuste o status manualmente.")}), 500
     finally:
         cur.close()
         conn.close()

@@ -229,6 +229,47 @@ def solicitacao_alheia(solicitacao_id):
                        [solicitacao_id] + params)
 
 
+def autor_do_anexo(cur, caminhos):
+    """{CaminhoAnexo: UsuarioID de quem enviou}. O autor não fica em anexossolicitacao: vem da
+    auditoria que o trigger trg_anexo_insert grava (o mesmo critério da lista de anexos)."""
+    caminhos = [c for c in caminhos if c]
+    if not caminhos:
+        return {}
+    ph = ",".join(["%s"] * len(caminhos))
+    cur.execute(f"""SELECT JSON_UNQUOTE(JSON_EXTRACT(CamposAlterados, '$.CaminhoAnexo')) AS Caminho,
+                           MIN(UsuarioID) AS UsuarioID
+                      FROM auditoria
+                     WHERE Modulo = 'Anexo' AND Acao = 'INSERT' AND UsuarioID IS NOT NULL
+                       AND JSON_UNQUOTE(JSON_EXTRACT(CamposAlterados, '$.CaminhoAnexo')) IN ({ph})
+                     GROUP BY Caminho""", caminhos)
+    out = {}
+    for r in cur.fetchall():
+        r = r if isinstance(r, dict) else dict(zip(("Caminho", "UsuarioID"), r))
+        out[r["Caminho"]] = r["UsuarioID"]
+    return out
+
+
+def anexo_proprio(anexo_id):
+    """Modo médico (médico/secretária): o anexo é de uma guia do vínculo E foi enviado por este
+    usuário. É a única condição em que ele pode trocar o tipo ou remover um anexo."""
+    from flask import session
+    uid = session.get("usuario_id")
+    sid = (anexo_id or "").split("-")[0]
+    if not uid or not sid or solicitacao_alheia(sid):
+        return False
+    conn = get_mysql_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT CaminhoAnexo FROM anexossolicitacao WHERE AnexoSolicitacaoID = %s", (anexo_id,))
+        r = cur.fetchone()
+        if not r:
+            return False
+        return autor_do_anexo(cur, [r[0]]).get(r[0]) == uid
+    finally:
+        cur.close()
+        conn.close()
+
+
 def etapa_alheia(status_historico_id):
     """Mesmo que solicitacao_alheia, a partir de uma etapa (StatusHistoricoID)."""
     ctx = contexto_medico()

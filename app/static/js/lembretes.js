@@ -17,7 +17,6 @@ async function carregarLembretes() {
 // 🔔 Atualização dos lembretes (CORRETA — usando timestamp do banco)
 // ======================================================
 async function atualizarCardsLembretes() {
-  console.log("⏰ Atualizando lembretes...");
   const lembretes = await carregarLembretes();
   const agora = Date.now(); // timestamp local (ms)
 
@@ -360,7 +359,11 @@ async function executarAcaoRapida(acao, lembrete) {
 document.addEventListener("DOMContentLoaded", () => {
   console.log("🟢 DOM carregado — iniciando lembretes.");
   atualizarCardsLembretes();
-  setInterval(atualizarCardsLembretes, 30000); // 30s
+  // A cada 30 s, só com a aba visível; ao voltar para ela, atualiza na hora.
+  setInterval(() => { if (!document.hidden) atualizarCardsLembretes(); }, 30000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) atualizarCardsLembretes();
+  });
 });
 
 // ======================================================

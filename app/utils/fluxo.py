@@ -26,6 +26,16 @@ CIRURGIA, EXAMES = "cirurgia", "exames"
 MODOS = (CIRURGIA, EXAMES)
 ROTULO = {CIRURGIA: "Cirurgias", EXAMES: "Exames"}
 
+# Etapa compartilhada com nome que só faz sentido num dos modos. A 2
+# ("Solicitação Agendada") nos exames é o exame marcado no MV; na cirurgia é o
+# paciente na agenda do orientador — nas telas de cirurgia o nome diz isso.
+NOMES_NO_MODO = {CIRURGIA: {2: "Agendada com Orientador"}}
+
+
+def nome_no_modo(status_id, nome, modo=CIRURGIA):
+    """Nome da etapa como as telas daquele modo mostram."""
+    return NOMES_NO_MODO.get(modo, {}).get(status_id, nome)
+
 # Telas de status_etapas_tela por modo. É de onde sai a classificação inicial:
 # em que telas a etapa aparece é o registro mais confiável de a quem ela
 # pertence — melhor do que adivinhar pelo nome.
@@ -279,3 +289,89 @@ def modo_da_tela(tela):
         if alvo in telas:
             return modo
     return None
+
+
+# ---------------------------------------------------------------------------
+# Cirurgia Agendada e Realizada não se movem à mão (pedido de 10/12/2026).
+#
+# Quem mexe nelas é o centro cirúrgico: as ações do mapa cirúrgico (suspender
+# → Cirurgia Suspensa; cancelar/realizar no MV, que o sincronismo traz) e o
+# próprio MV. "Enviar para", pendência, autorizar, desfazer e o "Alterar etapa"
+# do mapa recusam a guia que está numa delas (trava em app/__init__.py).
+TRAVADAS_MANUAL = {14: "Cirurgia Agendada", 15: "Cirurgia Realizada"}
+
+
+def msg_travada(nome):
+    return (f"A guia está em {nome}: essa etapa só muda pelas ações do mapa cirúrgico "
+            f"(suspender, cancelar, transferir) ou pelo MV.")
+
+
+def etapa_travada(cur, solicitacao_id=None, autorizacao_id=None):
+    """Nome da etapa travada em que a guia está, ou None."""
+    if not solicitacao_id and autorizacao_id:
+        cur.execute("SELECT SolicitacaoID FROM autorizacao WHERE AutorizacaoID = %s LIMIT 1", (autorizacao_id,))
+        r = cur.fetchone()
+        solicitacao_id = (r.get("SolicitacaoID") if isinstance(r, dict) else r[0]) if r else None
+    if not solicitacao_id:
+        return None
+    cur.execute("""SELECT StatusID FROM autorizacaostatushistorico WHERE SolicitacaoID = %s
+                    ORDER BY Posicao DESC, DataRegistro DESC LIMIT 1""", (solicitacao_id,))
+    r = cur.fetchone()
+    sid = (r.get("StatusID") if isinstance(r, dict) else r[0]) if r else None
+    return TRAVADAS_MANUAL.get(sid)
+
+
+# Cirurgia Agendada só sai à mão quando o aviso foi CANCELADO no MV (pedido de 11/12/2026).
+# Em 04/12 a M97835 voltou de Agendada para Autorizada com o aviso 26357 ainda agendado no
+# MV; no reagendamento o SGI recusou por já haver aviso vivo. Avisos da guia: os que o SGI
+# criou (avisos_sga) e o vinculado (solicitacoes.CirurgiaISN). Libera se tem ao menos um e
+# todos estão com TP_SITUACAO 'C'. Sem aviso, ou MV fora do ar, continua travada.
+def _avisos_da_guia(cur, solicitacao_id):
+    from app.utils import painel_cirurgias
+    painel_cirurgias.garantir(cur)
+    cur.execute("""SELECT CdAviso FROM avisos_sga WHERE SolicitacaoID = %s
+                   UNION SELECT CirurgiaISN FROM solicitacoes
+                    WHERE SolicitacaoID = %s AND CirurgiaISN IS NOT NULL""", (solicitacao_id, solicitacao_id))
+    avisos = set()
+    for r in cur.fetchall():
+        v = r.get("CdAviso") if isinstance(r, dict) else r[0]
+        try:
+            if v and int(v) > 0:
+                avisos.add(int(v))
+        except (TypeError, ValueError):
+            pass
+    return avisos
+
+
+def trava_manual(cur, solicitacao_id=None, autorizacao_id=None):
+    """Mensagem de recusa para mover a guia à mão, ou None se pode mover."""
+    if not solicitacao_id and autorizacao_id:
+        cur.execute("SELECT SolicitacaoID FROM autorizacao WHERE AutorizacaoID = %s LIMIT 1", (autorizacao_id,))
+        r = cur.fetchone()
+        solicitacao_id = (r.get("SolicitacaoID") if isinstance(r, dict) else r[0]) if r else None
+    nome = etapa_travada(cur, solicitacao_id)
+    if not nome:
+        return None
+    if nome != TRAVADAS_MANUAL[14]:
+        return msg_travada(nome)
+    avisos = _avisos_da_guia(cur, solicitacao_id)
+    if not avisos:
+        return ("A guia está em Cirurgia Agendada sem aviso do MV ligado a ela: essa etapa só muda "
+                "pelas ações do mapa cirúrgico ou pelo MV.")
+    try:
+        from conexao_mv import fetch_all
+        ph = ",".join(str(n) for n in sorted(avisos))
+        linhas = fetch_all(f"""SELECT CD_AVISO_CIRURGIA, TP_SITUACAO FROM DBAMV.AVISO_CIRURGIA
+                                WHERE CD_AVISO_CIRURGIA IN ({ph})""")
+    except Exception as e:
+        print(f"[TRAVA_AGENDADA] MV não consultado ({type(e).__name__}); guia segue travada")
+        return ("Não foi possível conferir o aviso de cirurgia no MV agora. "
+                "A guia em Cirurgia Agendada só sai depois que o aviso for cancelado no MV; tente de novo.")
+    situacao = {int(r["CD_AVISO_CIRURGIA"]): r["TP_SITUACAO"] for r in linhas}
+    ativos = sorted(n for n in avisos if situacao.get(n) != "C")
+    if not ativos:
+        return None
+    lista = ", ".join(f"nº {n}" for n in ativos)
+    return (f"A guia está em Cirurgia Agendada e o aviso de cirurgia {lista} não está cancelado no MV. "
+            f"Ela só sai daqui depois que o aviso for cancelado (pelo mapa cirúrgico ou no MV); "
+            f"para mudar data ou sala, transfira o aviso.")

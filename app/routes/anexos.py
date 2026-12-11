@@ -166,6 +166,30 @@ def caminho_local(p) -> str:
     return os.path.abspath(os.path.join(ANEXOS_ROOT_LOCAL, *relativo))
 
 
+# Nome padrão do anexo com tipo: "<DOCUMENTO> - <guia> - <PACIENTE>" (o que a tela mostra e o
+# nome que vem no download) e o mesmo em arquivo, sem acento/espaço, na pasta do paciente.
+def _paciente_da_guia(cur, solicitacao_id):
+    cur.execute("SELECT MAX(PacienteNome) FROM solicitacoes WHERE SolicitacaoID = %s", (solicitacao_id,))
+    r = cur.fetchone()
+    v = (r[0] if not isinstance(r, dict) else list(r.values())[0]) if r else None
+    return " ".join(str(v or "").split()).upper()
+
+
+def _nome_padrao(documento, solicitacao_id, paciente, complemento=""):
+    partes = [" ".join(str(documento or "ANEXO").split()).upper(), str(solicitacao_id or "").strip(), paciente]
+    nome = " - ".join(p for p in partes if p)
+    return (nome + (f" {complemento}" if complemento else ""))[:240]
+
+
+def _arquivo_padrao(nome, extensao):
+    import re
+    import unicodedata
+    a = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode()
+    a = re.sub(r"[^A-Za-z0-9]+", "_", a).strip("_")[:150] or "anexo"
+    ext = (extensao or "").lower()
+    return a + (ext if ext.startswith(".") or not ext else "." + ext)
+
+
 def ensure_unique_path(p: PureWindowsPath) -> PureWindowsPath:
     candidate = p
     idx = 1
@@ -205,6 +229,26 @@ def resolve_storage_path(stored_path: str) -> PureWindowsPath:
 
 def build_unc_dest(paciente_id: str, solicitacao_id: str) -> PureWindowsPath:
     return ANEXOS_UNC_ROOT / str(paciente_id) / str(solicitacao_id)
+
+
+def _pasta_paciente(paciente_id, solicitacao_id):
+    """Prontuário que dá nome à pasta. Guia de cirurgia geral com paciente sem
+    cadastro no MV não tem prontuário: a pasta é SEM_CADASTRO (o caminho fica
+    gravado em cada anexo, então o vínculo depois não move nada)."""
+    if paciente_id and str(paciente_id).strip() not in ("None", "null", "undefined"):
+        return paciente_id
+    if not solicitacao_id:
+        return paciente_id
+    try:
+        from app.utils import paciente_sem_cadastro
+        c = get_mysql_connection(); cur = c.cursor()
+        try:
+            return "SEM_CADASTRO" if paciente_sem_cadastro.ler(cur, solicitacao_id) else paciente_id
+        finally:
+            cur.close(); c.close()
+    except Exception as e:
+        print(f"[ANEXOS] paciente sem cadastro de {solicitacao_id} não conferido: {e}")
+        return paciente_id
 
 
 def _connect_unc_if_needed() -> None:
@@ -290,7 +334,7 @@ def salvar_anexos():
     conn = None
     try:
         solicitacao_id = request.form.get("solicitacao_id")
-        paciente_id = request.form.get("paciente_id")
+        paciente_id = _pasta_paciente(request.form.get("paciente_id"), solicitacao_id)
 
         if not solicitacao_id or not paciente_id:
             return jsonify({
@@ -314,8 +358,37 @@ def salvar_anexos():
         # ======================================================
         # 📂 Prepara o diretório de destino (UNC)
         # ======================================================
+        # Convênio que exige o tipo (Saúde Recife): cada arquivo vem com um tipo, ou marcado
+        # como "Outro" e com o nome do documento. Confere antes de gravar qualquer arquivo.
+        from app.utils.anexos_regras import exige_tipo
+        cur_d = conn.cursor(dictionary=True)
+        try:
+            convenio_tipo = exige_tipo(cur_d, solicitacao_id)
+        finally:
+            cur_d.close()
+        if convenio_tipo:
+            sem_tipo, j = [], 0
+            while f"arquivo_{j}" in request.files:
+                arq = request.files[f"arquivo_{j}"]
+                if arq and arq.filename:
+                    tem_tipo = (request.form.get(f"anexo_tipo_{j}") or "").isdigit()
+                    outro = request.form.get(f"anexo_outro_{j}") == "1" and \
+                        (request.form.get(f"anexo_nome_{j}") or "").strip()
+                    if not tem_tipo and not outro:
+                        sem_tipo.append(arq.filename)
+                j += 1
+            if sem_tipo:
+                return jsonify({
+                    "status": "erro",
+                    "mensagem": f"No {convenio_tipo} cada anexo precisa do tipo. Informe o tipo de: "
+                                + ", ".join(sem_tipo) + "."
+                }), 400
+
         pasta_destino = build_unc_dest(paciente_id, solicitacao_id)
         makedirs_safe(pasta_destino)
+        cur.execute("SELECT TipoAnexoID, Nome FROM tipos_anexo")
+        nomes_tipo = {r[0]: r[1] for r in cur.fetchall()}
+        paciente_nome = _paciente_da_guia(cur, solicitacao_id)
 
         i = 0
         total = 0
@@ -338,6 +411,13 @@ def salvar_anexos():
             tipo_anexo_raw = request.form.get(f"anexo_tipo_{i}")
             tipo_anexo_id = int(tipo_anexo_raw) if (tipo_anexo_raw or "").isdigit() else None
             nome_seguro = secure_filename(arquivo.filename)
+            # Com tipo (ou "Outro" com o nome digitado): o nome vira o do documento + guia + paciente.
+            extensao = os.path.splitext(arquivo.filename)[1]
+            documento = nomes_tipo.get(tipo_anexo_id) if tipo_anexo_id else (
+                nome_anexo_exibicao if request.form.get(f"anexo_outro_{i}") == "1" else None)
+            if documento:
+                nome_anexo_exibicao = _nome_padrao(documento, solicitacao_id, paciente_nome)
+                nome_seguro = _arquivo_padrao(nome_anexo_exibicao, extensao)
             anexo_id = f"{solicitacao_id}-{int(datetime.now().timestamp())}-{i}"
 
             caminho_arquivo_unc = ensure_unique_path(pasta_destino / nome_seguro)
@@ -416,7 +496,8 @@ def listar_anexos(solicitacao_id):
                 a.DataAnexo,
                 a.TipoAnexoID,
                 ta.Nome AS TipoAnexoNome,
-                u.Nome AS AutorNome
+                u.Nome AS AutorNome,
+                aud.UsuarioID AS AutorID
             FROM anexossolicitacao a
             LEFT JOIN tipos_anexo ta ON ta.TipoAnexoID = a.TipoAnexoID
             LEFT JOIN (
@@ -433,6 +514,14 @@ def listar_anexos(solicitacao_id):
         """, (f"{solicitacao_id}-%",))
 
         resultados = cur.fetchall()
+
+        # Médico/secretária (modo médico): anexam, mas só trocam o tipo ou removem o
+        # que eles mesmos enviaram — o servidor confere de novo (app/__init__.py).
+        from app.utils import modo_medico
+        em_modo_medico = modo_medico.contexto_medico() is not None
+        uid = session.get("usuario_id")
+        for r in resultados:
+            r["PodeAlterar"] = (not em_modo_medico) or (uid is not None and r.get("AutorID") == uid)
 
         # Tamanho e existência vêm do disco: não há coluna para eles, e mostrar
         # um anexo que sumiu do compartilhamento como se estivesse lá é pior do
@@ -924,7 +1013,7 @@ def dividir_anexo_pdf():
     from io import BytesIO
 
     solicitacao_id = request.form.get("solicitacao_id")
-    paciente_id = request.form.get("paciente_id")
+    paciente_id = _pasta_paciente(request.form.get("paciente_id"), solicitacao_id)
     arquivo = request.files.get("arquivo")
 
     if not solicitacao_id or not paciente_id:
@@ -982,8 +1071,7 @@ def dividir_anexo_pdf():
 
         pasta_destino = build_unc_dest(paciente_id, solicitacao_id)
         makedirs_safe(pasta_destino)
-
-        base = secure_filename(arquivo.filename.rsplit(".", 1)[0]) or "documento"
+        paciente_nome = _paciente_da_guia(cur, solicitacao_id)
         salvos = []
         j = 0
         for (especie, valor), paginas in grupos.items():
@@ -993,11 +1081,10 @@ def dividir_anexo_pdf():
             for idx in paginas:
                 writer.add_page(reader.pages[idx])
 
-            rotulo_tipo = secure_filename(nome_tipo)[:40] or "anexo"
-            faixa = "-".join(str(p + 1) for p in paginas) if len(paginas) <= 4 \
-                else f"{paginas[0]+1}a{paginas[-1]+1}"
-            nome_seguro = f"{base}_{rotulo_tipo}_p{faixa}.pdf"
-            destino = ensure_unique_path(pasta_destino / nome_seguro)
+            # todas as páginas do PDF num documento só: sem "(pág. …)" no nome
+            pags = "" if len(paginas) == total_paginas else f"(pág. {', '.join(str(p + 1) for p in paginas)})"
+            nome_exib = _nome_padrao(nome_tipo or "Anexo", solicitacao_id, paciente_nome, pags)
+            destino = ensure_unique_path(pasta_destino / _arquivo_padrao(nome_exib, ".pdf"))
 
             buf = BytesIO()
             writer.write(buf)
@@ -1006,7 +1093,6 @@ def dividir_anexo_pdf():
                 fh.write(buf.read())
 
             anexo_id = f"{solicitacao_id}-{int(datetime.now().timestamp())}-{j}"
-            nome_exib = f"{nome_tipo or 'Anexo'} (pág. {', '.join(str(p+1) for p in paginas)})"
             cur.execute("""
                 INSERT INTO anexossolicitacao
                     (AnexoSolicitacaoID, AnexoNome, TipoAnexoID, CaminhoAnexo, DataAnexo)
@@ -1034,19 +1120,84 @@ def dividir_anexo_pdf():
             conn.close()
 
 
+@bp.route("/anexo_tipo/<anexo_id>", methods=["PUT"])
+@login_required
+def alterar_tipo_anexo(anexo_id):
+    """Indica o tipo de um anexo que já está na guia — p.ex. o PEDIDO MÉDICO que foi anexado sem tipo
+    (ou com outro tipo) e por isso o documento aparecia como pendente. Só troca o tipo; o arquivo fica."""
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        tipo_id = int(data.get("TipoAnexoID"))
+    except (TypeError, ValueError):
+        return jsonify({"status": "erro", "mensagem": "Escolha o tipo do documento."}), 400
+    solicitacao_id = (anexo_id or "").split("-")[0]
+    from app.utils import modo_medico
+    if not solicitacao_id or modo_medico.solicitacao_alheia(solicitacao_id):
+        return jsonify({"status": "erro", "mensagem": "Anexo não encontrado."}), 404
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        usuario_id, usuario_nome = identificar_usuario(cur)
+        cur.execute("""SELECT a.AnexoNome, a.TipoAnexoID, t.Nome AS TipoNome
+                         FROM anexossolicitacao a LEFT JOIN tipos_anexo t ON t.TipoAnexoID = a.TipoAnexoID
+                        WHERE a.AnexoSolicitacaoID = %s""", (anexo_id,))
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"status": "erro", "mensagem": "Anexo não encontrado."}), 404
+        cur.execute("SELECT Nome FROM tipos_anexo WHERE TipoAnexoID = %s AND Ativo = 1", (tipo_id,))
+        tipo = cur.fetchone()
+        if not tipo:
+            return jsonify({"status": "erro", "mensagem": "Tipo de anexo inválido."}), 400
+        if row["TipoAnexoID"] == tipo_id:
+            return jsonify({"status": "ok", "tipo": tipo["Nome"]})
+        novo_nome = _nome_padrao(tipo["Nome"], solicitacao_id, _paciente_da_guia(cur, solicitacao_id))
+        cur.execute("UPDATE anexossolicitacao SET TipoAnexoID = %s, AnexoNome = %s WHERE AnexoSolicitacaoID = %s",
+                    (tipo_id, novo_nome, anexo_id))
+        descricao = (f'Anexo "{row["AnexoNome"]}" indicado como {tipo["Nome"]}'
+                     + (f' (antes: {row["TipoNome"]})' if row["TipoNome"] else " (estava sem tipo)")
+                     + f' (registrado por {usuario_nome} em {datetime.now().strftime("%d/%m/%Y %H:%M:%S")}).')
+        cur.execute("""INSERT INTO auditoria (SolicitacaoID, UsuarioID, Modulo, Acao, Descricao, Origem)
+                       VALUES (%s, %s, 'Anexo', 'ALTERAR_TIPO', %s, 'SGC')""", (solicitacao_id, usuario_id, descricao))
+        conn.commit()
+        return jsonify({"status": "ok", "tipo": tipo["Nome"]})
+    except Exception as e:
+        conn.rollback()
+        print("[ERRO] Erro ao alterar tipo do anexo:", e)
+        return jsonify({"status": "erro", "mensagem": str(e)}), 500
+    finally:
+        cur.close()
+        conn.close()
+
+
 @bp.route("/anexos_obrigatorios/<solicitacao_id>")
 @login_required
 def anexos_obrigatorios(solicitacao_id):
     """Tipos obrigatórios da solicitação (pelo convênio) e quais faltam — o
     modal usa para já mostrar os campos a preencher."""
-    from app.utils.anexos_regras import tipos_obrigatorios, tipos_faltando
+    from app.utils.anexos_regras import tipos_obrigatorios, tipos_faltando, exige_tipo
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
         obrig = tipos_obrigatorios(cur, solicitacao_id)
         faltam = {t["TipoAnexoID"] for t in tipos_faltando(cur, solicitacao_id)}
-        return jsonify([{"id": t["TipoAnexoID"], "nome": t["Nome"],
-                         "falta": t["TipoAnexoID"] in faltam} for t in obrig])
+        itens = [{"id": t["TipoAnexoID"], "nome": t["Nome"], "falta": t["TipoAnexoID"] in faltam} for t in obrig]
+        if request.args.get("completo"):
+            # o modal também precisa saber se o convênio exige o tipo em todo anexo
+            from app.utils.anexos_regras import tipos_do_modal
+            itens = [{"id": t["TipoAnexoID"], "nome": t["Nome"], "falta": t["falta"]}
+                     for t in tipos_do_modal(cur, solicitacao_id)]
+            # todos os tipos ativos com quantos anexos a guia já tem de cada um: o modal mostra
+            # um "lugar" por documento (anexar direto no tipo, como no NEOH)
+            cur.execute("""SELECT t.TipoAnexoID, t.Nome,
+                                  (SELECT COUNT(*) FROM anexossolicitacao a
+                                    WHERE a.TipoAnexoID = t.TipoAnexoID AND a.AnexoSolicitacaoID LIKE %s) Qtd
+                             FROM tipos_anexo t WHERE t.Ativo = 1 ORDER BY t.Ordem, t.Nome""",
+                        (f"{solicitacao_id}-%",))
+            obrig_ids = {i["id"] for i in itens}
+            tipos = [{"id": r["TipoAnexoID"], "nome": r["Nome"], "qtd": int(r["Qtd"] or 0),
+                      "obrigatorio": r["TipoAnexoID"] in obrig_ids} for r in cur.fetchall()]
+            return jsonify({"obrigatorios": itens, "tipos": tipos, "exige_tipo": exige_tipo(cur, solicitacao_id)})
+        return jsonify(itens)
     finally:
         cur.close()
         conn.close()

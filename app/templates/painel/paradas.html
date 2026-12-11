@@ -1,0 +1,156 @@
+{% extends "base_sga.html" %}
+{% set active = 'painel' %}
+{% block title %}{{ titulo }} · SGI Saúde Integrada{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
+
+<style>
+  .pa-filtros { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 0 0 14px; }
+  .pa-tab { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 13px; }
+  .pa-tab th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--label); background: var(--surface-2); padding: 8px 10px; }
+  .pa-tab td { padding: 8px 10px; border-top: 1px solid var(--divider, #eef0f3); vertical-align: top; }
+  .pa-sub { font-size: 11.5px; color: var(--label); }
+  .pa-proc { max-width: 340px; font-size: 12.5px; }
+  .pa-dias { display: inline-block; padding: 2px 9px; border-radius: 999px; font-weight: 700; font-size: 12px; background: #fde2e1; color: #af2c1f; }
+  .pa-acoes { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+  .pa-pend { padding: 4px 10px; border-radius: 6px; border: 1px solid #e7c27a; background: #fff6e0; color: #8a5a00; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .pa-pend:hover { background: #ffecbf; }
+  .pa-pend--cmt { border-color: #c9d6e8; background: #f1f5fb; color: #2b4a75; }
+  .pa-pend--cmt:hover { background: #e3ebf7; }
+  .pa-dlg { border: 1px solid var(--border); border-radius: 12px; padding: 0; width: min(560px, calc(100vw - 32px)); background: var(--surface); color: inherit; }
+  .pa-dlg::backdrop { background: rgba(15, 23, 42, .35); }
+  .pa-dlg__topo { display: flex; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  .pa-dlg__topo h3 { margin: 0; font-size: 16px; }
+  .pa-dlg__x { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--label); }
+  .pa-dlg__corpo { padding: 14px 18px; max-height: 60vh; overflow: auto; }
+  .pa-dlg__rodape { display: flex; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--border); }
+  .pa-pitem { padding: 10px 0; border-bottom: 1px solid var(--divider, #eef0f3); }
+  .pa-pitem:last-child { border-bottom: 0; }
+  .pa-pitem--antiga { opacity: .7; }
+  .pa-psit { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #8a5a00; margin-bottom: 4px; }
+  .pa-ptxt { white-space: pre-wrap; font-size: 13.5px; margin-bottom: 4px; }
+  .pa-vazio { padding: 30px; text-align: center; color: var(--label); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  @media (max-width: 800px) { .pa-tab .pa-opc { display: none; } }
+</style>
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <div class="page-title-row"><h1 class="page-title">{{ titulo }}</h1></div>
+      <div class="page-counters">
+        <span><strong>{{ lista|length }}</strong> guias</span>
+        <span class="sep"></span><span>{{ sub }}</span>
+      </div>
+    </div>
+    <div class="page-actions">
+      <a class="btn" href="{{ url_for('painel.index') }}">Voltar ao painel</a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<form class="pa-filtros" method="get">
+  <select class="field" name="tipo" onchange="this.form.etapa.value='';this.form.submit()">
+    {% for k, c in listas.items() %}<option value="{{ k }}" {% if tipo == k %}selected{% endif %}>{{ c.titulo }}</option>{% endfor %}
+  </select>
+  <select class="field" name="etapa" onchange="this.form.submit()">
+    <option value="">Todas as etapas</option>
+    {% for sid, nome in etapas %}<option value="{{ sid }}" {% if etapa == sid %}selected{% endif %}>{{ nome }} ({{ por_etapa[sid] }})</option>{% endfor %}
+  </select>
+  {% if etapa %}<a class="link-btn" href="{{ url_for('painel.paradas', tipo=tipo) }}">Limpar</a>{% endif %}
+</form>
+
+{% if not lista %}
+<div class="pa-vazio">Nenhuma guia nesta lista{% if etapa %} nessa etapa{% endif %}.</div>
+{% else %}
+<table class="pa-tab">
+  <thead><tr><th>Paciente</th><th>Procedimento</th><th>Etapa</th><th class="pa-opc">Convênio</th>
+    <th class="pa-opc">Médico</th><th>Na etapa desde</th><th>Na etapa há</th><th></th></tr></thead>
+  <tbody>
+  {% for g in lista %}
+  <tr data-solicitacao="{{ g.SolicitacaoID }}" data-prontuario="{{ g.PacienteID or '' }}">
+    <td><strong>{{ g.PacienteNome }}</strong><div class="pa-sub mono">guia {{ g.SolicitacaoID }} · pront. {{ g.PacienteID or '—' }}</div></td>
+    <td class="pa-proc">{{ g.Procedimentos or '—' }}</td>
+    <td>{{ g.StatusNome or g.StatusID }}</td>
+    <td class="pa-opc">{{ g.ConvenioNome or '—' }}</td>
+    <td class="pa-opc">{{ g.MedicoNome or '—' }}</td>
+    <td class="mono">{{ g.DataRegistro.strftime('%d/%m/%Y') if g.DataRegistro else '—' }}</td>
+    <td><span class="pa-dias">{{ g.Dias }} dias</span></td>
+    <td><div class="pa-acoes">
+      {# Só leitura: mostra a pendência registrada. Registrar, resolver e
+         confirmar ficam no card do Fluxo de Autorização (botão Abrir). #}
+      {% if g.StatusID in (7, 21) %}
+      <button type="button" class="pa-pend" data-ver-pendencia="{{ g.SolicitacaoID }}"
+              data-paciente="{{ g.PacienteNome }}">Ver pendência</button>
+      {% endif %}
+      <button type="button" class="pa-pend pa-pend--cmt" data-ver-comentarios="{{ g.SolicitacaoID }}"
+              data-paciente="{{ g.PacienteNome }}">Comentários</button>
+      {# Em "Paradas há mais de 20 dias" a lista é só para acompanhar. #}
+      {% if tipo != 'paradas' %}<a class="link-btn" href="{{ g.Link }}">Abrir</a>{% endif %}
+    </div></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<dialog id="pa-pend-dlg" class="pa-dlg" aria-labelledby="pa-pend-tit">
+  <header class="pa-dlg__topo">
+    <div><h3 id="pa-pend-tit">Pendência</h3><p class="pa-sub" id="pa-pend-sub"></p></div>
+    <button type="button" class="pa-dlg__x" data-fechar aria-label="Fechar">&times;</button>
+  </header>
+  <div class="pa-dlg__corpo" id="pa-pend-corpo"></div>
+  <footer class="pa-dlg__rodape"><button type="button" class="btn" data-fechar>Fechar</button></footer>
+</dialog>
+<script>
+(function () {
+  // Só leitura: pendência ou últimos comentários da guia, no mesmo diálogo.
+  var dlg = document.getElementById('pa-pend-dlg');
+  var corpo = document.getElementById('pa-pend-corpo');
+  var URL_PEND = '{{ url_for("painel.pendencia_da_guia", solicitacao_id="__ID__") }}';
+  var URL_CMT = '{{ url_for("painel.comentarios_da_guia", solicitacao_id="__ID__") }}';
+  function esc(t) { var d = document.createElement('div'); d.textContent = t || ''; return d.innerHTML; }
+  function item(sit, txt, meta, antiga) {
+    return '<div class="pa-pitem' + (antiga ? ' pa-pitem--antiga' : '') + '">' +
+           (sit ? '<div class="pa-psit">' + esc(sit) + '</div>' : '') +
+           '<div class="pa-ptxt">' + (esc(txt) || '<em>sem texto</em>') + '</div>' +
+           '<div class="pa-sub">' + meta + '</div></div>';
+  }
+  var MODOS = {
+    pendencia: { titulo: 'Pendência', url: URL_PEND, vazio: 'Nenhuma pendência registrada nesta guia.',
+      linha: function (p, i) {
+        var meta = 'Registrada em ' + esc(p.registrada) + (p.usuario ? ' por ' + esc(p.usuario) : '');
+        if (p.resolvida) meta += ' · resolvida em ' + esc(p.resolvida);
+        if (p.confirmada) meta += ' · confirmada em ' + esc(p.confirmada);
+        return item(p.situacao, p.descricao, meta, i > 0);
+      } },
+    comentarios: { titulo: 'Comentários da etapa atual', url: URL_CMT, vazio: 'Nenhum comentário na etapa atual.',
+      linha: function (c) {
+        return item(c.etapa, c.texto, esc(c.quando) + (c.usuario ? ' · ' + esc(c.usuario) : ''), false);
+      } }
+  };
+  document.addEventListener('click', function (ev) {
+    if (ev.target.closest('[data-fechar]') || ev.target === dlg) { dlg.close(); return; }
+    var b = ev.target.closest('[data-ver-pendencia],[data-ver-comentarios]');
+    if (!b) return;
+    var modo = MODOS[b.hasAttribute('data-ver-pendencia') ? 'pendencia' : 'comentarios'];
+    var sid = b.getAttribute('data-ver-pendencia') || b.getAttribute('data-ver-comentarios');
+    document.getElementById('pa-pend-tit').textContent = modo.titulo;
+    document.getElementById('pa-pend-sub').textContent = (b.getAttribute('data-paciente') || '') + ' · guia ' + sid;
+    corpo.innerHTML = '<p class="pa-sub">Carregando…</p>';
+    dlg.showModal();
+    fetch(modo.url.replace('__ID__', encodeURIComponent(sid)), { headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (r) { return r.json(); })
+      .then(function (lista) {
+        corpo.innerHTML = lista.length ? lista.map(modo.linha).join('')
+                                       : '<p class="pa-sub">' + modo.vazio + '</p>';
+      })
+      .catch(function () { corpo.innerHTML = '<p class="pa-sub">Não foi possível carregar.</p>'; });
+  });
+})();
+</script>
+{% endblock %}

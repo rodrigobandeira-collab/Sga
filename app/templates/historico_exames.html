@@ -1,85 +1,172 @@
 {% extends "base_sga.html" %}
 {% set active = 'historico' %}
-{% block title %}Histórico de Exames · SGA Max Day{% endblock %}
+{% block title %}Histórico de Exames · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-painel.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-historico.css', v='20261204b') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/filtro-multi.css', v='20261204a') }}">
 {% endblock %}
+
+{# Mesmo desenho do histórico de cirurgias (historico_lista.html): indicadores,
+   barra por situação com "?", filtros dinâmicos e chips, tudo sem recarregar
+   (historico-lista.js). Um pedido de exame (tipo + nº do pedido) por linha. #}
+{% macro faceta(chave, todos, rotulo) -%}
+{% set fc = opcoes.get(chave) %}
+{% if fc %}
+<select class="field js-multi" name="{{ chave }}" multiple data-todos="{{ todos }}" data-rotulo="{{ rotulo }}" aria-label="{{ rotulo }}">
+  <option value="">{{ todos }}</option>
+  {% for v, n in fc.opcoes %}<option value="{{ v }}" data-curto="{{ v|capitalize if chave == 'tipo' else v }}" {% if v in filtros[chave] %}selected{% endif %}>{{ v|capitalize if chave == 'tipo' else v }} ({{ n }})</option>{% endfor %}
+</select>
+{% endif %}
+{%- endmacro %}
+
+{% set _mais = filtros.exame or periodo == 'custom' %}
 
 {% block header %}
 <header class="page-header">
   <div class="page-header__top">
     <div class="page-header__id">
       <h1 class="page-title">Histórico de Exames</h1>
-      <p class="page-lead">Pedidos vindos do MV e por onde cada um passou.</p>
+      <p class="page-lead">Pedidos vindos do MV, por onde cada um passou e quanto tempo levou.</p>
+    </div>
+    <div class="hs-topo-acoes">
+      <nav class="hs-periodo" aria-label="Período">
+        {% for k_, nome in periodos.items() %}
+        <a class="hs-periodo__btn js-hs-nav {% if periodo == k_ %}is-on{% endif %}" {% if periodo == k_ %}aria-current="true"{% endif %}
+           href="{{ hs_url(com={'periodo': k_}, limpar=('data_ini', 'data_fim')) }}">{{ nome }}</a>
+        {% endfor %}
+      </nav>
+      <span class="exportar" role="group" aria-label="Exportar">
+        <a class="btn btn--sm" href="{{ hs_url(com={'exportar': 'xlsx'}) }}" title="Baixar em Excel a lista com os filtros aplicados">Excel</a>
+        <a class="btn btn--sm" href="{{ hs_url(com={'exportar': 'pdf'}) }}" title="Baixar em PDF a lista com os filtros aplicados">PDF</a>
+      </span>
     </div>
   </div>
 
-  <div class="page-counters">
-    <span><strong>{{ total }}</strong> pedidos</span>
-    {% if total_paginas > 1 %}
-      <span class="sep"></span>
-      <span>página {{ pagina }} de {{ total_paginas }}</span>
-    {% endif %}
+  {% set k = kpis %}
+  {% set _g = filtros.grupo %}
+  <div class="hs-kpis" id="hsKpis">
+    <a class="hs-kpi js-hs-nav {% if not _g and not filtros.parada %}is-on{% endif %}" href="{{ hs_url(limpar=('grupo', 'parada')) }}" title="Todos os pedidos do recorte">
+      <span>Pedidos</span><strong>{{ k.total }}</strong>
+      <small>{% if k.anterior %}{% if k.anterior.var is not none %}<b class="{{ 'hs-sobe' if k.anterior.var > 0 else ('hs-desce' if k.anterior.var < 0 else '') }}">{{ '+' if k.anterior.var > 0 }}{{ k.anterior.var }}%</b> vs {{ k.anterior.n }} de {{ k.anterior.ini.strftime('%d/%m') }} a {{ k.anterior.fim.strftime('%d/%m') }}{% else %}nenhum no período anterior{% endif %}
+        {% else %}{{ k.procedimentos }} exame{{ 's' if k.procedimentos != 1 }}{% endif %}</small>
+    </a>
+    <a class="hs-kpi js-hs-nav {% if _g == ['andamento'] %}is-on{% endif %}" href="{{ hs_url(com={'grupo': 'andamento'}, limpar=('parada',)) if _g != ['andamento'] else hs_url(limpar=('grupo',)) }}" title="Pedidos que ainda não terminaram">
+      <span>Em andamento</span><strong>{{ k.andamento }}</strong>
+      <small>{% if k.total %}{{ (100 * k.andamento / k.total)|round|int }}% do recorte{% else %}—{% endif %}</small>
+    </a>
+    <div class="hs-kpi {% if k.paradas %}hs-kpi--alerta{% endif %} {% if filtros.parada %}is-on{% endif %}">
+      <a class="hs-kpi__alvo js-hs-nav" href="{{ hs_url(sem=('parada', '1')) if filtros.parada else hs_url(com={'parada': '1'}, limpar=('grupo',)) }}" title="Sem mudar de etapa há mais de 7 dias">
+        <span>Parados há +7 dias</span><strong>{{ k.paradas }}</strong></a>
+      <small>{% for nome, n in k.parada_etapas %}<a class="hs-kpi__sub js-hs-nav" href="{{ hs_url(com={'parada': '1', 'etapa': nome}, limpar=('grupo',)) }}">{{ nome }} {{ n }}</a>{{ ' · ' if not loop.last }}{% else %}nenhum parado{% endfor %}</small>
+    </div>
+    <a class="hs-kpi hs-kpi--ok js-hs-nav {% if _g == ['realizada'] %}is-on{% endif %}" href="{{ hs_url(com={'grupo': 'realizada'}, limpar=('parada',)) if _g != ['realizada'] else hs_url(limpar=('grupo',)) }}" title="Exames realizados">
+      <span>Realizados</span><strong>{{ k.realizadas }}</strong>
+      <small>{% if k.taxa_realizada is not none %}{{ k.taxa_realizada }}% dos encerrados{% else %}nenhum encerrado{% endif %}</small>
+    </a>
+    <a class="hs-kpi hs-kpi--perda js-hs-nav {% if _g == ['perdida'] %}is-on{% endif %}" href="{{ hs_url(com={'grupo': 'perdida'}, limpar=('parada',)) if _g != ['perdida'] else hs_url(limpar=('grupo',)) }}" title="Negados, cancelados, desistências e faltas">
+      <span>Perdidos</span><strong>{{ k.perdidas }}</strong>
+      <small>{% if k.taxa_perdida is not none %}{{ k.taxa_perdida }}% dos encerrados{% endif %}{% for nome, n in k.perdida_etapas %}{{ ' · ' }}{{ nome|lower }} {{ n }}{% endfor %}</small>
+    </a>
+    <div class="hs-kpi">
+      <span>Tempo até autorizar</span>
+      <strong>{% if k.ate_aut is not none %}{{ k.ate_aut }} dia{{ 's' if k.ate_aut != 1 }}{% else %}—{% endif %}</strong>
+      <small>{% if k.n_aut %}mediana {{ k.ate_aut_med }} · {{ k.n_aut }} pedido{{ 's' if k.n_aut != 1 }}{% else %}sem autorizados{% endif %}</small>
+    </div>
+    <div class="hs-kpi">
+      <span>Tempo até o exame</span>
+      <strong>{% if k.ate_cir is not none %}{{ k.ate_cir }} dia{{ 's' if k.ate_cir != 1 }}{% else %}—{% endif %}</strong>
+      <small>{% if k.n_cir %}mediana {{ k.ate_cir_med }} · do pedido ao realizado{% else %}sem realizados{% endif %}</small>
+    </div>
   </div>
 
-  <form class="filters" method="get" action="{{ url_for('historico.historico_exames') }}">
-    <input class="field field--grow" type="search" name="busca" value="{{ filtros.busca or '' }}"
-           placeholder="Paciente, exame, médico ou nº do pedido">
-    <select class="field" name="tipo">
-      <option value="">Todos os tipos</option>
-      {% for t in tipos %}
-        <option value="{{ t }}" {% if filtros.tipo == t %}selected{% endif %}>{{ t|capitalize }}</option>
-      {% endfor %}
-    </select>
-    <select class="field" name="etapa">
-      <option value="">Todas as etapas</option>
-      {% for e in etapas %}
-        <option value="{{ e.StatusID }}" {% if filtros.etapa == e.StatusID|string %}selected{% endif %}>{{ e.StatusNome }}</option>
-      {% endfor %}
-    </select>
-    <input class="field" type="date" name="data_ini" value="{{ filtros.data_ini or '' }}">
-    <span class="filters__sep">até</span>
-    <input class="field" type="date" name="data_fim" value="{{ filtros.data_fim or '' }}">
-    <a class="link-btn" href="{{ url_for('historico.historico_exames') }}">Limpar filtros</a>
-    <button type="submit" class="btn btn--primary">Filtrar</button>
-  </form>
+  {% with itens = 'pedido' %}{% include 'historico/_situacao.html' %}{% endwith %}
 </header>
 {% endblock %}
 
 {% block content %}
-{% if not pedidos %}
-<div class="empty">
-  <div class="empty__title">Nenhum pedido encontrado</div>
-  <p class="empty__text">Ajuste a busca, o tipo, a etapa ou o período.</p>
-</div>
-{% else %}
-<div class="dense dense--hist-exames">
-  <div class="dense__head">
-    <span>Paciente</span><span>Exame</span><span>Data</span>
-    <span>Médico</span><span>Convênio</span><span>Etapa atual</span><span>Percurso</span>
+<form class="hs-barra" method="get" action="{{ url_for('historico.historico_exames') }}" id="hsFiltros">
+  <div id="hsOcultos" hidden>
+    <input type="hidden" name="periodo" value="{{ periodo }}">
+    {% if filtros.parada %}<input type="hidden" name="parada" value="1">{% endif %}
+    {% for g in filtros.grupo %}<input type="hidden" name="grupo" value="{{ g }}">{% endfor %}
+  </div>
+  <label class="hs-busca">
+    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+    <input type="search" name="busca" value="{{ filtros.busca or '' }}" autocomplete="off"
+           placeholder="Paciente, exame, médico, pedido ou prontuário" aria-label="Buscar">
+  </label>
+  <span class="hs-facetas" id="hsFacetas">
+    {{ faceta('tipo', 'Todos os tipos', 'Tipos') }}
+    {{ faceta('medico', 'Todos os médicos', 'Médicos') }}
+    {{ faceta('convenio', 'Todos os convênios', 'Convênios') }}
+    {{ faceta('etapa', 'Todas as etapas', 'Etapas') }}
+  </span>
+  <select class="field hs-ordem" name="ordem" aria-label="Ordenar">
+    {% for k_, nome in ordens.items() %}<option value="{{ k_ }}" {{ 'selected' if ordem == k_ }}>{{ nome }}</option>{% endfor %}
+  </select>
+  <button type="button" class="hs-mais {% if _mais %}is-on{% endif %}" id="hsMais" aria-expanded="{{ 'true' if _mais else 'false' }}" aria-controls="hsMaisFiltros">
+    <i class="fa-solid fa-sliders" aria-hidden="true"></i> Mais filtros</button>
+  <span class="hs-contagem">
+    {% if total %}Mostrando {{ (pagina_atual - 1) * por_pagina + 1 }}–{{ [pagina_atual * por_pagina, total]|min }} de {{ total }}{% else %}Nenhum pedido{% endif %}
+  </span>
+
+  <div class="hs-mais-filtros" id="hsMaisFiltros" {% if not _mais %}hidden{% endif %}>
+    <span class="hs-facetas" id="hsFacetasMais">
+      {{ faceta('exame', 'Todos os exames', 'Exames') }}
+    </span>
+    <label class="hs-rotulo">Solicitado de
+      <input class="field" type="date" name="data_ini" value="{{ filtros.data_ini or '' }}"></label>
+    <label class="hs-rotulo">até
+      <input class="field" type="date" name="data_fim" value="{{ filtros.data_fim or '' }}"></label>
   </div>
 
+  <div class="hs-chips" id="hsChips">
+    {% if chips %}
+      {% for rot, valor, chave, v in chips %}
+      <a class="hs-chip js-hs-nav" title="Tirar este filtro"
+         href="{% if chave == 'datas' %}{{ hs_url(com={'periodo': 'tudo'}, limpar=('data_ini', 'data_fim')) }}{% elif chave == 'busca' %}{{ hs_url(limpar=('busca',)) }}{% else %}{{ hs_url(sem=(chave, v)) }}{% endif %}">
+        <span>{{ rot }}:</span> {{ valor|capitalize if chave == 'tipo' else valor }} <i class="fa-solid fa-xmark" aria-hidden="true"></i></a>
+      {% endfor %}
+      <a class="link-btn js-hs-nav" href="{{ url_for('historico.historico_exames', periodo=periodo) }}">Limpar filtros</a>
+    {% endif %}
+  </div>
+</form>
+
+{# #hsTabela existe sempre: a navegação sem recarregar troca só o conteúdo. #}
+<div class="hs-tabela hs-tabela--exames {% if not pedidos %}hs-tabela--vazia{% endif %}" id="hsTabela">
+{% if not pedidos %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhum pedido neste recorte</div>
+  <p class="empty__text">Troque o período ou limpe os filtros.</p>
+</div>
+{% else %}
+  <div class="hs-tabela__head">
+    <span>Paciente</span><span>Exames</span><span>Médico</span><span>Convênio</span><span>Etapa atual</span><span>Percurso</span>
+  </div>
   {% for p in pedidos %}
-  <div class="dense__row">
-    <div class="cell">
-      <div class="cell__main">{{ p.PacienteNome }}</div>
-      <div class="cell__sub mono">pedido {{ p.PedidoID }} · pront. {{ p.PacienteID }}</div>
-    </div>
-    <div class="cell">
-      <div class="cell__main cell__main--regular" title="{{ p.Exames }}">{{ p.Exames }}</div>
-      <div class="cell__sub">
-        {{ p.TipoExame|capitalize }}{% if p.QtdExames > 1 %} · {{ p.QtdExames }} itens{% endif %}
-      </div>
-    </div>
-    <div>{{ p.DataFmt }}</div>
-    <div class="truncate">{{ p.MedicoNome or '—' }}</div>
-    <div class="truncate">{{ p.ConvenioNome or '—' }}</div>
-    <div><span class="tag tag--{{ p.TipoSlug }}">{{ p.StatusNome or '—' }}</span></div>
-    <div>
-      {# O percurso só existe a partir do momento em que as movimentações
-         passaram a ser gravadas; pedidos mais antigos mostram um traço. #}
+  <div class="hs-linha hs-linha--exame">
+    <span class="hs-paciente">
+      <strong>{{ p.PacienteNome }}</strong>
+      <small class="hs-mono">{{ p.TipoExame|capitalize }} {{ p.PedidoID }} · pront. {{ p.PacienteID or '—' }} · {{ p.DataFmt }}</small>
+    </span>
+    <span class="hs-trunca" title="{{ p.Exames|join(' · ') }}{% if p.Lados %} — {{ p.Lados|join(' / ') }}{% endif %}">
+      {{ p.Exames[0] if p.Exames else '—' }}
+      {% if p.Exames|length > 1 %}<span class="hs-sub">+{{ p.Exames|length - 1 }}</span>{% endif %}
+    </span>
+    <span class="hs-trunca hs-sub">{{ p.MedicoNome or '—' }}</span>
+    <span class="hs-trunca hs-sub">{{ p.ConvenioNome or '—' }}</span>
+    <span class="hs-etapa">
+      {% if p.StatusNome %}<span class="hs-selo hs-tom--{{ p.Tom }}">{{ p.StatusNome }}</span>{% else %}<span class="hs-sub">sem etapa</span>{% endif %}
+      <small class="{% if p.Parada %}hs-vermelho{% endif %}">
+        {% if p.Finalizada %}concluído{% if p.RealizadaEm %} · {{ p.RealizadaEm.strftime('%d/%m/%Y') }}{% endif %}{% elif p.DuracaoAtual %}há {{ p.DuracaoAtual }}{% endif %}
+      </small>
+    </span>
+    <span>
+      {# O percurso só existe desde que as movimentações passaram a ser
+         gravadas; pedidos mais antigos mostram um traço. #}
       {% if p.Movimentacoes %}
       <details class="hist-percurso">
         <summary>{{ p.Movimentacoes|length }} movimentaç{{ 'ões' if p.Movimentacoes|length > 1 else 'ão' }}</summary>
@@ -96,23 +183,32 @@
       {% else %}
       <span class="hist-percurso__vazio">—</span>
       {% endif %}
-    </div>
+    </span>
   </div>
   {% endfor %}
+
+  {% if total_paginas > 1 %}
+  <nav class="hs-paginas" aria-label="Páginas">
+    <span>Página {{ pagina_atual }} de {{ total_paginas }}</span>
+    <span class="hs-paginas__links">
+      {% if pagina_atual > 1 %}<a href="?{{ query_string }}&page={{ pagina_atual - 1 }}">Anterior</a>{% endif %}
+      {% for pg in range(1, total_paginas + 1) %}
+        {% if pg == 1 or pg == total_paginas or (pg >= pagina_atual - 2 and pg <= pagina_atual + 2) %}
+          {% if pg == pagina_atual %}<span class="is-on" aria-current="page">{{ pg }}</span>
+          {% else %}<a href="?{{ query_string }}&page={{ pg }}">{{ pg }}</a>{% endif %}
+        {% elif pg == pagina_atual - 3 or pg == pagina_atual + 3 %}<span class="hs-reticencias">…</span>{% endif %}
+      {% endfor %}
+      {% if pagina_atual < total_paginas %}<a href="?{{ query_string }}&page={{ pagina_atual + 1 }}">Próxima</a>{% endif %}
+    </span>
+  </nav>
+  {% endif %}
+{% endif %}
 </div>
 
-{% if total_paginas > 1 %}
-<nav class="hist-paginacao" aria-label="Páginas">
-  {% set q = {'busca': filtros.busca, 'tipo': filtros.tipo, 'etapa': filtros.etapa,
-              'data_ini': filtros.data_ini, 'data_fim': filtros.data_fim} %}
-  {% if pagina > 1 %}
-    <a class="btn btn--sm" href="{{ url_for('historico.historico_exames', **dict(q, page=pagina - 1)) }}">Anterior</a>
-  {% endif %}
-  <span class="hist-paginacao__label">Página {{ pagina }} de {{ total_paginas }}</span>
-  {% if pagina < total_paginas %}
-    <a class="btn btn--sm" href="{{ url_for('historico.historico_exames', **dict(q, page=pagina + 1)) }}">Próxima</a>
-  {% endif %}
-</nav>
-{% endif %}
-{% endif %}
+{% include 'partials/fluxo_ajuda.html' %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/filtro-multi.js', v='20261204a') }}"></script>
+<script src="{{ url_for('static', filename='js/historico-lista.js', v='20261204b') }}" defer></script>
 {% endblock %}

@@ -296,17 +296,83 @@ input,select,button,textarea{font-family:inherit;font-size:inherit;color:inherit
 .dense__row.dense__row--atraso-2 { box-shadow: inset 4px 0 0 #e8710a; background: #fff7ef; }
 .dense__row.dense__row--atraso-3 { box-shadow: inset 4px 0 0 #c0392b; background: #fdf2f1; }
 
-/* Fluxo de Autorização: fases do caminho da guia, acima das abas de etapa.
-   Em grade, quebram linha em vez de rolar — as cinco ficam sempre à vista. */
-.fases{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:4px 0 6px}
-.fase{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border:1px solid var(--border);
-  border-radius:8px;background:var(--surface);color:var(--ink-2);font-size:13px;text-decoration:none}
-.fase:hover{background:var(--surface-2);color:var(--ink)}
-.fase.is-active{border-color:var(--primary);background:var(--surface);color:var(--primary-ink);font-weight:600;
-  box-shadow:inset 0 -2px 0 var(--primary)}
-.fase__nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fase__n{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink-3)}
-.fase.is-active .fase__n{color:var(--primary-ink)}
+/* Fluxo de Autorização: etapas numa coluna lateral, em linha do tempo, na
+   ordem do caminho da guia. Sem grupos — a cor da bolinha diz a situação
+   (mesma ideia da barra do Quimio ocular). Etapa sem guia fica recolhida até
+   "Mostrar etapas sem guia"; a aberta aparece sempre. À direita, no topo,
+   a barra "Guias por situação" e o que a etapa aberta significa. */
+:root{--sit-prep:#8a9099;--sit-op:#c98a1b;--sit-acao:#d9473b;--sit-aut:#2f80cf;--sit-agen:#7a6fd6;--sit-fim:#1e9a6c}
+.sit--prep{background:var(--sit-prep)}.sit--op{background:var(--sit-op)}.sit--acao{background:var(--sit-acao)}
+.sit--aut{background:var(--sit-aut)}.sit--agen{background:var(--sit-agen)}.sit--fim{background:var(--sit-fim)}
+.page-header--fluxo{padding-bottom:12px}
+.fluxo{display:grid;grid-template-columns:240px minmax(0,1fr);column-gap:18px;align-items:start}
+.fluxo > *{grid-column:2}
+.fluxo > .etapas-lado{grid-column:1;grid-row:1 / span 50;position:sticky;top:12px;
+  max-height:calc(100vh - 24px);overflow-y:auto}
+
+.etapas-lado{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 8px 8px}
+.etapas-lado__cap{margin:2px 8px 6px;font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--label)}
+.etapas-lado__trilha{display:flex;flex-direction:column}
+.etapas-lado .etapa{position:relative;display:flex;align-items:center;gap:10px;padding:6px 8px;border:0;border-radius:7px;white-space:normal;
+  font-size:13px;line-height:1.25;color:var(--ink-2);text-decoration:none}
+.etapas-lado .etapa::before{content:"";position:absolute;left:13px;top:0;bottom:0;width:2px;background:var(--border)}
+.etapas-lado__trilha .etapa:first-child::before{top:50%}
+.etapas-lado__trilha .etapa:last-child::before{bottom:50%}
+.etapas-lado .etapa__bola{position:relative;flex:none;width:12px;height:12px;border-radius:50%;
+  box-shadow:0 0 0 3px var(--surface)}
+.etapas-lado .etapa--prep .etapa__bola{background:var(--sit-prep)}.etapas-lado .etapa--op .etapa__bola{background:var(--sit-op)}
+.etapas-lado .etapa--acao .etapa__bola{background:var(--sit-acao)}.etapas-lado .etapa--aut .etapa__bola{background:var(--sit-aut)}
+.etapas-lado .etapa--agen .etapa__bola{background:var(--sit-agen)}.etapas-lado .etapa--fim .etapa__bola{background:var(--sit-fim)}
+.etapas-lado .etapa__nome{flex:1;min-width:0}
+.etapas-lado .etapa__n{flex:none;min-width:24px;padding:1px 7px;border-radius:999px;background:var(--surface-2);
+  font-size:12px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.etapas-lado .etapa:hover{background:var(--surface-2);color:var(--ink)}
+.etapas-lado .etapa:hover .etapa__bola{box-shadow:0 0 0 3px var(--surface-2)}
+.etapas-lado .etapa.is-active{background:var(--info-bg);color:var(--info-ink);font-weight:600}
+.etapas-lado .etapa.is-active .etapa__bola{box-shadow:0 0 0 3px var(--info-bg)}
+.etapas-lado .etapa.is-active .etapa__n{background:var(--primary);color:#fff}
+.etapas-lado .etapa.is-vazia{color:var(--label)}
+.etapas-lado .etapa.is-vazia .etapa__bola{opacity:.4}
+.etapas-lado .etapa.is-vazia .etapa__n{background:transparent;color:var(--placeholder);font-weight:500}
+.etapas-lado:not(.mostra-zeradas) .etapa.is-vazia:not(.is-active){display:none}
+.etapas-lado__mais{display:block;margin:4px 0 0;padding:6px 8px;border:0;background:none;font:inherit;
+  font-size:12px;color:var(--primary-ink);cursor:pointer}
+.etapas-lado__mais:hover{text-decoration:underline}
+.etapas-lado__fim{margin-top:6px;border-top:1px solid var(--divider);padding-top:6px}
+.etapas-lado__fim summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;
+  border-radius:7px;font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--label);
+  cursor:pointer;list-style:none}
+.etapas-lado__fim summary::-webkit-details-marker{display:none}
+.etapas-lado__fim summary::after{content:"\25BE";font-size:11px}
+.etapas-lado__fim[open] summary::after{content:"\25B4"}
+.etapas-lado__fim summary .etapa__n{margin-left:auto;text-transform:none;letter-spacing:0}
+.etapas-lado__fim summary:hover{background:var(--surface-2)}
+
+.fluxo-resumo{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px 12px;margin-bottom:10px}
+.fluxo-resumo__cab{display:flex;justify-content:space-between;font-size:12px;color:var(--ink-3)}
+.fluxo-resumo__tit{font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--label)}
+.fluxo-resumo__cab strong{color:var(--ink);font-weight:700}
+.fluxo-barra{display:flex;gap:2px;height:10px;margin:8px 0 10px;border-radius:999px;overflow:hidden;background:var(--divider)}
+.fluxo-barra__seg{min-width:4px}
+.fluxo-legenda{display:flex;flex-wrap:wrap;gap:6px}
+.fluxo-legenda__item{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid var(--border);
+  border-radius:999px;font-size:12px;color:var(--ink-2)}
+.fluxo-legenda__item strong{font-weight:700;color:var(--ink)}
+.fluxo-legenda__item.is-zero{opacity:.5}
+.sit-bola{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none}
+.fluxo-etapa{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:0 0 12px;padding:8px 14px;
+  background:var(--surface);border:1px solid var(--border);border-left:4px solid var(--sit-prep);border-radius:0}
+.sit-borda--op{border-left-color:var(--sit-op)}.sit-borda--acao{border-left-color:var(--sit-acao)}
+.sit-borda--aut{border-left-color:var(--sit-aut)}.sit-borda--agen{border-left-color:var(--sit-agen)}
+.sit-borda--fim{border-left-color:var(--sit-fim)}
+.fluxo-etapa__nome{font-size:15px;font-weight:600;color:var(--ink)}
+.fluxo-etapa__n{font-weight:500;color:var(--ink-3)}
+.fluxo-etapa__sit{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3)}
+.fluxo-etapa__ajuda{flex-basis:100%;font-size:13px;color:var(--ink-2)}
+@media (max-width:900px){
+  .fluxo{display:block}
+  .fluxo > .etapas-lado{position:static;max-height:none;margin-bottom:12px}
+}
 
 /* Liberada: "Agendar cirurgia" ocupa a linha toda, acima das demais ações. */
 .card__actions .btn--agendar{grid-column:1 / -1;gap:6px;justify-content:center;white-space:nowrap}

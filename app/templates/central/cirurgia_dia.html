@@ -1,10 +1,10 @@
 {% extends "base_sga.html" %}
 {% import '_macros/fmt.html' as fmt %}
 {% set active = 'centro_cirurgico' %}
-{% block title %}Centro cirúrgico do dia · SGA Max Day{% endblock %}
+{% block title %}Centro cirúrgico do dia · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}?v=20261013a">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}?v=20261210a">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-centro-dia.css', v='20261026e') }}">
 <style>.cd-cal .mc-cal__abrir { white-space: nowrap; }</style>
 {% endblock %}
@@ -243,8 +243,12 @@
           <div><dt>Cirurgião</dt><dd>{{ c.cirurgiao or '—' }}{% if c.crm %}<small>CRM {{ c.crm }}</small>{% endif %}</dd></div>
           <div><dt>Anestesista</dt><dd class="{{ '' if c.anestesista else 'cd-vazio-v' }}">{{ c.anestesista or '—' }}</dd></div>
           <div><dt>Convênio</dt><dd>{{ c.convenio or '—' }}{% if c.plano %}<small>{{ c.plano }}</small>{% endif %}</dd></div>
+          {% if c.particular and not c.carteira %}
+          <div><dt>Carteira / guia</dt><dd>Particular · não precisa</dd></div>
+          {% else %}
           <div><dt>Carteira</dt><dd class="cd-mono {{ '' if c.carteira else 'cd-vazio-v' }}">{{ c.carteira or '—' }}{% if c.carteira_validade %}<small>válida até {{ c.carteira_validade.strftime('%d/%m/%Y') }}</small>{% endif %}</dd></div>
           <div><dt>Guia</dt><dd class="cd-mono {{ '' if c.guia else 'cd-vazio-v' }}">{{ c.guia or '—' }}{% if c.guia_nr or c.guia_senha %}<small>{% if c.guia_nr %}nº {{ c.guia_nr }}{% endif %}{% if c.guia_nr and c.guia_senha %} · {% endif %}{% if c.guia_senha %}senha {{ c.guia_senha }}{% endif %}</small>{% endif %}</dd></div>
+          {% endif %}
           <div><dt>CID</dt><dd class="cd-mono {{ '' if c.cid else 'cd-vazio-v' }}">{{ fmt.cid(c.cid) }}</dd></div>
           {% if 'alta' in c and c.atendimento %}
           <div class="cd-campo-alta {{ 'is-ok' if c.alta else 'is-falta' }}"><dt>Alta</dt>
@@ -310,6 +314,7 @@
                   data-cd-paciente="{{ c.cd_paciente or '' }}" data-nome="{{ c.paciente or '' }}"
                   data-pac-info="{{ ['pront. ' ~ c.cd_paciente if c.cd_paciente, c.nascimento.strftime('%d/%m/%Y') if c.nascimento, ('CPF ' ~ fmt.cpf(c.cpf)) if c.cpf]|select|join(' · ') }}"
                   data-convenio-cod="{{ c.cd_convenio or '' }}"
+                  data-particular="{{ '1' if c.particular else '' }}"
                   data-carteira="{{ c.carteira or '' }}"
                   data-validade="{{ c.carteira_validade.strftime('%Y-%m-%d') if c.carteira_validade else '' }}"
                   data-guia-nr="{{ c.guia_nr or '' }}" data-senha="{{ c.guia_senha or '' }}"
@@ -434,7 +439,9 @@
       </div>
       <div class="cd-pac-busca" id="cdAdmBusca" hidden></div>
     </fieldset>
-    <fieldset class="cd-adm-grupo">
+    <p class="cd-adm-nota cd-adm-particular" id="cdAdmParticular" hidden><i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+      Convênio particular: não precisa de carteira nem de guia/senha.</p>
+    <fieldset class="cd-adm-grupo js-adm-convenio">
       <legend><i class="fa-regular fa-id-card" aria-hidden="true"></i> Carteira do convênio</legend>
       <div class="cd-adm-campos">
         <label class="cd-adm-campo">Número
@@ -444,7 +451,7 @@
       </div>
       <p class="cd-adm-nota">Gravada no cadastro do paciente no MV.</p>
     </fieldset>
-    <fieldset class="cd-adm-grupo">
+    <fieldset class="cd-adm-grupo js-adm-convenio">
       <legend><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Guia do aviso</legend>
       <div class="cd-adm-campos">
         <label class="cd-adm-campo">Nº da guia
@@ -758,11 +765,16 @@
     f.validade.value = btn.dataset.validade || '';
     f.guia_nr.value = btn.dataset.guiaNr || '';
     f.senha.value = btn.dataset.senha || '';
+    // Particular: sem carteira e sem guia — os campos somem e nada é exigido.
+    var part = btn.dataset.particular === '1';
+    adm.particular = part;
+    document.getElementById('cdAdmParticular').hidden = !part;
+    dlgAdm.querySelectorAll('.js-adm-convenio').forEach(function (x) { x.hidden = part; });
     document.getElementById('cdAdmAlvo').textContent = nome + ' · aviso ' + card.dataset.aviso +
       (btn.dataset.convenio ? ' · ' + btn.dataset.convenio : '');
     erroAdm('');
     dlgAdm.hidden = false;
-    if (f.cd_paciente.value) { (f.carteira.value ? f.querySelector('.js-adm-ok') : f.carteira).focus(); }
+    if (f.cd_paciente.value) { ((f.carteira.value || part) ? f.querySelector('.js-adm-ok') : f.carteira).focus(); }
     else { trocarPac(); }
   }
   function fecharAdmitir() { dlgAdm.hidden = true; adm = null; }
@@ -777,8 +789,8 @@
       var f = ev.target, ok = f.querySelector('.js-adm-ok');
       if (!f.cd_paciente.value) { erroAdm('Escolha o cadastro do paciente no MV.'); return; }
       var corpo = { data: DIA, paciente: adm.nome, cd_paciente: f.cd_paciente.value,
-                    carteira: f.carteira.value.trim(), validade: f.validade.value,
-                    guia_nr: f.guia_nr.value.trim(), senha: f.senha.value.trim() };
+                    carteira: adm.particular ? '' : f.carteira.value.trim(), validade: adm.particular ? '' : f.validade.value,
+                    guia_nr: adm.particular ? '' : f.guia_nr.value.trim(), senha: adm.particular ? '' : f.senha.value.trim() };
       erroAdm('');
       ok.disabled = true; ok.textContent = 'Gerando…';
       fetch('/central/cirurgia/dia/' + adm.card.dataset.aviso + '/admitir', {

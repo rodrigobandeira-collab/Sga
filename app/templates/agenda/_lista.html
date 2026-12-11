@@ -46,8 +46,8 @@
         {# Ícones do canto superior direito, como no card de Solicitações:
            auditoria e edição não competem por espaço com as ações do fluxo. #}
         <div class="slot__icones">
-          {{ ui.icon_button('fa-clock-rotate-left', 'Histórico de auditoria',
-                            "abrirModalAuditoria('" ~ a.codigo ~ "')", a.bloqueado) }}
+          {% if ver_auditoria %}{{ ui.icon_button('fa-clock-rotate-left', 'Histórico de auditoria',
+                            "abrirModalAuditoria('" ~ a.codigo ~ "')", a.bloqueado) }}{% endif %}
           {{ ui.icon_button('fa-pen', 'Editar dados do paciente',
                             "abrirModalEdicao('" ~ a.codigo ~ "')", a.bloqueado) }}
         </div>
@@ -115,19 +115,9 @@
                     title="Crédito em aberto do paciente ({{ a.orcamento.creditos_quantos }} lançamento(s), {{ a.orcamento.creditos_pagos }} pago(s))">
                 crédito {{ a.orcamento.credito_total_fmt }}</span>
             {% else %}
-              <span class="chip chip--muted" title="Nenhum crédito gerado para este paciente">sem crédito</span>
+              <span class="chip chip--muted" title="O paciente paga na tesouraria informando o nº do orçamento">aguardando pagamento</span>
             {% endif %}
           </span>
-          {% if not a.orcamento.credito_id %}
-            {% if _off %}
-              <button class="btn btn--sm btn--ok" type="button" disabled title="{{ _porque }}">Gerar crédito</button>
-            {% else %}
-              <form method="post" action="/orcamento/{{ a.orcamento.numero }}/credito">
-                <input type="hidden" name="agendamento" value="{{ a.id }}">
-                <button class="btn btn--sm btn--ok" type="submit">Gerar crédito</button>
-              </form>
-            {% endif %}
-          {% endif %}
         {% endif %}
 
         {% if not _off %}

@@ -247,8 +247,22 @@ def get_mv_connection():
     init_client()
     pool = _pool()
     if pool is not None:
-        return pool.acquire()
-    return oracledb.connect(user=_var("USER"), password=_var("PASSWORD"), dsn=mv_dsn())
+        conn = pool.acquire()
+    else:
+        conn = oracledb.connect(user=_var("USER"), password=_var("PASSWORD"), dsn=mv_dsn())
+    # Teto por chamada ao Oracle. Sem ele, uma consulta presa no MV segurava a
+    # thread do SGA para sempre (dez/2026: um documento do centro cirúrgico
+    # ficou 1025 s carregando) e, junto, uma das conexões do pool.
+    # Só vale onde MV_CALL_TIMEOUT_MS existe — o serviço web define 90 s em
+    # app/__init__.py; os sincronizadores, com consultas longas de propósito,
+    # ficam sem teto.
+    try:
+        ms = int(os.getenv("MV_CALL_TIMEOUT_MS", "0") or 0)
+        if ms > 0:
+            conn.call_timeout = ms
+    except Exception:
+        pass
+    return conn
 
 
 def testar(modo=None):

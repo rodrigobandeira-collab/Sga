@@ -167,7 +167,10 @@ document.addEventListener("click", async (e) => {
 
     // ➡️ Ver Anexos
     if (e.target.id === "abrirAnexosPendencia") {
-        const card = document.querySelector(`.card[data-solicitacao='${solicitacaoId}']`);
+        // Fora das telas de cards (ex.: lista do painel) a linha da guia traz
+        // o prontuário em data-prontuario.
+        const card = document.querySelector(`.card[data-solicitacao='${solicitacaoId}']`)
+                  || document.querySelector(`[data-solicitacao='${solicitacaoId}'][data-prontuario]`);
         const pacienteId = card?.dataset.prontuario || "";
         if (typeof window.abrirModalAnexos === "function") {
             window.abrirModalAnexos(solicitacaoId, pacienteId);

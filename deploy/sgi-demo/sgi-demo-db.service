@@ -1,0 +1,11 @@
+[Unit]
+Description=SGI Demo - MariaDB isolado (dados fictícios, porta 3317)
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/mariadbd --defaults-file=/home/administrador/sgi-demo/my.cnf
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

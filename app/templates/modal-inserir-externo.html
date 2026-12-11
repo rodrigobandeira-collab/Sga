@@ -14,8 +14,8 @@
           <span class="ext-sep">·</span>
           <span id="ext_data">—</span>
           <span class="ext-sep">·</span>
-          {# Marca fixa: vai na guia, e o que vai na guia fica à vista. #}
-          <span class="ext-marca-fixa">MAX DAY OFTALMO</span>
+          {# A marca vai na guia, e o que vai na guia fica à vista. Muda com a área. #}
+          <span class="ext-marca-fixa" id="ext_marca_lbl">MAX DAY OFTALMO</span>
         </p>
       </div>
       <button type="button" class="ext-fechar" aria-label="Fechar"
@@ -23,6 +23,25 @@
     </header>
 
     <form id="form-inserir-externo" class="ext-body" autocomplete="off">
+
+      {# Área da cirurgia: Oftalmologia (MAX DAY OFTALMO, lado OD/OE/AO, busca de
+         procedimento de olho) ou Cirurgia geral (MAX DAY HOSPITAL, lado
+         Direito/Esquerdo/Bilateral/Não se aplica, busca nos grupos cirúrgicos
+         das outras especialidades). #}
+      {# O modal é só de OFTALMOLOGIA, como sempre foi. Cirurgia geral tem a
+         tela completa própria (/solicitacao/nova, pedido_completo.py). #}
+      {# Áreas do usuário (Configurações › Usuários): só Geral → este modal nem abre, vai para a tela completa;
+         as duas → o seletor aparece e "Cirurgia geral" leva para a tela completa. #}
+      {% set _marcas = session.get('marcas_permitidas') or ['MAX DAY OFTALMO'] %}
+      <script>window.SGA_AREAS = ["oftalmo"];
+        window.SGI_AREAS_USUARIO = {{ ((['oftalmo'] if 'MAX DAY OFTALMO' in _marcas else []) + (['geral'] if 'MAX DAY HOSPITAL' in _marcas else []))|tojson }};</script>
+      <div class="ext-area" {% if not ('MAX DAY OFTALMO' in _marcas and 'MAX DAY HOSPITAL' in _marcas) %}hidden{% endif %}>
+        <span class="ext-label" id="ext_area_rot">Área</span>
+        <div class="ext-seg ext-seg--area" role="radiogroup" aria-labelledby="ext_area_rot">
+          <button type="button" role="radio" aria-checked="true" data-area="oftalmo">Oftalmologia</button>
+          <button type="button" role="radio" aria-checked="false" data-area="geral">Cirurgia geral</button>
+        </div>
+      </div>
 
       <!-- ===================== PACIENTE ===================== -->
       <section class="ext-secao">
@@ -98,32 +117,47 @@
           </div>
         </div>
 
+        <input type="hidden" id="ext_marca" value="MAX DAY OFTALMO">
+      </section>
+
+      <!-- ===================== CIRURGIA ===================== -->
+      {# Procedimentos e o lado ficam juntos: o lado é da cirurgia, e é gravado
+         em cada linha de procedimento da guia. #}
+      <section class="ext-secao">
+        <h4 class="ext-secao__titulo"><span class="ext-num">3</span> Cirurgia</h4>
+        <span class="ext-label">Procedimentos *</span>
+        <div id="ext_procedimentos" class="ext-proc-lista"></div>
+        <button type="button" class="btn-ext btn-ext--add" id="ext_add_proc">+ Adicionar procedimento</button>
+
         {# OD ou OE: nos outros convênios, quando os dois olhos são operados,
            são DOIS procedimentos — uma linha cada, com o seu lado ("+ Adicionar
            procedimento"). "AO" (ambos os olhos) só para Unimed e Saúde Recife, que autorizam os
            dois olhos na mesma guia — o botão aparece e some com o convênio,
            como no modal de edição. O <select> continua sendo o valor lido pelo
            script; os botões só escrevem nele. #}
-        <span class="ext-label" id="ext_lat_rot">Lateralidade *</span>
-        <div class="ext-seg" role="radiogroup" aria-labelledby="ext_lat_rot">
+        <span class="ext-label" id="ext_lat_rot">Olho *</span>
+        <div class="ext-seg" role="radiogroup" aria-labelledby="ext_lat_rot" id="ext_lados_olho">
           <button type="button" role="radio" aria-checked="false" data-lado="OD">OD <small>olho direito</small></button>
           <button type="button" role="radio" aria-checked="false" data-lado="OE">OE <small>olho esquerdo</small></button>
           <button type="button" role="radio" aria-checked="false" data-lado="AO" id="ext_lado_ao">AO <small>ambos os olhos</small></button>
         </div>
+        <div class="ext-seg" role="radiogroup" aria-labelledby="ext_lat_rot" id="ext_lados_geral" hidden data-cols="4">
+          <button type="button" role="radio" aria-checked="false" data-lado="DIREITO">Direito</button>
+          <button type="button" role="radio" aria-checked="false" data-lado="ESQUERDO">Esquerdo</button>
+          <button type="button" role="radio" aria-checked="false" data-lado="BILATERAL">Bilateral</button>
+          <button type="button" role="radio" aria-checked="false" data-lado="NAO SE APLICA">Não se aplica</button>
+        </div>
+        <p class="ext-hint ext-hint--fraca" id="ext_lado_dica"></p>
         <select id="ext_lateralidade" class="ext-oculto" tabindex="-1" aria-hidden="true">
           <option value="">Selecione</option>
           <option value="OD">OD</option>
           <option value="OE">OE</option>
           <option value="AO">AO</option>
+          <option value="DIREITO">Direito</option>
+          <option value="ESQUERDO">Esquerdo</option>
+          <option value="BILATERAL">Bilateral</option>
+          <option value="NAO SE APLICA">Não se aplica</option>
         </select>
-        <input type="hidden" id="ext_marca" value="MAX DAY OFTALMO">
-      </section>
-
-      <!-- ===================== PROCEDIMENTOS ===================== -->
-      <section class="ext-secao">
-        <h4 class="ext-secao__titulo"><span class="ext-num">3</span> Procedimentos *</h4>
-        <div id="ext_procedimentos" class="ext-proc-lista"></div>
-        <button type="button" class="btn-ext btn-ext--add" id="ext_add_proc">+ Adicionar procedimento</button>
       </section>
 
       <input type="hidden" id="ext_empresa_cod" value="0">
@@ -131,7 +165,8 @@
     </form>
 
     <footer class="ext-foot">
-      <span class="ext-foot__nota">* obrigatório</span>
+      {# O que ainda falta para salvar, ao vivo (atualizarFalta no JS). #}
+      <span class="ext-foot__nota" id="ext_falta" aria-live="polite">* obrigatório</span>
       <button type="button" class="btn-ext" onclick="fecharModalInserirExterno()">Cancelar</button>
       <button type="submit" form="form-inserir-externo" class="btn-ext btn-ext--salvar">Salvar solicitação</button>
     </footer>

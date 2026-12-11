@@ -1,0 +1,192 @@
+{# "Ajustar pendência" da automação do Saúde Recife.
+   A automação para a guia em Pendente quando falta dado (carteira no MV, CID,
+   CRM, lateralidade, TUSS, documento). Este modal abre SÓ os campos que faltam
+   (GET /sauderecife/ajustar/<guia>), grava (POST) e, se não faltar mais nada,
+   devolve a guia para Pré Autorização — a automação pede na próxima rodada. #}
+<style>
+  .sr-ajustar-btn { margin-left: 6px; padding: 2px 9px; border-radius: 6px; border: 1px solid #e7c27a; background: #fff6e0;
+                    color: #8a5a00; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  .sr-ajustar-btn:hover { background: #ffecbf; }
+  .sr-dlg { border: 1px solid var(--border, #e3e6ea); border-radius: 12px; padding: 0; width: min(560px, calc(100vw - 32px));
+            background: var(--surface, #fff); color: inherit; }
+  .sr-dlg::backdrop { background: rgba(15, 23, 42, .35); }
+  .sr-dlg__topo { display: flex; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border, #e3e6ea); }
+  .sr-dlg__topo h3 { margin: 0; font-size: 16px; }
+  .sr-dlg__sub { font-size: 12px; color: var(--label, #6b7480); margin: 2px 0 0; }
+  .sr-dlg__x { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--label, #6b7480); }
+  .sr-dlg__corpo { padding: 14px 18px; max-height: 65vh; overflow: auto; display: grid; gap: 14px; }
+  .sr-dlg__rodape { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border, #e3e6ea); }
+  .sr-campo label, .sr-campo .sr-rot { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+  .sr-campo input, .sr-campo select { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--border, #d6dae0);
+                                       border-radius: 7px; font: inherit; }
+  .sr-motivo { font-size: 12px; color: #9a3d00; margin: 0 0 6px; }
+  .sr-linha { display: grid; grid-template-columns: 1fr 120px; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 12.5px; }
+  .sr-dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+  .sr-msg { font-size: 12.5px; padding: 8px 10px; border-radius: 7px; background: #f1f5fb; }
+  .sr-msg--erro { background: #fde2e1; color: #af2c1f; }
+  .sr-msg--ok { background: #e3f5e9; color: #1f6b3a; }
+</style>
+
+<dialog id="sr-ajustar-dlg" class="sr-dlg" aria-labelledby="sr-ajustar-tit">
+  <header class="sr-dlg__topo">
+    <div><h3 id="sr-ajustar-tit">Ajustar pendência</h3><p class="sr-dlg__sub" id="sr-ajustar-sub"></p></div>
+    <button type="button" class="sr-dlg__x" data-sr-fechar aria-label="Fechar">&times;</button>
+  </header>
+  <form id="sr-ajustar-form" class="sr-dlg__corpo" novalidate></form>
+  <footer class="sr-dlg__rodape">
+    <button type="button" class="btn" data-sr-fechar>Fechar</button>
+    <button type="submit" class="btn btn--primary" form="sr-ajustar-form" id="sr-ajustar-salvar">Salvar e pedir no portal</button>
+  </footer>
+</dialog>
+
+<script>
+(function () {
+  if (window.__srAjustar) return;
+  window.__srAjustar = true;
+  var dlg = document.getElementById('sr-ajustar-dlg');
+  var form = document.getElementById('sr-ajustar-form');
+  var salvar = document.getElementById('sr-ajustar-salvar');
+  var atual = null;   // {sid, pront, campos}
+  function url(sid) { return (window.SGA_URL ? window.SGA_URL('/sauderecife/ajustar/') : '/sauderecife/ajustar/') + encodeURIComponent(sid); }
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+  function lado(v) {
+    return ['', 'OD', 'OE', 'AO'].map(function (o) {
+      return '<option value="' + o + '"' + (o === v ? ' selected' : '') + '>' + (o || 'Escolha') + '</option>';
+    }).join('');
+  }
+
+  function desenhar(d) {
+    var h = '';
+    if (d.mensagem) h += '<div class="sr-msg">' + esc(d.mensagem) + '</div>';
+    var temCampo = false;
+    (d.campos || []).forEach(function (c) {
+      if (c.campo === 'carteira') {
+        temCampo = true;
+        h += '<div class="sr-campo"><label for="sr-cart">' + esc(c.rotulo) + '</label>' +
+             (c.motivo ? '<p class="sr-motivo">' + esc(c.motivo) + '</p>' : '') +
+             '<input id="sr-cart" name="carteira_numero" inputmode="numeric" maxlength="22" placeholder="0000000000000000" required>' +
+             '<div class="sr-dupla"><div><label for="sr-cart-val">Validade</label><input id="sr-cart-val" type="date" name="carteira_validade"></div>' +
+             '<div><label for="sr-cart-pl">Plano</label><select id="sr-cart-pl" name="carteira_plano">' +
+             c.planos.map(function (p) { return '<option value="' + p.cod + '">' + esc(p.nome) + '</option>'; }).join('') +
+             '</select></div></div></div>';
+      } else if (c.campo === 'cid') {
+        temCampo = true;
+        h += '<div class="sr-campo"><label for="sr-cid">CID</label><input id="sr-cid" name="cid" maxlength="10" placeholder="H25.1" required></div>';
+      } else if (c.campo === 'crm') {
+        temCampo = true;
+        h += '<div class="sr-campo"><label for="sr-crm">' + esc(c.rotulo) + '</label><input id="sr-crm" name="crm" inputmode="numeric" value="' +
+             esc(c.valor) + '" required></div>';
+      } else if (c.campo === 'lateralidade' || c.campo === 'tuss') {
+        temCampo = true;
+        h += '<div class="sr-campo"><span class="sr-rot">' + esc(c.rotulo) + '</span>' + c.linhas.map(function (l) {
+          var ctl = c.campo === 'lateralidade'
+            ? '<select name="lat_' + esc(l.id) + '" required>' + lado(l.valor) + '</select>'
+            : '<input name="tuss_' + esc(l.id) + '" inputmode="numeric" placeholder="TUSS" required>';
+          return '<div class="sr-linha"><span>' + esc(l.procedimento) + '</span>' + ctl + '</div>';
+        }).join('') + '</div>';
+      } else if (c.campo === 'anexo') {
+        // Pedido médico já anexado, mas sem tipo: aponta qual arquivo é (grava o tipo PEDIDO MÉDICO).
+        var outros = c.faltam.filter(function (n) { return n.toUpperCase().indexOf('PEDIDO') < 0; });
+        var escolha = (c.sem_tipo || []).length;
+        if (escolha) temCampo = true;
+        h += '<div class="sr-campo"><span class="sr-rot">Documentos que faltam</span>' +
+             '<p class="sr-motivo">' + esc(c.faltam.join(', ')) + '</p>' +
+             (escolha ? '<label for="sr-pedido">O pedido médico já está nos anexos? Escolha o arquivo</label>' +
+                        '<select id="sr-pedido" name="pedido_anexo"' + (outros.length ? '' : ' required') + '>' +
+                        '<option value="">Escolha o arquivo</option>' +
+                        c.sem_tipo.map(function (a) { return '<option value="' + esc(a.id) + '">' + esc(a.nome) + '</option>'; }).join('') +
+                        '</select><p class="sr-dlg__sub">Ou anexe o pedido:</p>' : '') +
+             '<button type="button" class="btn" data-sr-anexos>Abrir anexos da guia</button></div>';
+      }
+    });
+    if (!(d.campos || []).length) h += '<div class="sr-msg sr-msg--ok">Não falta nada na guia: a automação já pode pedir no portal.</div>';
+    form.innerHTML = h;
+    // Só documento faltando: não há o que salvar aqui — anexa e abre de novo (salvo o pedido sem tipo, que se aponta aqui).
+    // Nada faltando: o botão só devolve a guia para a automação pedir.
+    var nada = !(d.campos || []).length;
+    salvar.hidden = !temCampo && !nada;
+    salvar.textContent = temCampo ? 'Salvar e pedir no portal' : 'Pedir no portal';
+  }
+
+  function abrir(sid, pront) {
+    atual = { sid: sid, pront: pront };
+    document.getElementById('sr-ajustar-sub').textContent = 'guia ' + sid;
+    form.innerHTML = '<div class="sr-msg">Conferindo o que falta…</div>';
+    salvar.hidden = true;
+    if (!dlg.open) dlg.showModal();
+    fetch(url(sid), { headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) { form.innerHTML = '<div class="sr-msg sr-msg--erro">' + esc(d.erro || 'Erro.') + '</div>'; return; }
+        document.getElementById('sr-ajustar-sub').textContent = (d.paciente || '') + ' · guia ' + sid;
+        atual.campos = d.campos;
+        desenhar(d);
+      })
+      .catch(function () { form.innerHTML = '<div class="sr-msg sr-msg--erro">Não foi possível carregar.</div>'; });
+  }
+
+  // "Pedir pela automação": dispara o pedido desta guia agora (POST /sauderecife/pedir/<guia>).
+  document.addEventListener('click', function (ev) {
+    var p = ev.target.closest('[data-sr-pedir]');
+    if (!p) return;
+    ev.preventDefault();
+    var sid = p.getAttribute('data-sr-pedir');
+    p.disabled = true; p.textContent = 'Pedindo…';
+    var u = (window.SGA_URL ? window.SGA_URL('/sauderecife/pedir/') : '/sauderecife/pedir/') + encodeURIComponent(sid);
+    fetch(u, { method: 'POST', headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (typeof window.notificar === 'function') window.notificar({ titulo: d.ok ? d.mensagem : (d.erro || 'Erro.'), tom: d.ok ? 'ok' : 'erro' });
+        else alert(d.ok ? d.mensagem : (d.erro || 'Erro.'));
+        if (!d.ok) { p.disabled = false; p.textContent = 'Pedir pela automação'; return; }
+        setTimeout(function () {
+          if (typeof window.atualizarCards === 'function') window.atualizarCards(); else location.reload();
+        }, 90000);
+      })
+      .catch(function () { p.disabled = false; p.textContent = 'Pedir pela automação'; });
+  });
+
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-sr-ajustar]');
+    if (b) { ev.preventDefault(); abrir(b.getAttribute('data-sr-ajustar'), b.getAttribute('data-prontuario') || ''); return; }
+    if (ev.target.closest('[data-sr-fechar]') || ev.target === dlg) { dlg.close(); return; }
+    if (ev.target.closest('[data-sr-anexos]') && atual) {
+      if (typeof window.abrirModalAnexos === 'function') { dlg.close(); window.abrirModalAnexos(atual.sid, atual.pront); }
+    }
+  });
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (!atual) return;
+    if (!form.reportValidity()) return;
+    var f = new FormData(form), dados = { lateralidade: {}, tuss: {} };
+    f.forEach(function (v, k) {
+      if (k.indexOf('lat_') === 0) dados.lateralidade[k.slice(4)] = v;
+      else if (k.indexOf('tuss_') === 0) dados.tuss[k.slice(5)] = v;
+    });
+    if (f.get('carteira_numero')) dados.carteira = { numero: f.get('carteira_numero'), validade: f.get('carteira_validade') || '',
+                                                     plano: f.get('carteira_plano') || 1 };
+    if (f.get('cid')) dados.cid = f.get('cid');
+    if (f.get('crm')) dados.crm = f.get('crm');
+    if (f.get('pedido_anexo')) dados.pedido_anexo = f.get('pedido_anexo');
+    salvar.disabled = true;
+    fetch(url(atual.sid), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+                            body: JSON.stringify(dados) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        salvar.disabled = false;
+        if (d.erros && d.erros.length) {
+          form.insertAdjacentHTML('afterbegin', '<div class="sr-msg sr-msg--erro">' + esc(d.erros.join(' · ')) + '</div>');
+          return;
+        }
+        if (d.restam && d.restam.length) { desenhar({ campos: d.restam, mensagem: 'Gravado. Ainda falta:' }); return; }
+        var txt = d.devolvida ? 'Pendência ajustada. A automação está pedindo no portal; em 1 a 2 minutos o card mostra o número da guia.'
+                              : 'Dados gravados.';
+        if (typeof window.notificar === 'function') window.notificar({ titulo: txt, tom: 'ok' });
+        dlg.close();
+        if (typeof window.atualizarCards === 'function') window.atualizarCards(); else setTimeout(function () { location.reload(); }, 600);
+      })
+      .catch(function () { salvar.disabled = false; form.insertAdjacentHTML('afterbegin', '<div class="sr-msg sr-msg--erro">Falha ao gravar.</div>'); });
+  });
+})();
+</script>

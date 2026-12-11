@@ -1,0 +1,51 @@
+{# "?" da legenda das barras por situação (Fluxo de Autorização e fila de
+   exames): lista as etapas que cada situação soma. Incluído pelos dois
+   _etapas_lateral.html. #}
+<style>
+  .fluxo-legenda__item { position: relative; }
+  /* "is-zero" apagava o item inteiro, e com ele a lista aberta. */
+  .fluxo-legenda__item.is-zero { opacity: 1; }
+  .fluxo-legenda__item.is-zero > :not(.fluxo-det) { opacity: .5; }
+  .fluxo-ajuda { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface);
+                 color: var(--ink-3); font-size: 10px; font-weight: 700; line-height: 14px; padding: 0; cursor: pointer; margin-left: 2px; }
+  .fluxo-ajuda:hover, .fluxo-ajuda[aria-expanded="true"] { color: var(--primary-ink); border-color: var(--primary-ink); }
+  .fluxo-ajuda:focus-visible { outline: none; box-shadow: var(--focus); }
+  .fluxo-det { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; min-width: 250px; max-width: 320px;
+               background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+               box-shadow: 0 10px 30px rgba(15, 23, 42, .18); padding: 10px 0 6px; display: block; }
+  .fluxo-det[hidden] { display: none; }
+  /* Os últimos da legenda abrem para a esquerda, para não sair da tela. */
+  .fluxo-legenda__item:nth-last-child(-n+2) .fluxo-det { left: auto; right: 0; }
+  .fluxo-det__tit { display: block; padding: 0 12px 6px; font-size: 11.5px; color: var(--ink-3); white-space: normal; }
+  .fluxo-det__linha { display: flex; justify-content: space-between; gap: 12px; padding: 5px 12px; font-size: 12.5px;
+                      color: var(--ink); text-decoration: none; }
+  .fluxo-det__linha:hover, .fluxo-det__linha:focus-visible { background: var(--surface-2, #f4f6f9); outline: none; }
+  .fluxo-det__linha.is-zero { color: var(--ink-3); }
+  .fluxo-det__vazio { display: block; padding: 4px 12px; font-size: 12px; color: var(--ink-3); }
+</style>
+<script>
+/* "?" da legenda: abre a lista de etapas somadas naquela situação. */
+(function () {
+  function fechar(exceto) {
+    document.querySelectorAll('.fluxo-ajuda[aria-expanded="true"]').forEach(function (b) {
+      if (b === exceto) { return; }
+      b.setAttribute('aria-expanded', 'false');
+      var p = document.getElementById(b.getAttribute('aria-controls')); if (p) { p.hidden = true; }
+    });
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest('.fluxo-ajuda');
+    if (b) {
+      ev.preventDefault();
+      var p = document.getElementById(b.getAttribute('aria-controls'));
+      var abrir = b.getAttribute('aria-expanded') !== 'true';
+      fechar(b);
+      b.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+      if (p) { p.hidden = !abrir; }
+      return;
+    }
+    if (!ev.target.closest('.fluxo-det')) { fechar(null); }
+  });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { fechar(null); } });
+})();
+</script>

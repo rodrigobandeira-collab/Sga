@@ -36,10 +36,10 @@ class PortalErro(Exception):
 
 
 def _credenciais():
-    login = os.getenv("SAUDERECIFE_LOGIN", "").strip()
-    senha = os.getenv("SAUDERECIFE_SENHA", "").strip()
+    from app.utils.credenciais import obter
+    login, senha = obter(CD_CONVENIO)  # Configurações › Integrações; sem ela, SAUDERECIFE_LOGIN/SENHA do .env
     if not login or not senha:
-        raise PortalErro("Login do Saúde Recife não configurado no SGA (SAUDERECIFE_LOGIN e SAUDERECIFE_SENHA).")
+        raise PortalErro("Login do Saúde Recife não configurado (Configurações › Integrações).")
     return login, senha
 
 
@@ -252,7 +252,12 @@ def _erro_passo(pg, esperado):
     if esperado in t[:60]:
         return None
     m = re.search(r"Solicitar Exame / [^/]+?(?= 1 ?Buscar| 1Buscar)", t)
-    return (m.group(0) if m else t[:300]).replace("Solicitar Exame /", "").strip() or "O portal não avançou."
+    passo = (m.group(0) if m else t[:300]).replace("Solicitar Exame /", "").strip() or "O portal não avançou."
+    # A mensagem do portal vem depois da lista de passos ("6 Imprimir
+    # Comprovante <mensagem> Avançar"). Sem ela o card dizia só o nome do
+    # passo ("O portal recusou: Anexar Documentos") e escondia o motivo.
+    msg = re.search(r"Imprimir Comprovante (.+?) (?:Avançar|Voltar|Cancelar)", t)
+    return f"{passo}: {msg.group(1).strip()}" if msg and msg.group(1).strip() else passo
 
 
 def _fechar_sugestoes(pg):
@@ -268,15 +273,111 @@ def _marcar(pg, id_):
                     c.dispatchEvent(new Event('change')); } }""", id_)
 
 
-def solicitar_exame(cartao, crm, codigo_sr, bilateral=False, anestesia=False, anexos=None, quantidade=1, gravar=False, portal=None,
-                    antes_de_gravar=None):
+def _nome_chave(nome):
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(nome or "")).encode("ascii", "ignore").decode().upper()
+    return " ".join(re.sub(r"[^A-Z ]", " ", s).split())
+
+
+def cartao_pelo_cpf(cpf, nome, portal=None):
+    """Carteira (16 dígitos, formato do portal) do beneficiário `nome` na família do titular de CPF `cpf`, ou None.
+
+    O cartão antigo do Saúde Recife (15 dígitos, "01…", o que muitos pacientes ainda têm em mãos e no MV) o portal
+    não acha em nenhum formato; pelo CPF do titular ele lista a família com os cartões novos (conferido em
+    09/12/2026). Só lê: busca no "Solicitar Exame" e sai sem avançar. Só devolve quando o nome bate."""
+    d = re.sub(r"\D", "", str(cpf or ""))
+    if len(d) != 11 or len(set(d)) == 1:
+        return None
+    alvo = _nome_chave(nome)
+    if not alvo:
+        return None
+
+    def fazer(p):
+        pg = p.pg
+        p.iniciar("solicitarExamePrestador", "examesPrestador")
+        try:
+            pg.fill("#cpfDoTitular", f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}")
+            pg.click("button[name=submit] >> nth=0")
+            pg.wait_for_load_state()
+            achados = []
+            for t in pg.locator("input[name=segurados] >> xpath=ancestor::tr[1]").all_inner_texts():
+                m = re.search(r"(\d{2}\.\d{10}\.\d{2}\.\d-\d)\s+(.+?)\s+(Titular|Dependente)", " ".join(t.split()))
+                if m:
+                    achados.append((m.group(1), _nome_chave(m.group(2))))
+            iguais = [c for c, n in achados if n == alvo]
+            if not iguais:  # nome abreviado num dos lados: primeiro e último nome iguais
+                pa = alvo.split()
+                iguais = [c for c, n in achados if n.split()[:1] == pa[:1] and n.split()[-1:] == pa[-1:]]
+            return iguais[0] if len(iguais) == 1 else None
+        finally:
+            try:
+                p.iniciar("solicitarExamePrestador", "examesPrestador")
+            except Exception:
+                pass
+    if portal:
+        return fazer(portal)
+    with sessao() as p:
+        return fazer(p)
+
+
+def buscar_procedimentos(textos, cartao, portal=None):
+    """Procura na tabela do Saúde Recife (o autocomplete de procedimento do "Solicitar Exame") cada texto — um TUSS,
+    um código ou parte da descrição. Só lê: entra no fluxo com a carteira de um beneficiário (o campo só aparece
+    depois dele), digita, lê as sugestões e sai sem avançar. Devolve {texto: [{"codigo", "descricao"}]}."""
+    def fazer(p):
+        pg = p.pg
+        p.iniciar("solicitarExamePrestador", "examesPrestador")
+        try:
+            pg.fill("#numeroDoCartao", cartao)
+            pg.click("button[name=submit] >> nth=0")
+            pg.wait_for_load_state()
+            if not pg.locator("input[name=segurados]").count():
+                raise PortalErro(_erro_passo(pg, "Informar Dados") or f"Beneficiário {cartao} não encontrado no portal.")
+            pg.check("input[name=segurados] >> nth=0")
+            campo = "#procedimentoDaTabelaCBHPM_codigoEDescricao_procedimentos"
+            out = {}
+            for texto in textos:
+                pg.fill(campo, "")
+                pg.type(campo, str(texto), delay=60)
+                try:
+                    pg.wait_for_selector(".autocomplete li", timeout=8000)
+                    pg.wait_for_timeout(600)
+                    itens = pg.locator(".autocomplete li").all_inner_texts()
+                except Exception:
+                    itens = []
+                achados = []
+                for t in itens:
+                    m = re.match(r"\s*(\d{5,10})\s*-\s*(.+)", " ".join(t.split()))
+                    if m:
+                        achados.append({"codigo": m.group(1), "descricao": m.group(2).strip()[:200]})
+                out[str(texto)] = achados
+                _fechar_sugestoes(pg)
+            return out
+        finally:
+            try:
+                p.iniciar("solicitarExamePrestador", "examesPrestador")
+            except Exception:
+                pass
+    if portal:
+        return fazer(portal)
+    with sessao() as p:
+        return fazer(p)
+
+
+def solicitar_exame(cartao, crm, codigo_sr=None, bilateral=False, anestesia=False, anexos=None, quantidade=1, gravar=False, portal=None,
+                    antes_de_gravar=None, procedimentos=None):
     """Cria a guia de exame/cirurgia ambulatorial no portal.
+
+    procedimentos: [{"codigo", "bilateral", "quantidade"}] — todos entram na MESMA guia (o portal tem "adicionar"
+    por item). Sem a lista, vale o procedimento único de codigo_sr/bilateral/quantidade.
 
     anexos: {"solicitacaoMedica": caminho, "examesComplementares": caminho, "laudo": caminho} (só os que existem).
     Devolve {"gravado": bool, "autorizacao": str|None, "resumo": str}. Erros do portal viram PortalErro."""
     anexos = {k: v for k, v in (anexos or {}).items() if v and os.path.exists(v)}
     if "solicitacaoMedica" not in anexos:
         raise PortalErro("Falta o pedido médico para anexar.")
+    if not procedimentos:
+        procedimentos = [{"codigo": codigo_sr, "bilateral": bilateral, "quantidade": quantidade}]
 
     def fazer(p):
         pg = p.pg
@@ -294,20 +395,27 @@ def solicitar_exame(cartao, crm, codigo_sr, bilateral=False, anestesia=False, an
                 item.first.click(timeout=15000)
             except Exception:
                 raise PortalErro(f"Médico com CRM {crm} não encontrado no portal do Saúde Recife.")
-            pg.type("#procedimentoDaTabelaCBHPM_codigoEDescricao_procedimentos", str(codigo_sr), delay=60)
-            item = pg.locator(".autocomplete li", has_text=re.compile("^" + re.escape(str(codigo_sr)) + " - "))
-            try:
-                item.first.click(timeout=15000)
-            except Exception:
-                raise PortalErro(f"Procedimento {codigo_sr} não encontrado na tabela do Saúde Recife.")
-            _fechar_sugestoes(pg)
-            if bilateral:
-                _marcar(pg, "bilateral_procedimentos")
-            pg.fill("#quantidade_procedimentos", str(quantidade))
-            pg.click("button[name=buttonaddprocedimentos]")
-            pg.wait_for_function("document.getElementById('viewprocedimentos') && document.getElementById('viewprocedimentos').innerText.includes('%s')"
-                                 % str(codigo_sr), timeout=20000)
-            _fechar_sugestoes(pg)
+            for pr in procedimentos:
+                codigo = str(pr["codigo"])
+                campo = "#procedimentoDaTabelaCBHPM_codigoEDescricao_procedimentos"
+                pg.fill(campo, "")
+                pg.type(campo, codigo, delay=60)
+                item = pg.locator(".autocomplete li", has_text=re.compile("^" + re.escape(codigo) + " - "))
+                try:
+                    item.first.click(timeout=15000)
+                except Exception:
+                    raise PortalErro(f"Procedimento {codigo} não encontrado na tabela do Saúde Recife.")
+                _fechar_sugestoes(pg)
+                if pr.get("bilateral"):
+                    _marcar(pg, "bilateral_procedimentos")
+                else:  # o item anterior pode ter deixado marcado
+                    pg.evaluate("""(id) => { const c = document.getElementById(id); if (c && c.checked) { c.checked = false;
+                                    c.value = 'false'; c.dispatchEvent(new Event('change')); } }""", "bilateral_procedimentos")
+                pg.fill("#quantidade_procedimentos", str(pr.get("quantidade") or 1))
+                pg.click("button[name=buttonaddprocedimentos]")
+                pg.wait_for_function("document.getElementById('viewprocedimentos') && document.getElementById('viewprocedimentos').innerText.includes('%s')"
+                                     % codigo, timeout=20000)
+                _fechar_sugestoes(pg)
             if anestesia:
                 _marcar(pg, "acompanhamentoAnestesico")
             pg.click("button[name=submit] >> nth=0")
@@ -316,7 +424,7 @@ def solicitar_exame(cartao, crm, codigo_sr, bilateral=False, anestesia=False, an
             if e:
                 raise PortalErro(e)
             for campo, caminho in anexos.items():
-                pg.set_input_files(f"input[name$=_{campo}]", caminho)
+                pg.set_input_files(f"input[name$=_{campo}]", _como_pdf(caminho))
             pg.click("button[name=submit] >> nth=0")
             pg.wait_for_load_state()
             e = _erro_passo(pg, "Inserir Itens")
@@ -328,8 +436,8 @@ def solicitar_exame(cartao, crm, codigo_sr, bilateral=False, anestesia=False, an
             if e:
                 raise PortalErro(e)
             conferido = " ".join(pg.inner_text("body").split())
-            m = re.search(r"Procedimentos .*?(\d{8} .+?Solicitado\(a\))", conferido)
-            resumo = (m.group(1) if m else "")[:300]
+            m = re.search(r"Procedimentos .*?(\d{8} .+Solicitado\(a\))", conferido)
+            resumo = (m.group(1) if m else "")[:600]
             if not gravar:
                 return {"gravado": False, "autorizacao": None, "resumo": resumo}
             if antes_de_gravar:  # quem chama marca "enviando" antes do clique: se cair depois, não pede de novo
@@ -350,6 +458,32 @@ def solicitar_exame(cartao, crm, codigo_sr, bilateral=False, anestesia=False, an
         return fazer(portal)
     with sessao() as p:
         return fazer(p)
+
+
+def _como_pdf(caminho):
+    """O portal só aceita PDF: o script da página LIMPA o campo de arquivo que
+    não for PDF ("O arquivo deve ser no formato PDF.") e o passo não avança
+    ("É necessário selecionar ao menos um arquivo"). Imagem (JPEG, PNG, TIFF de
+    várias páginas, WEBP, BMP…) vira um PDF temporário; PDF segue como está.
+    Outro formato (Word, HEIC sem suporte) vira erro com o nome do arquivo."""
+    if caminho.lower().endswith(".pdf"):
+        return caminho
+    from PIL import Image, ImageSequence, UnidentifiedImageError
+    try:
+        with Image.open(caminho) as im:
+            paginas = []
+            for quadro in ImageSequence.Iterator(im):
+                pg = quadro.convert("RGB")
+                # Foto de celular passa fácil de 4000 px: reduz para caber no
+                # limite do portal sem perder a leitura do documento.
+                pg.thumbnail((2000, 2000))
+                paginas.append(pg.copy())
+    except (UnidentifiedImageError, OSError):
+        raise PortalErro(f"O anexo {os.path.basename(caminho)} não é PDF nem imagem; o portal só aceita PDF. "
+                         f"Anexe o documento em PDF.")
+    destino = arquivo_temporario(".pdf")
+    paginas[0].save(destino, "PDF", resolution=150.0, save_all=len(paginas) > 1, append_images=paginas[1:])
+    return destino
 
 
 def arquivo_temporario(sufixo=".pdf"):

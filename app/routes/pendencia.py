@@ -293,8 +293,30 @@ def registrar_pendencia():
     ok, res = mover_status_interno(solicitacao_id, 7, usuario_nome)
     if not ok:
         return jsonify(success=False, error=res)
+    _comentar_etapa_atual(solicitacao_id, usuario_id, f"Motivo da pendência: {descricao_final or descricao}")
 
     return jsonify(success=True, novo_status=7, refresh=True)
+
+
+def _comentar_etapa_atual(solicitacao_id, usuario_id, texto):
+    """O motivo da pendência aparece nos comentários da guia (etapa Pendente).
+    Pedido de exame (EX…) tem outro caminho de comentário: fica de fora."""
+    coluna, _chave, _tipo = _coluna_ancora(solicitacao_id)
+    if coluna != "SolicitacaoID":
+        return
+    conn = get_mysql_connection(); cur = conn.cursor()
+    try:
+        cur.execute("""SELECT MAX(StatusHistoricoID) FROM autorizacaostatushistorico
+                        WHERE SolicitacaoID = %s""", (solicitacao_id,))
+        hist = (cur.fetchone() or [None])[0]
+        if hist:
+            cur.execute("""INSERT INTO statuscomentario (StatusHistoricoID, UsuarioID, ComentarioTexto, DataRegistro)
+                           VALUES (%s, %s, %s, NOW())""", (hist, usuario_id or None, texto[:1000]))
+            conn.commit()
+    except Exception as e:
+        print(f"[PENDENCIA] comentário do motivo não gravado ({solicitacao_id}): {e}")
+    finally:
+        cur.close(); conn.close()
 
 
 # ======================================================

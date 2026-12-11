@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Catálogo de Exames · SGA Max Day{% endblock %}
+{% block title %}Catálogo de Exames · SGI Saúde Integrada{% endblock %}
 
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/exames.css') }}">
@@ -135,7 +135,7 @@
             </label>
             {% else %}
             <p class="vazio">
-                Nenhum convênio no SGA. Rode <code>python sincronizar_exames_mv.py --catalogo</code>.
+                Nenhum convênio no SGI. Rode <code>python sincronizar_exames_mv.py --catalogo</code>.
             </p>
             {% endfor %}
         </div>

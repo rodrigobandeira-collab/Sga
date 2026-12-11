@@ -690,12 +690,13 @@ def salvar():
         if not ok:
             flash(motivo)
             return redirect(url_for("orcamento.consulta"))
-        # Crédito aguardando com outro valor: cancela ANTES de mexer no MV. Se o
-        # cancelamento for recusado (a tesouraria já recebeu e o SGC ainda não
-        # sabe), o orçamento fica como estava.
+        # Crédito antigo (gerado pelo SGI, antes do pagamento pelo nº do
+        # orçamento) aguardando com outro valor: cancela ANTES de mexer no MV.
+        # Não se gera outro: o paciente paga na tesouraria citando o número.
         credito_antigo = orcamento_credito.credito_do_orcamento(int(edicao))
-        if credito_antigo and abs(float(credito_antigo["Valor"]) - float(total_novo)) < 0.005:
-            credito_antigo = None           # mesmo valor: o crédito continua valendo
+        if credito_antigo and (credito_antigo.get("CriadoPor") == orcamento_credito.PELA_TESOURARIA
+                               or abs(float(credito_antigo["Valor"]) - float(total_novo)) < 0.005):
+            credito_antigo = None
         if credito_antigo:
             ok, erro_cred = orcamento_credito.cancelar_credito(
                 credito_antigo["CreditoID"], usuario=_usuario(),
@@ -705,22 +706,9 @@ def salvar():
                       f"não pôde ser cancelado ({erro_cred}).")
                 return redirect(url_for("orcamento.consulta"))
         numero, erro = atualizar(int(edicao), dados, itens)
-        if credito_antigo:
-            # Alterado: crédito novo com o total novo. Falhou: o antigo volta
-            # com o valor de antes — o paciente não pode ficar sem cobrança.
-            valor = credito_antigo["Valor"] if erro else total_novo
-            novo_id, aviso = orcamento_credito.gerar_credito(
-                int(edicao), valor, agendamento_id=credito_antigo.get("AgendamentoID"),
-                paciente_id=credito_antigo.get("PacienteID"),
-                paciente_nome=credito_antigo.get("PacienteNome"), usuario=_usuario(),
-                observacao=f"Refeito após alteração (antes #{credito_antigo['CreditoID']})",
-                usuario_id=_usuario_id())
-            if not erro:
-                flash(f"Crédito #{credito_antigo['CreditoID']} cancelado e refeito como "
-                      f"#{novo_id} com o valor novo, {brl(total_novo)}."
-                      + (f" Aviso: {aviso}" if aviso else "") if novo_id else
-                      f"Crédito #{credito_antigo['CreditoID']} cancelado, mas o novo não "
-                      f"foi gerado: {aviso}. Gere o crédito de novo na consulta.")
+        if credito_antigo and not erro:
+            flash(f"Crédito #{credito_antigo['CreditoID']} cancelado (valor mudou). O paciente paga na "
+                  f"tesouraria informando o orçamento {edicao}.")
     else:
         numero, erro = gravar(dados, itens)
     if erro:
@@ -855,16 +843,24 @@ def consulta():
         ) WHERE ROWNUM <= 200
     """, binds)
 
-    # Crédito já gerado, para a lista dizer o que virou pagamento.
+    # Pagamentos feitos na tesouraria com o nº do orçamento (e baixas de
+    # créditos antigos): ligados antes de listar, para a situação já vir certa.
+    try:
+        orcamento_credito.vincular_pagamentos_mv()
+        orcamento_credito.sincronizar_status()
+    except Exception as e:
+        print(f"[ORCAMENTO] pagamentos do MV: {e}")
     numeros = [r["NUMERO"] for r in linhas]
     try:
         creditos = orcamento_credito.creditos_por_orcamento(numeros)
         cancelados = orcamento_credito.orcamentos_cancelados(numeros)
+        finalizados = orcamento_credito.orcamentos_finalizados(numeros)
         origens = orcamento_credito.origens_dos_orcamentos(numeros)
         registros = orcamento_credito.registros_dos_orcamentos(numeros)
     except Exception as e:
         print(f"[ORCAMENTO] créditos da consulta: {e}")
         creditos, cancelados, origens, registros = {}, {}, {}, {}
+        finalizados = {}
 
     # Cada modo vê os seus. Orçamento antigo, sem origem registrada (feito pela
     # tela do MV ou antes desta separação), aparece nos dois: escondê-lo seria
@@ -888,8 +884,19 @@ def consulta():
         "forma": r["FORMA"] or "",
         "itens": int(r["ITENS"] or 0),
         "total_fmt": brl(r["TOTAL"]),
+        "total": float(r["TOTAL"] or 0),
+        # Dias até vencer (negativo = vencido). Só o ativo usa.
+        "vence_em": ((r["VALIDADE"].date() if hasattr(r["VALIDADE"], "date") else r["VALIDADE"]) - date.today()).days
+                    if r["VALIDADE"] else None,
         "credito": creditos.get(r["NUMERO"]),
+        "credito_valor_fmt": brl((creditos.get(r["NUMERO"]) or {}).get("Valor") or 0),
         "cancelado": cancelados.get(r["NUMERO"]),
+        # Pago: o orçamento local finalizado, ou — orçamento feito na tela do MV,
+        # sem registro aqui — o pagamento ligado a ele.
+        "finalizado": finalizados.get(r["NUMERO"]) or (
+            {"FinalizadoEm": creditos[r["NUMERO"]].get("PagoEm"),
+             "FinalizadoPor": creditos[r["NUMERO"]].get("PagoPor")}
+            if (creditos.get(r["NUMERO"]) or {}).get("Status") == orcamento_credito.PAGO else None),
         "solicitacao": (registros.get(r["NUMERO"]) or {}).get("SolicitacaoVinc") or "",
     } for r in linhas]
 
@@ -898,9 +905,110 @@ def consulta():
     for i in itens:
         i["lateralidade"] = lados.get(i["solicitacao"], "")
 
+    # Orientador do orçamento: o do agendamento de onde ele saiu; senão o
+    # orientador responsável pela solicitação; senão o de quem o criou.
+    ori = _orientadores_dos_orcamentos(registros)
+    for i in itens:
+        i["orientador_id"], i["orientador"] = ori.get(i["numero"], (None, ""))
+    # Situação do orçamento: ativo, finalizado (crédito pago) ou cancelado.
+    situacao = (request.args.get("situacao") or "").strip().lower()
+    if situacao == "cancelado":
+        itens = [i for i in itens if i["cancelado"]]
+    elif situacao == "finalizado":
+        itens = [i for i in itens if i["finalizado"] and not i["cancelado"]]
+    elif situacao == "ativo":
+        itens = [i for i in itens if not i["finalizado"] and not i["cancelado"]]
+
+    # Vários orientadores de uma vez; "0" = sem orientador.
+    orientador = [v.strip() for v in request.args.getlist("orientador") if v.strip().isdigit()]
+    if orientador:
+        itens = [i for i in itens
+                 if (str(i["orientador_id"]) in orientador if i["orientador_id"] else "0" in orientador)]
+
+    # Números que decidem o dia, sobre o recorte atual (antes do "foco"): o
+    # dinheiro em aberto, o que está solto (sem solicitação), o que vence logo
+    # e o crédito que ainda não foi pago.
+    def _ativo(i):
+        return not i["cancelado"] and not i["finalizado"]
+    for i in itens:
+        i["ativo"] = _ativo(i)
+        nomes = lambda t: " ".join((t or "").split()[:2]).title()
+        i["criado_curto"], i["orientador_curto"] = nomes(i["criado_por"]), nomes(i["orientador"])
+        # Mesma pessoa: compara nome e sobrenome ("WALDIR NASCIMENTO" e
+        # "WALDIR NASCIMENTO SILVA PEREIRA" são o mesmo orientador).
+        i["mesma_pessoa"] = bool(i["criado_por"]) and i["criado_curto"].upper() == i["orientador_curto"].upper()
+    focos = {
+        "sem_solicitacao": lambda i: i["ativo"] and not i["solicitacao"],
+        "vencendo": lambda i: i["ativo"] and i["vence_em"] is not None and 0 <= i["vence_em"] <= 7,
+        "vencido": lambda i: i["ativo"] and i["vence_em"] is not None and i["vence_em"] < 0,
+        "credito_aguardando": lambda i: i["ativo"] and i["credito"] and i["credito"].get("Status") != "Pago",
+        "sem_credito": lambda i: i["ativo"] and not i["credito"],
+    }
+    indicadores = {k: sum(1 for i in itens if f(i)) for k, f in focos.items()}
+    indicadores["valor_ativo_fmt"] = brl(sum(i["total"] for i in itens if i["ativo"]))
+    indicadores["ativos"] = sum(1 for i in itens if i["ativo"])
+    foco = (request.args.get("foco") or "").strip()
+    if foco in focos:
+        itens = [i for i in itens if focos[foco](i)]
+
     return render_template("orcamento/consulta.html", orcamentos=itens,
-                           filtros={"q": q, "de": de, "ate": ate, "paciente": paciente},
+                           filtros={"q": q, "de": de, "ate": ate, "paciente": paciente,
+                                    "orientador": orientador, "situacao": situacao, "foco": foco},
+                           indicadores=indicadores,
+                           orientadores=_lista_orientadores(),
                            total=len(itens), origem=origem)
+
+
+def _lista_orientadores():
+    try:
+        from app.utils import orientador as _o
+        conn = get_mysql_connection(); cur = conn.cursor(dictionary=True)
+        try:
+            return _o.listar(cur)
+        finally:
+            cur.close(); conn.close()
+    except Exception as e:
+        print(f"[ORCAMENTO] orientadores: {e}")
+        return []
+
+
+def _orientadores_dos_orcamentos(registros):
+    """{NumeroMV: (OrientadorID, OrientadorNome)}: o do agendamento de origem; senão o
+    responsável pela solicitação (solicitacao_vinculos); senão o do usuário que criou
+    (usuarios.OrientadorID)."""
+    if not registros:
+        return {}
+    conn = get_mysql_connection(); cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT OrientadorID, OrientadorNome FROM orientadores")
+        nomes = {r["OrientadorID"]: r["OrientadorNome"] for r in cur.fetchall()}
+        ags = [r.get("AgendamentoID") for r in registros.values() if r.get("AgendamentoID")]
+        por_ag, por_sol, por_usu = {}, {}, {}
+        if ags:
+            cur.execute(f"SELECT AgendamentoID, OrientadorID FROM agendamentos WHERE AgendamentoID IN ({','.join(['%s'] * len(ags))})", ags)
+            por_ag = {r["AgendamentoID"]: r["OrientadorID"] for r in cur.fetchall() if r["OrientadorID"]}
+        sols = [r.get("SolicitacaoVinc") for r in registros.values() if r.get("SolicitacaoVinc")]
+        if sols:
+            cur.execute(f"""SELECT SolicitacaoID, OrientadorID FROM solicitacao_vinculos
+                             WHERE Tipo = 'orientador' AND Ativo = 1
+                               AND SolicitacaoID IN ({','.join(['%s'] * len(sols))})""", sols)
+            por_sol = {r["SolicitacaoID"]: r["OrientadorID"] for r in cur.fetchall()}
+        usus = [r.get("CriadoPorID") for r in registros.values() if r.get("CriadoPorID")]
+        if usus:
+            # Vínculo "Representa no sistema › Orientador" (Configurações › Usuários).
+            cur.execute(f"SELECT UsuarioID, OrientadorID FROM usuarios WHERE OrientadorID IS NOT NULL AND UsuarioID IN ({','.join(['%s'] * len(usus))})", usus)
+            por_usu = {r["UsuarioID"]: r["OrientadorID"] for r in cur.fetchall()}
+        out = {}
+        for num, r in registros.items():
+            oid = (por_ag.get(r.get("AgendamentoID")) or por_sol.get(r.get("SolicitacaoVinc"))
+                   or por_usu.get(r.get("CriadoPorID")))
+            out[num] = (oid, nomes.get(oid, "")) if oid else (None, "")
+        return out
+    except Exception as e:
+        print(f"[ORCAMENTO] orientador dos orçamentos: {e}")
+        return {}
+    finally:
+        cur.close(); conn.close()
 
 
 def _lateralidades(sids):
@@ -1160,31 +1268,13 @@ def do_agendamento(agendamento_id):
 @login_required
 @perfil_required("Orcamentos", "Creditos")
 def gerar_credito(numero):
-    """Gera o crédito do valor do orçamento para o paciente pagar na tesouraria.
-
-    NÃO lança nada no caixa do MV: o crédito nasce aqui como ordem de pagamento
-    com status, e quem confirma o recebimento é a tesouraria, na tela de
-    créditos. Lançar em MOV_CAIXA sem combinar seria mexer no fechamento do
-    caixa do hospital.
-    """
-    o = carregar_orcamento(numero)
-    if not o:
-        return _resposta_credito(numero, None, "Orçamento não encontrado.")
-
-    # O agendamento vem do card quando o crédito é gerado de lá; senão, do
-    # registro que o salvar() gravou quando o orçamento nasceu.
-    agendamento_id = None
-    if (request.form.get("agendamento") or "").isdigit():
-        agendamento_id = int(request.form["agendamento"])
-    else:
-        registro = orcamento_credito.orcamento_por_numero(numero)
-        agendamento_id = registro["AgendamentoID"] if registro else None
-
-    credito_id, erro = orcamento_credito.gerar_credito(
-        numero, _total_do_orcamento(o), agendamento_id=agendamento_id,
-        paciente_id=o.get("cd_paciente"), paciente_nome=o.get("paciente"),
-        usuario=_usuario(), usuario_id=_usuario_id())
-    return _resposta_credito(numero, credito_id, erro)
+    """Desativado em 04/12/2026: o SGI não gera mais o crédito (contrato de
+    adiantamento) no MV. O paciente paga direto na tesouraria, que escreve o
+    número do orçamento na descrição do contrato; o SGI liga o pagamento ao
+    orçamento sozinho (orcamento_credito.vincular_pagamentos_mv)."""
+    return _resposta_credito(numero, None,
+                             f"Não é mais preciso gerar crédito: o paciente paga na tesouraria "
+                             f"informando o orçamento {numero}.")
 
 
 def _resposta_credito(numero, credito_id, erro):
@@ -1228,6 +1318,122 @@ def cancelar_orcamento(numero):
     return redirect(request.referrer or url_for("orcamento.consulta"))
 
 
+def _cabecalho_mv(numero):
+    """Paciente e total do orçamento no MV (vale também para o feito na tela do MV)."""
+    r = _fetch_mv("""
+        SELECT o.CD_PACIENTE, o.NM_PACIENTE,
+               (SELECT NVL(SUM(i.VL_PRO_FAT * NVL(i.QTDE,1) + NVL(i.VL_PORTE,0)), 0)
+                  FROM DBAMV.ITVAL_PROC_ORCAMENTO i
+                 WHERE i.CD_VAL_PROC_ORCAMENTO = o.CD_VAL_PROC_ORCAMENTO) TOTAL
+          FROM DBAMV.VAL_PROC_ORCAMENTO o WHERE o.CD_VAL_PROC_ORCAMENTO = :cd""", {"cd": int(numero)})
+    return r[0] if r else None
+
+
+@bp.route("/<int:numero>/solicitacoes")
+@login_required
+@perfil_required("Orcamentos")
+def solicitacoes_para_vincular(numero):
+    """Solicitações que podem receber o orçamento: as do paciente do orçamento
+    ou, com ?q=, as achadas pelo número da guia ou pelo nome do paciente."""
+    q = (request.args.get("q") or "").strip()
+    cab = _cabecalho_mv(numero)
+    if not cab:
+        return jsonify({"erro": "Orçamento não encontrado no MV."}), 404
+    pac = cab["CD_PACIENTE"]
+    if q:
+        onde, binds = "(s.SolicitacaoID = %s OR s.PacienteNome LIKE %s OR s.PacienteID = %s)", \
+                      [q.upper(), f"%{q}%", q if q.isdigit() else -1]
+    elif pac:
+        onde, binds = "s.PacienteID = %s", [pac]
+    else:
+        return jsonify({"paciente": cab["NM_PACIENTE"] or "", "cd_paciente": None, "solicitacoes": []})
+    conn = get_mysql_connection(); cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute(f"""
+            SELECT s.SolicitacaoID, MAX(s.PacienteID) PacienteID, MAX(s.PacienteNome) PacienteNome,
+                   MAX(s.DataSolicitacao) DataSolicitacao, MAX(s.MedicoNome) MedicoNome,
+                   MAX(s.ConvenioNome) ConvenioNome,
+                   GROUP_CONCAT(DISTINCT CONCAT(s.ProcedimentoNome,
+                                IF(s.Lateralidade IS NULL OR s.Lateralidade = '', '', CONCAT(' (', s.Lateralidade, ')')))
+                                SEPARATOR ' · ') Procedimentos,
+                   (SELECT st.StatusNome FROM autorizacaostatushistorico h
+                      JOIN statusautorizacao st ON st.StatusID = h.StatusID
+                     WHERE h.SolicitacaoID = s.SolicitacaoID
+                     ORDER BY h.StatusHistoricoID DESC LIMIT 1) Etapa
+              FROM solicitacoes s
+             WHERE {onde}
+             GROUP BY s.SolicitacaoID
+             ORDER BY MAX(s.DataSolicitacao) DESC
+             LIMIT 30""", binds)
+        linhas = cur.fetchall()
+    finally:
+        cur.close(); conn.close()
+    atual = (orcamento_credito.registros_dos_orcamentos([numero]).get(numero) or {}).get("SolicitacaoVinc") or ""
+    return jsonify({
+        "paciente": cab["NM_PACIENTE"] or "", "cd_paciente": pac, "atual": atual,
+        "solicitacoes": [{
+            "id": r["SolicitacaoID"], "paciente": r["PacienteNome"] or "",
+            "prontuario": r["PacienteID"] or "",
+            # PacienteID no SGA vem com zeros à esquerda ("030858").
+            "outro_paciente": bool(pac) and (str(r["PacienteID"] or "").lstrip("0") != str(pac).lstrip("0")),
+            "data": r["DataSolicitacao"].strftime("%d/%m/%Y") if r["DataSolicitacao"] else "",
+            "medico": r["MedicoNome"] or "", "convenio": r["ConvenioNome"] or "",
+            "procedimentos": r["Procedimentos"] or "", "etapa": r["Etapa"] or "",
+        } for r in linhas],
+    })
+
+
+@bp.route("/<int:numero>/vincular", methods=["POST"])
+@login_required
+@perfil_required("Orcamentos")
+def vincular_solicitacao(numero):
+    """Liga o orçamento à solicitação escolhida e deixa isso nos comentários dela."""
+    sid = (request.form.get("solicitacao_id") or "").strip().upper()
+    if not sid:
+        return jsonify({"erro": "Escolha a solicitação."}), 400
+    cab = _cabecalho_mv(numero)
+    if not cab:
+        return jsonify({"erro": "Orçamento não encontrado no MV."}), 404
+    conn = get_mysql_connection(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT 1 FROM solicitacoes WHERE SolicitacaoID = %s LIMIT 1", (sid,))
+        if not cur.fetchone():
+            return jsonify({"erro": f"Solicitação {sid} não encontrada."}), 404
+    finally:
+        cur.close(); conn.close()
+    anterior = (orcamento_credito.registros_dos_orcamentos([numero]).get(numero) or {}).get("SolicitacaoVinc") or ""
+    if anterior == sid:
+        return jsonify({"sucesso": True, "solicitacao": sid})
+    ok, erro = orcamento_credito.vincular_solicitacao(
+        numero, sid, paciente_id=cab["CD_PACIENTE"], paciente_nome=cab["NM_PACIENTE"],
+        valor=cab["TOTAL"], origem=_origem_atual(), usuario=_usuario())
+    if not ok:
+        return jsonify({"erro": erro}), 500
+    texto = f"Orçamento {numero} ({brl(cab['TOTAL'])}) vinculado a esta solicitação por {_usuario()}."
+    if anterior:
+        texto += f" Antes estava na {anterior}."
+    _comentar_solicitacao(sid, texto)
+    if anterior:
+        _comentar_solicitacao(anterior, f"Orçamento {numero} desvinculado desta solicitação e passado para a {sid} por {_usuario()}.")
+    return jsonify({"sucesso": True, "solicitacao": sid})
+
+
+def _comentar_solicitacao(sid, texto):
+    """Comentário na etapa atual da guia (aparece no card e no histórico)."""
+    conn = get_mysql_connection(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT MAX(StatusHistoricoID) FROM autorizacaostatushistorico WHERE SolicitacaoID = %s", (sid,))
+        hist = (cur.fetchone() or [None])[0]
+        if hist:
+            cur.execute("""INSERT INTO statuscomentario (StatusHistoricoID, UsuarioID, ComentarioTexto, DataRegistro)
+                           VALUES (%s, %s, %s, NOW())""", (hist, _usuario_id(), texto[:1000]))
+            conn.commit()
+    except Exception as e:
+        print(f"[ORCAMENTO] comentário do vínculo ({sid}): {e}")
+    finally:
+        cur.close(); conn.close()
+
+
 PERIODOS = {"hoje": "Hoje", "7": "Últimos 7 dias", "30": "Últimos 30 dias",
             "mes": "Este mês", "tudo": "Todo o período", "custom": "Personalizado"}
 
@@ -1257,6 +1463,9 @@ def creditos():
     # Antes de listar, pega no MV as baixas que a tesouraria deu. Só consulta
     # os créditos ainda abertos, então é barato e mantém a tela verdadeira sem
     # depender de ninguém rodar nada.
+    ligados, avisos_mv = orcamento_credito.vincular_pagamentos_mv()
+    if ligados:
+        flash(f"{ligados} pagamento(s) feitos no MV com o nº do orçamento foram ligados aos orçamentos.")
     sincronizados, erro_sync = orcamento_credito.sincronizar_status()
     if erro_sync:
         flash(erro_sync)
@@ -1330,10 +1539,39 @@ def creditos():
         # renderizar o layout novo com os dados velhos.
         "orcamento/creditos_painel.html", creditos=linhas, kpis=kpis, qt=qt,
         formas=FORMAS_PAGAMENTO, periodos=PERIODOS, sincronizado=agora.strftime("%H:%M"),
-        erro_sync=erro_sync,
+        erro_sync=erro_sync, avisos_mv=avisos_mv,
         filtros={"status": status, "q": q or "", "periodo": periodo,
                  "de": request.args.get("de") or (de or ""),
                  "ate": request.args.get("ate") or (ate or "")})
+
+
+@bp.route("/creditos/registrar", methods=["POST"])
+@login_required
+@perfil_required("Creditos")
+def registrar_pagamento():
+    """Pagamento direto pelo número do orçamento, sem crédito gerado antes."""
+    numero = (request.form.get("orcamento") or "").strip()
+    if not numero.isdigit():
+        flash("Informe o número do orçamento.")
+        return redirect(url_for("orcamento.creditos"))
+    cab = _cabecalho_mv(int(numero))
+    if not cab:
+        flash(f"Orçamento {numero} não encontrado no MV.")
+        return redirect(url_for("orcamento.creditos"))
+    valor_txt = (request.form.get("valor") or "").strip().replace("R$", "").replace(" ", "")
+    if "," in valor_txt:
+        valor_txt = valor_txt.replace(".", "").replace(",", ".")
+    try:
+        valor = float(valor_txt) if valor_txt else float(cab["TOTAL"] or 0)
+    except ValueError:
+        flash("Valor pago inválido.")
+        return redirect(url_for("orcamento.creditos"))
+    credito_id, erro = orcamento_credito.registrar_pagamento(
+        int(numero), valor, usuario=_usuario(), usuario_id=_usuario_id(),
+        forma=request.form.get("forma"), observacao=request.form.get("observacao"),
+        paciente_id=cab.get("CD_PACIENTE"), paciente_nome=cab.get("NM_PACIENTE"))
+    flash(erro or f"Orçamento {numero} ({cab.get('NM_PACIENTE') or ''}) marcado como pago: {brl(valor)}.")
+    return redirect(url_for("orcamento.creditos", status="Pago") if not erro else url_for("orcamento.creditos"))
 
 
 @bp.route("/credito/<int:credito_id>/pagar", methods=["POST"])

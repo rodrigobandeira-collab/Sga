@@ -1,4 +1,4 @@
-{# Casca das telas no padrão SGA (handoff_autorizacao/README.md, item 2).
+{# Casca das telas no padrão SGI (handoff_autorizacao/README.md, item 2).
    .app + .sidebar + .main, com os blocos header / content / scripts. #}
 <!doctype html>
 <html lang="pt-BR" translate="no">
@@ -6,16 +6,16 @@
     <meta charset="utf-8">
     <meta name="google" content="notranslate">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}SGA Max Day{% endblock %}</title>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/maxday-simbolo.png') }}">
+    <title>{% block title %}SGI Saúde Integrada{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/sgi-saude-icone-app.svg') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet"
           href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/sga.css', v='20261112a') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/sga.css', v='20261130a') }}">
     {% block head %}{% endblock %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/menu-modo.css', v='20261022p') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/menu-modo.css', v='20261204a') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dialogo.css', v='20260930a') }}">
 {# Antes de qualquer script de tela: o dialogo.js troca o window.alert, e um
    alert disparado durante o carregamento já precisa cair na caixa do sistema. #}

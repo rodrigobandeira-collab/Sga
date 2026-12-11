@@ -482,10 +482,10 @@ def montar_mensagem(cur, nome, guias, agora=None, simulacao=False):
         f"<p style='margin:24px 0 0'><a href='{URL_SISTEMA}/painel/atrasos' "
         "style='background:#2c6fb7;color:#fff;text-decoration:none;padding:9px 16px;border-radius:6px;font-size:13px'>"
         "Abrir o painel de atrasos</a></p>"
-        "<p style='color:#8e969f;font-size:11.5px;margin-top:20px'>Enviado pelo SGA uma vez por dia, "
+        "<p style='color:#8e969f;font-size:11.5px;margin-top:20px'>Enviado pelo SGI uma vez por dia, "
         "conforme a régua de escalonamento (Configurações › Tempos e alertas).<br>"
         "<b>Este é um e-mail automático: não responda.</b> As respostas não são lidas; "
-        "para tratar uma guia, use o SGA.</p></div>")
+        "para tratar uma guia, use o SGI.</p></div>")
 
     texto = [f"Guias com prazo vencido — {agora.strftime('%d/%m/%Y %H:%M')} — {len(guias)} guia(s)",
              "Mensagem automática — não responda este e-mail.", ""]
@@ -498,7 +498,7 @@ def montar_mensagem(cur, nome, guias, agora=None, simulacao=False):
                          f"parada {_horas_txt(g['HorasParado'])} · atraso {_horas_txt(g['HorasAtraso'])}")
         texto.append("")
     assunto = (("[SIMULAÇÃO] " if simulacao else "")
-               + f"SGA · {len(guias)} guia(s) com prazo vencido em {len(etapas)} etapa(s)")
+               + f"SGI · {len(guias)} guia(s) com prazo vencido em {len(etapas)} etapa(s)")
     return assunto, html, "\n".join(texto)
 
 

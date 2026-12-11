@@ -14,6 +14,44 @@ _POOL = None
 _POOL_LOCK = threading.Lock()
 
 
+def _blindar_close_do_pool():
+    """Fechar a mesma conexão duas vezes não pode corromper o pool.
+
+    O código fecha a conexão num `return` antecipado e de novo no `finally` em
+    vários lugares. No driver, o 2º close() de uma conexão do pool chama
+    add_connection(None), que ABRE UMA CONEXÃO NOVA e a enfia na fila: o pool
+    passa a ter mais conexões do que o tamanho dele, e mais tarde quem devolve
+    a sua de verdade recebe "Failed adding connection; queue is full" (Agenda e
+    automação do Saúde Recife, 30/11/2026).
+
+    Aqui: o 2º close() não faz nada; e se a fila estiver cheia ao devolver, a
+    conexão é fechada de verdade em vez de derrubar a tela.
+    """
+    original = pooling.PooledMySQLConnection.close
+    if getattr(original, "_blindado", False):
+        return
+
+    def close(self):
+        cnx = getattr(self, "_cnx", None)
+        if cnx is None:
+            return
+        try:
+            original(self)
+        except pooling.errors.PoolError:
+            self._cnx = None
+            try:
+                if cnx is not None:
+                    cnx.close()
+            except Exception:
+                pass
+
+    close._blindado = True
+    pooling.PooledMySQLConnection.close = close
+
+
+_blindar_close_do_pool()
+
+
 def _tamanho_pool():
     """Uma conexão por thread do waitress, com teto do driver (32).
 

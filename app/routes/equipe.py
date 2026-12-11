@@ -320,7 +320,7 @@ def cirurgias():
     try:
         sga = _resumo_sga(_solicitacoes_dos_avisos(linhas))
     except Exception as e:
-        print(f"[EQUIPE] SGA: {e}")
+        print(f"[EQUIPE] SGI: {e}")
         sga = {}
     alerg = alergias(r.get("CD_PACIENTE") for r in linhas)
     pre = _pre_internacao([int(r["COD"]) for r in linhas])
@@ -450,7 +450,7 @@ def detalhe(cd_aviso):
             })
     except Exception as e:
         print(f"[EQUIPE] detalhe do aviso {cd_aviso}: {e}")
-        return jsonify(erro="Não foi possível ler os dados do SGA."), 500
+        return jsonify(erro="Não foi possível ler os dados do SGI."), 500
     finally:
         cur.close(); c.close()
     dados["anexos_mv"] = anexos_mv(cd_paciente, cd_aviso, atendimento)

@@ -57,7 +57,7 @@
         $("hsNome").textContent = d.paciente;
         $("hsQuem").textContent = [d.medico, d.convenio, d.marca].filter(Boolean).join(" · ");
         if ($("hsPagina")) { $("hsPagina").href = "/historico/" + encodeURIComponent(d.id); }
-        if (pagina) { document.title = d.id + " · " + d.paciente + " · Histórico · SGA"; }
+        if (pagina) { document.title = d.id + " · " + d.paciente + " · Histórico · SGI"; }
 
         var etapa = $("hsEtapa"); etapa.replaceChildren(d.etapa_atual ? selo(d.etapa_atual, d.tom_atual) : el("span", "hs-sub", "—"));
         var dur = $("hsDurAtual"); dur.textContent = d.duracao_atual || "—";
@@ -296,8 +296,11 @@
             .then(function () { botao.disabled = false; });
     });
 
-    // Filtros extras.
-    var mais = $("hsMais"), caixaMais = $("hsMaisFiltros");
+})();
+
+/* "Mais filtros": fora da gaveta, porque o histórico de exames não tem gaveta. */
+(function () {
+    var mais = document.getElementById("hsMais"), caixaMais = document.getElementById("hsMaisFiltros");
     if (mais && caixaMais) {
         mais.addEventListener("click", function () {
             var abrirMais = caixaMais.hidden;
@@ -373,21 +376,44 @@
     }
     const novaContagem = doc.querySelector('.hs-contagem');
     if (contagem && novaContagem) contagem.textContent = novaContagem.textContent;
-    ['.hs-kpis', '.hs-periodo'].forEach(function (seletor) {
-      const atual = document.querySelector(seletor), novo = doc.querySelector(seletor);
-      if (atual && novo) atual.innerHTML = novo.innerHTML;
+    // Indicadores, barra de situação, períodos, filtros (as opções e as
+    // contagens mudam com o recorte), chips e links de exportar.
+    ['#hsKpis', '#hsSituacao', '.hs-periodo', '#hsOcultos', '#hsFacetas', '#hsFacetasMais', '#hsChips', '.exportar']
+      .forEach(function (seletor) {
+        const atual = document.querySelector(seletor), novo = doc.querySelector(seletor);
+        if (atual && novo) atual.innerHTML = novo.innerHTML;
+      });
+    ['ordem', 'data_ini', 'data_fim'].forEach(function (nome) {
+      const c = form.querySelector('[name="' + nome + '"]'), n = doc.querySelector('#hsFiltros [name="' + nome + '"]');
+      if (c && n) c.value = n.value;
     });
-    const etapa = form.querySelector('select[name="etapa"]');
-    const novaEtapa = doc.querySelector('#hsFiltros select[name="etapa"]');
-    if (etapa && novaEtapa) {
-      const valor = etapa.value;
-      etapa.innerHTML = novaEtapa.innerHTML;
-      etapa.value = valor;
-    }
-    const periodo = form.querySelector('input[name="periodo"]');
-    const novoPeriodo = doc.querySelector('#hsFiltros input[name="periodo"]');
-    if (periodo && novoPeriodo) periodo.value = novoPeriodo.value;
+    const nb = doc.querySelector('#hsFiltros input[name="busca"]');
+    if (nb && document.activeElement !== campo) campo.value = nb.value;
+    if (window.filtroMulti) window.filtroMulti.iniciar();
   }
+
+  function navegar(url) {
+    const meu = ++pedido;
+    tabela.classList.add('is-buscando');
+    return fetch(url, { headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (r) { return r.ok ? r.text() : Promise.reject(); })
+      .then(function (t) {
+        if (meu !== pedido) return;
+        aplicar(new DOMParser().parseFromString(t, 'text/html'));
+        history.replaceState(null, '', url);
+      })
+      .catch(function () { if (meu === pedido) window.location.href = url; })
+      .finally(function () { if (meu === pedido) tabela.classList.remove('is-buscando'); });
+  }
+
+  // Cartões, barra de situação, períodos e chips: trocam o recorte sem recarregar.
+  document.addEventListener('click', function (ev) {
+    const a = ev.target.closest('a.js-hs-nav');
+    if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    ev.preventDefault();
+    clearTimeout(timer);
+    navegar(a.href);
+  });
 
   async function buscar() {
     const url = urlAtual();
@@ -434,13 +460,6 @@
     const link = ev.target.closest('.hs-paginas a');
     if (!link) return;
     ev.preventDefault();
-    fetch(link.href, { headers: { 'X-Requested-With': 'fetch' } })
-      .then(function (r) { return r.text(); })
-      .then(function (t) {
-        aplicar(new DOMParser().parseFromString(t, 'text/html'));
-        history.replaceState(null, '', link.href);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      })
-      .catch(function () {});
+    navegar(link.href).then(function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
   });
 })();

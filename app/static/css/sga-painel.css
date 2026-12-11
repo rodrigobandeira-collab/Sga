@@ -16,6 +16,7 @@
 .kpi{background:var(--surface);border:1px solid var(--border);border-radius:10px;
   padding:13px 14px 12px;display:flex;flex-direction:column;gap:5px}
 .kpi:hover{border-color:#c4cad2;box-shadow:var(--shadow-card)}
+.kpi--link{display:block;color:inherit;text-decoration:none;cursor:pointer}
 .kpi__label{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--label);font-weight:600}
 .kpi__value-row{display:flex;align-items:baseline;gap:8px}
 .kpi__value{font-size:27px;font-weight:600;letter-spacing:-.02em;line-height:1}

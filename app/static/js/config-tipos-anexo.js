@@ -15,6 +15,7 @@
     $("ta-codigo").value = dados.codigo_integracao || "";
     $("ta-carater").value = dados.carater || "";
     $("ta-obrigatorio").checked = !!dados.obrigatorio;
+    $("ta-obrigatorio-geral").checked = !!dados.obrigatorio_geral;
     $("ta-obrigatorio-medico").checked = !!dados.obrigatorio_medico;
     $("ta-gera-pendencia").checked = !!dados.gera_pendencia;
     $("ta-ativo").checked = dados.ativo === undefined ? true : !!dados.ativo;
@@ -53,6 +54,7 @@
       codigo_integracao: $("ta-codigo").value.trim(),
       carater: $("ta-carater").value.trim(),
       obrigatorio: $("ta-obrigatorio").checked,
+      obrigatorio_geral: $("ta-obrigatorio-geral").checked,
       obrigatorio_medico: $("ta-obrigatorio-medico").checked,
       gera_pendencia: $("ta-gera-pendencia").checked,
       ativo: $("ta-ativo").checked,

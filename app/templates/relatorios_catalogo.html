@@ -1,6 +1,6 @@
 {% extends "base_sga.html" %}
 {% set active = 'relatorios' %}
-{% block title %}Relatórios · SGA Max Day{% endblock %}
+{% block title %}Relatórios · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-relatorios.css') }}">
@@ -69,8 +69,10 @@
       {% if r.pronto and r.url %}
       <div class="rl-card__pe">
         <a class="rl-abrir" href="{{ _url }}">Abrir</a>
+        {% if not r.slug.startswith('genesys') %}
         <a class="rl-exp rl-exp--excel" href="{{ _url }}?formato=xlsx" title="Exportar em Excel (hoje)">Excel</a>
         <a class="rl-exp rl-exp--pdf" href="{{ _url }}?formato=pdf" target="_blank" rel="noopener" title="Exportar em PDF (hoje)">PDF</a>
+        {% endif %}
       </div>
       {% elif r.pronto %}
       {# Exportar direto do cartão usa o mês atual quando o relatório pede datas. #}

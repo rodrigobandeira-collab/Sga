@@ -1,6 +1,6 @@
 {% extends "base_sga.html" %}
 {% set active = 'relatorios' %}
-{% block title %}{{ nome }} · Relatórios · SGA Max Day{% endblock %}
+{% block title %}{{ nome }} · Relatórios · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-relatorios.css') }}">
@@ -47,6 +47,8 @@
       <button class="btn" type="submit">Aplicar</button>
     </span>
     {% endif %}
+    {% if 'tipo' in _nomes %}{{ sel('tipo', 'Cirurgias, quimio e exames', opcoes.tipos) }}{% endif %}
+    {% if 'etapa' in _nomes %}{{ sel('etapa', 'Todas as etapas em aberto', opcoes.etapas) }}{% endif %}
     {% if 'medico' in _nomes %}{{ sel('medico', 'Todos os médicos', opcoes.medicos) }}{% endif %}
     {% if 'convenio' in _nomes %}{{ sel('convenio', 'Todos os convênios', opcoes.convenios) }}{% endif %}
     {% if 'marca' in _nomes %}{{ sel('marca', 'Todas as marcas', opcoes.marcas) }}{% endif %}

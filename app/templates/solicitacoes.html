@@ -2,14 +2,14 @@
 {% set active = 'solicitacoes' %}
 {% import '_macros/layout.html' as layout %}
 {% import '_macros/ui.html' as ui %}
-{% import '_macros/cards.html' as cards %}
+{% import '_macros/cards.html' as cards with context %}
 {% import '_macros/table.html' as tabela %}
 
-{% block title %}Solicitações de Cirurgias · SGA Max Day{% endblock %}
+{% block title %}Solicitações de Cirurgias · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 {# Só os CSS dos modais, que ainda não migraram. A tela é toda sgc.css. #}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-inserir-externo.css', v='20261022b') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-inserir-externo.css', v='20261125a') }}">
 {# O cadastro de paciente no MV é o mesmo do Novo tratamento da quimio. #}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/cadastro-paciente-mv.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
@@ -68,14 +68,10 @@
 
         <div class="page-actions">
             {{ layout.view_toggle(view, base_view) }}
-            {# Interna: pedida dentro do hospital, sem vir do consultório. Mesmo
-               modal da externa, com numeração própria (I00001). #}
-            <button type="button" class="btn btn-secondary" onclick="abrirModalInserirInterna()">
-                + Solicitação interna
-            </button>
-            <button type="button" class="btn btn-primary" onclick="abrirModalInserirExterno()">
-                + Solicitação externa
-            </button>
+            {# Nova solicitação: uma tela só (/solicitacao/nova, pedido_completo.py). Lá dentro, a área
+               (Oftalmologia ou Cirurgia geral, as do usuário) e se é externa ou interna. Médico e
+               secretária: só externa, já no nome do médico do vínculo. #}
+            <a class="btn btn-primary" href="/solicitacao/nova">+ Nova solicitação</a>
         </div>
     </div>
 
@@ -131,10 +127,14 @@
 {# Filtro de tela pode zerar a lista sem que a consulta tenha voltado vazia;
    nesse caso o estado vazio do servidor não aparece, e sem isto a área ficaria
    em branco sem explicação. Quem mostra/esconde é o script no fim da página. #}
+{# Só com lista: vazia já do servidor, o aviso de cima basta (os dois saíam
+   juntos, porque o filtro contava 0 visíveis e mostrava este também). #}
+{% if agrupadas %}
 <div id="semResultado" hidden>
     {{ ui.empty_state('Nenhuma solicitação com esses filtros',
                       'Ajuste a busca ou os filtros de empresa, médico, convênio e marca.') }}
 </div>
+{% endif %}
 
 {% include 'modal-inserir-externo.html' %}
 
@@ -155,16 +155,18 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/solicitacao.js') }}"></script>
 <script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
-<script src="{{ url_for('static', filename='js/agenda.js') }}"></script>
+<script src="{{ url_for('static', filename='js/agenda.js', v='20261130a') }}"></script>
+{% if medicos_insercao is not none %}<script>window.SGA_MEDICOS_FIXOS = {{ medicos_insercao|tojson }};</script>{% endif %}
 <script src="{{ url_for('static', filename='js/cadastro-paciente-mv.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal-inserir-externo.js', v='20261116a') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-inserir-externo.js', v='20261209a') }}"></script>
 {# ?nova=externa|interna abre direto o formulário de nova solicitação — é o
    link "Nova solicitação" do mapa cirúrgico. #}
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   var nova = new URLSearchParams(location.search).get("nova");
-  if (nova === "externa" && window.abrirModalInserirExterno) window.abrirModalInserirExterno();
-  if (nova === "interna" && window.abrirModalInserirInterna) window.abrirModalInserirInterna();
+  // A nova solicitação é a tela /solicitacao/nova (área e interna/externa escolhidas lá).
+  if (nova === "externa" || nova === "interna") location.replace((window.SGA_URL||String)("/solicitacao/nova"));
+  if (nova === "geral") location.replace((window.SGA_URL||String)("/solicitacao/nova?area=geral"));
 });
 </script>
 <script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
@@ -280,7 +282,7 @@ document.addEventListener("DOMContentLoaded", function () {
 </script>
 
 <script>
-/* Confirmação de "Autorizar agora".
+/* Confirmação de "Enviar para Documentação".
  *
  * O envio muda o estado da solicitação e não tem desfazer na própria tela, então
  * intercepta o submit e pergunta antes. A interceptação é no evento 'submit' do
@@ -291,7 +293,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const elNome = document.getElementById('dlgNome');
     const elCod = document.getElementById('dlgCod');
-    const btnOk = document.getElementById('dlgConfirmar');
+    const btnOk = document.getElementById('dlgOk');
     const btnCancelar = document.getElementById('dlgCancelar');
     let formPendente = null;
     let origemFoco = null;

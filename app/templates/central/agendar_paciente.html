@@ -1,9 +1,10 @@
 {% extends "base_sga.html" %}
 {% set active = 'agendar_paciente' %}
-{% block title %}Agendar paciente · SGA Max Day{% endblock %}
+{% block title %}Agendar paciente · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/cadastro-paciente-mv.css') }}">
 <style>
   .ap { display:grid; grid-template-columns: minmax(280px, 360px) 1fr; gap:16px; align-items:start; }
   @media (max-width: 900px) { .ap { grid-template-columns: 1fr; } }
@@ -55,6 +56,11 @@
 <header class="page-header">
   <div class="page-header__top">
     <div class="page-header__id"><h1 class="page-title">Agendar paciente</h1></div>
+    {# Paciente que ainda não existe no MV: cadastra aqui (o mesmo cadastro da
+       Nova solicitação, js/cadastro-paciente-mv.js) e já volta escolhido. #}
+    <div class="page-actions">
+      <button type="button" class="btn" id="apCadastrarPac"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Cadastrar paciente no MV</button>
+    </div>
   </div>
   <p class="page-sub" style="margin:4px 0 0;color:var(--label,#5b6573);font-size:13px">Consulta ou exame direto na agenda do MV. O convênio da marcação é o da carteira do paciente no MV.</p>
 </header>
@@ -117,6 +123,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/cadastro-paciente-mv.js') }}"></script>
 <script>
 (function () {
   "use strict";
@@ -141,6 +148,24 @@
       });
     });
   }, 350));
+
+  // Cadastrar paciente no MV: depois de gravar, o paciente já fica escolhido.
+  $("apCadastrarPac").addEventListener("click", function () {
+    if (typeof window.abrirCadastroPacienteMV !== "function") { msg("Cadastro indisponível nesta tela.", "ap-erro"); return; }
+    window.abrirCadastroPacienteMV({
+      valor: $("apPacienteQ").value.trim(),
+      aoCadastrar: function (p) {
+        msg("Paciente " + (p.PacienteNome || "") + " cadastrado no MV (prontuário " + (p.PacienteID || "") + ").", "");
+        escolherPaciente({ PacienteID: p.PacienteID, PacienteNome: p.PacienteNome,
+                           PacienteNascimento: p.PacienteNascimento, PacienteTelefone: p.PacienteTelefone });
+      },
+      aoDuplicado: function (lista) {
+        var x = (lista || [])[0];
+        if (x) { msg("Esse CPF já tem cadastro no MV: " + (x.PacienteNome || "") + ".", "");
+                 escolherPaciente({ PacienteID: x.PacienteID, PacienteNome: x.PacienteNome }); }
+      }
+    });
+  });
 
   function escolherPaciente(p) {
     E.paciente = p;

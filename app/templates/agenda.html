@@ -1,12 +1,12 @@
 {% import '_macros/fmt.html' as fmt %}
 {% extends "base.html" %}
 
-{% block title %}Agenda de Consultas · SGA Max Day{% endblock %}
+{% block title %}Agenda de Consultas · SGI Saúde Integrada{% endblock %}
 
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/agenda.css') }}">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css', v='20261210g') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-duplicar.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/duplicar.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
@@ -76,7 +76,7 @@
                     <div class="card-header">
                         <div class="paciente-info">
                             <h3>{{ item.PacienteNome }}</h3>
-                            <small>ID: {{ item.PacienteID }} — Solicitação - {{ item.SolicitacaoID }}</small>
+                            <small>ID: {{ item.PacienteID or 'sem cadastro' }} — Solicitação - {{ item.SolicitacaoID }}</small>
                         </div>
                         <div class="status-info">
                             <span class="status {{ item.StatusAgendamento|lower|replace(' ','-') }}">
@@ -180,7 +180,7 @@
 <div id="comentarioModal" class="modal"></div>
 
 
-<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js', v='20261210g') }}"></script>
 <script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
 <script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
@@ -190,7 +190,7 @@
     const filtro_data = "{{ filtro_data }}";
 </script>
 
-<script src="{{ url_for('static', filename='js/agenda.js') }}"></script>
+<script src="{{ url_for('static', filename='js/agenda.js', v='20261130a') }}"></script>
 <script src="{{ url_for('static', filename='js/agenda_comentario.js') }}"></script>
 <script src="{{ url_for('static', filename='js/modal-duplicar.js') }}"></script>
 

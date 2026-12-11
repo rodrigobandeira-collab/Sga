@@ -1,18 +1,58 @@
 {% extends "base_sga.html" %}
 {% set active = 'trocar_senha' %}
-{% block title %}Trocar senha · SGA Max Day{% endblock %}
+{% block title %}Minha conta · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <style>
-  .ts-card { max-width: 420px; padding: 20px 22px; }
-  .ts-card:hover { box-shadow: none; border-color: var(--border); }
-  .ts-campo { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; font-size: 13px; font-weight: 600; color: var(--ink); }
-  .ts-campo .field { font-weight: 400; }
-  .ts-dica { font-size: 12px; color: var(--ink-3); margin: -8px 0 16px; }
-  .ts-msg { max-width: 420px; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
-  .ts-msg--erro { background: #fdf2f1; border: 1px solid #e6a79d; color: #8a2a1f; }
-  .ts-msg--ok { background: #effaf3; border: 1px solid #9fd8b4; color: #14532d; }
-  .ts-msg--info { background: #eef5ff; border: 1px solid #b6d0f5; color: #1e3a6e; }
+  .mc-grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; max-width: 1100px; }
+  @media (max-width: 900px) { .mc-grade { grid-template-columns: 1fr; } }
+  .mc-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .mc-card { padding: 18px 20px; }
+  .mc-card:hover { box-shadow: none; border-color: var(--border); }
+  .mc-card__tit { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--ink); }
+  .mc-card__tit i { color: var(--ink-3); width: 16px; text-align: center; }
+  .mc-card__lead { margin: 0 0 14px; font-size: 12px; color: var(--ink-3); }
+
+  .mc-id { display: flex; align-items: center; gap: 14px; }
+  .mc-avatar { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; flex: none;
+               background: var(--primary, #1d4ed8); color: #fff; font-weight: 700; font-size: 16px; }
+  .mc-id__nome { font-size: 15px; font-weight: 700; color: var(--ink); }
+  .mc-id__sub { font-size: 12px; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; }
+
+  .mc-campo { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .mc-campo .field { font-weight: 400; width: 100%; box-sizing: border-box; }
+  .mc-senha { position: relative; }
+  .mc-senha .field { padding-right: 70px; }
+  .mc-senha__ver { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: none;
+                   font-size: 12px; color: var(--ink-3); cursor: pointer; padding: 4px 6px; }
+  .mc-senha__ver:hover { color: var(--ink); }
+  .mc-forca { height: 4px; border-radius: 2px; background: #e5e7eb; overflow: hidden; margin: -4px 0 6px; }
+  .mc-forca span { display: block; height: 100%; width: 0; transition: width .2s, background .2s; }
+  .mc-regras { list-style: none; margin: 0 0 14px; padding: 0; font-size: 12px; color: var(--ink-3); display: grid; gap: 3px; }
+  .mc-regras li::before { content: "○"; display: inline-block; width: 16px; }
+  .mc-regras li.is-ok { color: #166534; }
+  .mc-regras li.is-ok::before { content: "✓"; }
+  .mc-acoes { display: flex; align-items: center; gap: 10px; }
+
+  .mc-msg { padding: 9px 12px; border-radius: 8px; font-size: 13px; margin: 0 0 12px; }
+  .mc-msg--erro { background: #fdf2f1; border: 1px solid #e6a79d; color: #8a2a1f; }
+  .mc-msg--ok { background: #effaf3; border: 1px solid #9fd8b4; color: #14532d; }
+  .mc-msg--info { background: #eef5ff; border: 1px solid #b6d0f5; color: #1e3a6e; }
+
+  .mc-def { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px 12px; margin: 0; font-size: 13px; }
+  .mc-def dt { color: var(--ink-3); }
+  .mc-def dd { margin: 0; color: var(--ink); }
+  .mc-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .mc-chips .chip { cursor: help; }
+
+  .mc-lista { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+  .mc-lista li { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); align-items: baseline; }
+  .mc-lista li:first-child { border-top: 0; padding-top: 0; }
+  .mc-lista__quando { flex: none; width: 92px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .mc-lista__txt { min-width: 0; flex: 1; color: var(--ink); overflow: hidden; text-overflow: ellipsis; display: -webkit-box;
+                   -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .mc-lista__mod { font-size: 11px; color: var(--ink-3); margin-right: 4px; font-weight: 600; }
+  .mc-vazio { font-size: 13px; color: var(--ink-3); margin: 0; }
 </style>
 {% endblock %}
 
@@ -20,32 +60,199 @@
 <header class="page-header">
   <div class="page-header__top">
     <div class="page-header__id">
-      <h1 class="page-title">Trocar senha</h1>
-      <p class="page-lead">Senha de acesso ao SGA{% if login %} do usuário <b>{{ login }}</b>{% endif %}.</p>
+      <h1 class="page-title">Minha conta</h1>
+      <p class="page-lead">Seus dados de contato, sua senha e o que o seu perfil libera no SGI.</p>
     </div>
   </div>
 </header>
 {% endblock %}
 
 {% block content %}
-{% if erro %}<p class="ts-msg ts-msg--erro" role="alert">{{ erro }}</p>{% endif %}
-{% if ok %}<p class="ts-msg ts-msg--ok" role="status">{{ ok }}</p>{% endif %}
+{% set _partes = (user.Nome or login or '?').split() %}
+{% set _ini = (_partes[0][0] ~ (_partes[-1][0] if _partes|length > 1 else ''))|upper %}
+<div class="mc-grade">
+  <div class="mc-col">
+    {# ---------- Identidade + dados de contato ---------- #}
+    <section class="card mc-card" aria-labelledby="mcDadosTit">
+      <div class="mc-id" style="margin-bottom:16px">
+        <span class="mc-avatar" aria-hidden="true">{{ _ini }}</span>
+        <div>
+          <div class="mc-id__nome">{{ user.Nome or login }}</div>
+          <div class="mc-id__sub">
+            {% if login %}<span>Usuário <b>{{ login }}</b></span>{% endif %}
+            {% if user.UsuarioMV %}<span>MV <b>{{ user.UsuarioMV }}</b></span>{% endif %}
+            {% if user.PerfilNome %}<span>Perfil <b>{{ user.PerfilNome }}</b></span>{% endif %}
+          </div>
+        </div>
+      </div>
+      <h2 class="mc-card__tit" id="mcDadosTit"><i class="fa-solid fa-address-card"></i> Meus dados</h2>
+      <p class="mc-card__lead">Usados para a equipe falar com você e nos avisos do sistema.</p>
+      {% if secao == 'dados' and erro %}<p class="mc-msg mc-msg--erro" role="alert">{{ erro }}</p>{% endif %}
+      {% if secao == 'dados' and ok %}<p class="mc-msg mc-msg--ok" role="status">{{ ok }}</p>{% endif %}
+      <form method="post">
+        <input type="hidden" name="acao" value="dados">
+        <label class="mc-campo">Nome
+          <input class="field" name="nome" required maxlength="150" value="{{ request.form.nome if secao == 'dados' and erro else (user.Nome or '') }}" autocomplete="name">
+        </label>
+        <label class="mc-campo">E-mail
+          <input class="field" type="email" name="email" required maxlength="150" value="{{ request.form.email if secao == 'dados' and erro else (user.Email or '') }}" autocomplete="email">
+        </label>
+        <label class="mc-campo">Telefone (com DDD)
+          <input class="field" type="tel" name="telefone" required maxlength="30" placeholder="(81) 99999-9999"
+                 value="{{ request.form.telefone if secao == 'dados' and erro else (user.Telefone or '') }}" autocomplete="tel" id="mcTel">
+        </label>
+        <button type="submit" class="btn btn--primary">Salvar dados</button>
+      </form>
+    </section>
 
-{% if tem_local %}
-<form method="post" class="card ts-card" autocomplete="off">
-  <label class="ts-campo">Senha atual
-    <input class="field" type="password" name="atual" required autocomplete="current-password" autofocus>
-  </label>
-  <label class="ts-campo">Nova senha
-    <input class="field" type="password" name="nova" required minlength="6" autocomplete="new-password">
-  </label>
-  <p class="ts-dica">Pelo menos 6 caracteres.</p>
-  <label class="ts-campo">Confirme a nova senha
-    <input class="field" type="password" name="confirma" required minlength="6" autocomplete="new-password">
-  </label>
-  <button type="submit" class="btn btn--primary">Salvar nova senha</button>
-</form>
-{% else %}
-<p class="ts-msg ts-msg--info">Você entra no SGA com a senha do MV. Para trocá-la, altere a senha no próprio MV.</p>
-{% endif %}
+    {# ---------- Senha ---------- #}
+    <section class="card mc-card" aria-labelledby="mcSenhaTit">
+      <h2 class="mc-card__tit" id="mcSenhaTit"><i class="fa-solid fa-key"></i> Senha</h2>
+      {% if tem_local %}
+      <p class="mc-card__lead">Senha de acesso ao SGI do usuário <b>{{ login }}</b>.</p>
+      {% if trocar_obrigatoria %}<p class="mc-msg mc-msg--erro" role="alert">Primeiro acesso: troque a senha inicial que você recebeu para continuar usando o SGI.</p>{% endif %}
+      {% if secao == 'senha' and erro %}<p class="mc-msg mc-msg--erro" role="alert">{{ erro }}</p>{% endif %}
+      {% if secao == 'senha' and ok %}<p class="mc-msg mc-msg--ok" role="status">{{ ok }}</p>{% endif %}
+      <form method="post" autocomplete="off" id="mcSenhaForm">
+        <input type="hidden" name="acao" value="senha">
+        <input type="text" name="username" value="{{ login }}" autocomplete="username" hidden>
+        <label class="mc-campo">Senha atual
+          <span class="mc-senha"><input class="field" type="password" name="atual" required autocomplete="current-password">
+            <button type="button" class="mc-senha__ver" aria-label="Mostrar senha atual">Mostrar</button></span>
+        </label>
+        <label class="mc-campo">Nova senha
+          <span class="mc-senha"><input class="field" type="password" name="nova" id="mcNova" required minlength="6" autocomplete="new-password">
+            <button type="button" class="mc-senha__ver" aria-label="Mostrar nova senha">Mostrar</button></span>
+        </label>
+        <div class="mc-forca" aria-hidden="true"><span id="mcForca"></span></div>
+        <p class="mc-card__lead" id="mcForcaTxt" style="margin:0 0 6px" aria-live="polite"></p>
+        <ul class="mc-regras" id="mcRegras" aria-live="polite">
+          <li data-r="min">Pelo menos 6 caracteres</li>
+          <li data-r="mix">Letras e números (recomendado)</li>
+          <li data-r="long">10 caracteres ou mais (recomendado)</li>
+          <li data-r="user">Diferente do seu usuário</li>
+        </ul>
+        <label class="mc-campo">Confirme a nova senha
+          <span class="mc-senha"><input class="field" type="password" name="confirma" id="mcConf" required minlength="6" autocomplete="new-password">
+            <button type="button" class="mc-senha__ver" aria-label="Mostrar confirmação">Mostrar</button></span>
+        </label>
+        <p class="mc-card__lead" id="mcConfMsg" style="margin-top:-6px" aria-live="polite"></p>
+        <button type="submit" class="btn btn--primary">Salvar nova senha</button>
+      </form>
+      {% else %}
+      <p class="mc-msg mc-msg--info" style="margin:6px 0 0">Você entra no SGI com o usuário e a senha do MV{% if user.UsuarioMV %} (<b>{{ user.UsuarioMV }}</b>){% endif %}. Para trocar a senha, altere-a no próprio MV — a nova vale aqui no próximo login.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <div class="mc-col">
+    {# ---------- Acesso ---------- #}
+    <section class="card mc-card" aria-labelledby="mcAcessoTit">
+      <h2 class="mc-card__tit" id="mcAcessoTit"><i class="fa-solid fa-shield-halved"></i> Meu acesso</h2>
+      <p class="mc-card__lead">Definido pelo administrador em Configurações. Precisa de algo a mais? Fale com ele.</p>
+      <dl class="mc-def">
+        <dt>Perfil</dt><dd>{{ user.PerfilNome or 'Sem perfil' }}</dd>
+        <dt>Entrada</dt><dd>{{ 'Senha do MV' if via_mv or not tem_local else 'Senha local do SGI' }} ·
+          {{ 'mantida conectada neste computador' if manter else 'termina ao fechar o navegador' }}</dd>
+        {% if marcas %}<dt>Marcas</dt><dd>{{ marcas|join(', ') }}</dd>{% endif %}
+        {% if user.OrientadorNome %}<dt>Orientador</dt><dd>{{ user.OrientadorNome }}</dd>{% endif %}
+        {% if user.AutorizadorNome %}<dt>Autorizador</dt><dd>{{ user.AutorizadorNome }}</dd>{% endif %}
+        {% if medicos %}<dt>Médico{{ 's' if medicos|length > 1 }} vinculado{{ 's' if medicos|length > 1 }}</dt><dd>{{ medicos|join(', ') }}</dd>{% endif %}
+        <dt>Telas liberadas</dt>
+        <dd>{% if meus_modulos %}<span class="mc-chips">{% for m in meus_modulos %}<span class="chip chip--muted" title="{{ m.desc }}">{{ m.rotulo }}</span>{% endfor %}</span>
+            {% else %}Nenhuma ainda.{% endif %}</dd>
+      </dl>
+    </section>
+
+    {# ---------- Tela inicial ---------- #}
+    <section class="card mc-card" aria-labelledby="mcInicioTit">
+      <h2 class="mc-card__tit" id="mcInicioTit"><i class="fa-solid fa-house"></i> Tela inicial</h2>
+      <p class="mc-card__lead">A tela que abre logo depois do login.</p>
+      {% if secao == 'inicio' and erro %}<p class="mc-msg mc-msg--erro" role="alert">{{ erro }}</p>{% endif %}
+      {% if secao == 'inicio' and ok %}<p class="mc-msg mc-msg--ok" role="status">{{ ok }}</p>{% endif %}
+      <form method="post" class="mc-acoes">
+        <input type="hidden" name="acao" value="inicio">
+        <select class="field" name="tela" aria-label="Tela inicial" style="flex:1">
+          <option value="">Padrão do perfil</option>
+          {% for grupo in ['Geral', 'Cirurgias', 'Exames', 'Outros'] %}
+          {% set _ts = telas_inicio|selectattr('grupo', 'equalto', grupo)|list %}
+          {% if _ts %}<optgroup label="{{ grupo }}">
+            {% for t in _ts %}<option value="{{ t.chave }}" {% if t.chave == tela_atual %}selected{% endif %}>{{ t.rotulo }}</option>{% endfor %}
+          </optgroup>{% endif %}
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn--primary">Salvar</button>
+      </form>
+    </section>
+
+    {# ---------- Últimos acessos ---------- #}
+    <section class="card mc-card" aria-labelledby="mcAcessosTit">
+      <h2 class="mc-card__tit" id="mcAcessosTit"><i class="fa-solid fa-right-to-bracket"></i> Últimos acessos</h2>
+      <p class="mc-card__lead">Se aparecer uma entrada que não foi sua, troque a senha e avise o administrador.</p>
+      {% if acessos %}
+      <ul class="mc-lista">
+        {% for a in acessos %}
+        <li><span class="mc-lista__quando">{{ a.DataHora.strftime('%d/%m %H:%M') if a.DataHora }}</span>
+            <span class="mc-lista__txt">{{ a.Descricao }}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="mc-vazio">As entradas passam a aparecer aqui a partir do próximo login.</p>
+      {% endif %}
+    </section>
+
+    {# ---------- Atividade ---------- #}
+    <section class="card mc-card" aria-labelledby="mcAtivTit">
+      <h2 class="mc-card__tit" id="mcAtivTit"><i class="fa-solid fa-clock-rotate-left"></i> Minha atividade</h2>
+      <p class="mc-card__lead">{{ acoes_30d }} aç{{ 'ões' if acoes_30d != 1 else 'ão' }} registrada{{ 's' if acoes_30d != 1 }} nos últimos 30 dias. As mais recentes:</p>
+      {% if atividade %}
+      <ul class="mc-lista">
+        {% for a in atividade %}
+        <li><span class="mc-lista__quando">{{ a.DataHora.strftime('%d/%m %H:%M') if a.DataHora }}</span>
+            <span class="mc-lista__txt" title="{{ a.Descricao }}"><span class="mc-lista__mod">{{ a.Modulo }}{% if a.SolicitacaoID %} · #{{ a.SolicitacaoID }}{% endif %}</span>{{ a.Descricao }}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="mc-vazio">Nenhuma ação registrada ainda.</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  document.querySelectorAll('.mc-senha__ver').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var i = b.previousElementSibling, ver = i.type === 'password';
+      i.type = ver ? 'text' : 'password';
+      b.textContent = ver ? 'Ocultar' : 'Mostrar';
+    });
+  });
+  var nova = document.getElementById('mcNova');
+  if (!nova) return;
+  var conf = document.getElementById('mcConf'), msg = document.getElementById('mcConfMsg');
+  var barra = document.getElementById('mcForca'), login = {{ (login or '')|lower|tojson }};
+  function regra(r, ok) { document.querySelector('#mcRegras [data-r="' + r + '"]').classList.toggle('is-ok', ok); }
+  function avaliar() {
+    var v = nova.value;
+    var min = v.length >= 6, mix = /[a-zA-Z]/.test(v) && /\d/.test(v), longa = v.length >= 10,
+        user = !!v && v.toLowerCase() !== login;
+    regra('min', min); regra('mix', mix); regra('long', longa); regra('user', user);
+    var p = !v ? 0 : (min ? 1 : 0) + (mix ? 1 : 0) + (longa ? 1 : 0) + (/[^a-zA-Z0-9]/.test(v) ? 1 : 0);
+    barra.style.width = (v ? Math.max(p, 0.5) * 25 : 0) + '%';
+    barra.style.background = p <= 1 ? '#dc2626' : p === 2 ? '#d97706' : '#16a34a';
+    document.getElementById('mcForcaTxt').textContent = !v ? '' : 'Força da senha: ' + (p <= 1 ? 'fraca' : p === 2 ? 'média' : p === 3 ? 'boa' : 'ótima');
+    if (conf.value) {
+      var igual = conf.value === v;
+      msg.textContent = igual ? '✓ As senhas conferem.' : 'As senhas ainda não conferem.';
+      msg.style.color = igual ? '#166534' : '#8a2a1f';
+    } else { msg.textContent = ''; }
+  }
+  nova.addEventListener('input', avaliar); conf.addEventListener('input', avaliar);
+  document.getElementById('mcSenhaForm').addEventListener('submit', function (e) {
+    if (nova.value !== conf.value) { e.preventDefault(); avaliar(); conf.focus(); }
+    else if (nova.value.toLowerCase() === login) { e.preventDefault(); nova.focus(); }
+  });
+})();
+</script>
 {% endblock %}

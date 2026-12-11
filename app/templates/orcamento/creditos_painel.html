@@ -1,8 +1,20 @@
 {% extends "base_sga.html" %}
 {% set active = 'creditos' %}
-{% block title %}Créditos · Tesouraria · SGA Max Day{% endblock %}
+{% block title %}Créditos · Tesouraria · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
+<style>
+  .cr-reg { position: relative; }
+  .cr-reg > summary { list-style: none; cursor: pointer; }
+  .cr-reg > summary::-webkit-details-marker { display: none; }
+  .cr-reg__form { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 320px; display: grid; gap: 10px;
+                  background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px; box-shadow: 0 10px 30px rgba(15,23,42,.15); }
+  .cr-reg__form label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink); }
+  .cr-reg__form label small { font-weight: 400; color: var(--ink-3); }
+  .cr-reg__dica { margin: 0; font-size: 12px; color: var(--ink-3); }
+  .cr-avisos { margin: 0 0 12px; padding: 10px 14px; border-radius: 8px; background: #fff7ed; border: 1px solid #fdba74; color: #7c2d12; font-size: 13px; }
+  .cr-avisos ul { margin: 4px 0 0; padding-left: 18px; }
+</style>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-creditos.css') }}">
 {% endblock %}
@@ -12,7 +24,9 @@
   <div class="page-header__top">
     <div class="page-header__id">
       <h1 class="page-title">Créditos</h1>
-      <p class="page-lead">Cobranças geradas a partir de orçamentos aceitos. O paciente paga na tesouraria, pelo MV.</p>
+      <p class="page-lead">Pagamentos dos orçamentos. O paciente paga na tesouraria só com o <b>número do orçamento</b>:
+        no MV, escreva-o na descrição do contrato de adiantamento (ex.: <span class="cr-mono">ORCAMENTO 687</span>)
+        e o SGI liga o pagamento ao orçamento sozinho.</p>
     </div>
     <div class="page-actions">
       {# A sincronização roda ao abrir a tela; "Sincronizar agora" só recarrega. #}
@@ -22,6 +36,18 @@
       </span>
       <a class="btn" href="{{ request.full_path }}">
         <i class="fa-solid fa-rotate" aria-hidden="true"></i> Sincronizar agora</a>
+      {# Baixa manual pelo número, para pagamento que não passou por contrato no MV. #}
+      <details class="cr-reg">
+        <summary class="btn btn--primary"><i class="fa-solid fa-hand-holding-dollar" aria-hidden="true"></i> Registrar pagamento</summary>
+        <form class="cr-reg__form" method="post" action="/orcamento/creditos/registrar">
+          <p class="cr-reg__dica">Só quando o pagamento <b>não</b> foi lançado no MV com o número do orçamento — lá, ele entra sozinho.</p>
+          <label>Nº do orçamento<input class="field" name="orcamento" inputmode="numeric" pattern="[0-9]+" required></label>
+          <label>Valor pago <small>(vazio = total do orçamento)</small><input class="field" name="valor" inputmode="decimal" placeholder="0,00"></label>
+          <label>Forma<select class="field" name="forma">{% for f in formas %}<option value="{{ f }}">{{ f }}</option>{% endfor %}</select></label>
+          <label>Observação<input class="field" name="observacao" maxlength="255"></label>
+          <button class="btn btn--primary" type="submit">Marcar orçamento como pago</button>
+        </form>
+      </details>
     </div>
   </div>
 
@@ -41,13 +67,19 @@
     </div>
     <div class="cr-kpi">
       <span>Sem contrato no MV</span><strong>{{ kpis.sem_mv }}</strong>
-      <small>baixa manual aqui no SGA</small>
+      <small>baixa manual aqui no SGI</small>
     </div>
   </div>
 </header>
 {% endblock %}
 
 {% block content %}
+{% if avisos_mv %}
+<div class="cr-avisos" role="status">
+  <strong>Pagamentos do MV que não foram ligados:</strong>
+  <ul>{% for a in avisos_mv[:8] %}<li>{{ a }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
 {% set _base = '?q=' ~ (filtros.q|urlencode) ~ '&periodo=' ~ filtros.periodo ~ ('&de=' ~ filtros.de ~ '&ate=' ~ filtros.ate if filtros.periodo == 'custom' else '') %}
 <div class="cr">
 <section class="cr-lista-area">
@@ -88,8 +120,8 @@
   <div class="empty">
     <div class="empty__mark"></div>
     <div class="empty__title">Nenhum crédito neste recorte</div>
-    <p class="empty__text">Troque o período ou a situação acima. O crédito nasce no card da agenda,
-      pelo botão "Gerar crédito" de um orçamento já emitido.</p>
+    <p class="empty__text">Troque o período ou a situação acima. O pagamento aparece aqui quando a tesouraria
+      lança no MV o contrato de adiantamento com o número do orçamento na descrição.</p>
   </div>
   {% else %}
   <div class="cr-tabela" id="crTabela">
@@ -109,7 +141,7 @@
       {% if c.ContratoMV %}
       <span class="cr-mono cr-sub cr-trunca">Contrato {{ c.ContratoMV }}{% if c.ConRecMV %} · c/receber {{ c.ConRecMV }}{% endif %}</span>
       {% else %}
-      <span><span class="cr-selo cr-selo--alerta">Só no SGA — baixa manual</span></span>
+      <span><span class="cr-selo cr-selo--alerta">Só no SGI — baixa manual</span></span>
       {% endif %}
       <span class="cr-mono cr-valor cr-dir">{{ c.ValorFmt }}</span>
       <span class="cr-situacao">

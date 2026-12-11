@@ -22,11 +22,11 @@
     <header class="rec-head">
         <div class="rec-ident">
             <h3 class="rec-name">{{ c.PacienteNome }}</h3>
-            <div class="rec-codes">{{ c.SolicitacaoID }} · pront. {{ c.PacienteID }}</div>
+            <div class="rec-codes">{{ c.SolicitacaoID }} · pront. {{ c.PacienteID or 'sem cadastro' }}</div>
         </div>
         <div class="rec-actions-top">
-            {{ ui.icon_button('fa-clock-rotate-left', 'Histórico de auditoria',
-                              "abrirModalAuditoria('" ~ c.SolicitacaoID ~ "')") }}
+            {% if ver_auditoria %}{{ ui.icon_button('fa-clock-rotate-left', 'Histórico de auditoria',
+                              "abrirModalAuditoria('" ~ c.SolicitacaoID ~ "')") }}{% endif %}
             {{ ui.icon_button('fa-pen', 'Editar dados do paciente',
                               "abrirModalEdicao('" ~ c.SolicitacaoID ~ "')") }}
             {# Só um destino: "Tratando por outro sistema" (StatusID 37). #}
@@ -80,7 +80,7 @@
     </dl>
 
     <footer class="rec-foot">
-        {# "Autorizar agora" substituiu o antigo "Encaixe": manda a solicitação
+        {# "Enviar para Documentação" (antes "Autorizar", que substituiu o "Encaixe"): manda a solicitação
            para o fluxo de autorização já na etapa de Documentação (StatusID 4),
            que é o que autorizacao.autorizar faz. Vale para convênio e para SUS —
            o destino é o mesmo, muda só o texto do card SUS. #}
@@ -90,23 +90,23 @@
                title="Informe o convênio na solicitação">Agendar</a>
             {% endif %}
             <button type="button" class="btn btn-secondary" disabled
-                title="Informe o convênio na solicitação">Autorizar</button>
+                title="Informe o convênio na solicitação">Enviar</button>
         {% else %}
             {% if not eh_sus %}
             <button type="button" class="btn btn-success js-agendar"
                     data-codigo="{{ c.SolicitacaoID }}"
                     data-paciente="{{ c.PacienteNome }}"
-                    data-cod="pront. {{ c.PacienteID }}">Agendar</button>
+                    data-cod="pront. {{ c.PacienteID or 'sem cadastro' }}">Agendar</button>
             {% endif %}
             <form method="POST" action="{{ url_for('autorizacao.autorizar') }}"
                   class="form-autorizar"
                   data-nome="{{ c.PacienteNome }}"
-                  data-cod="{{ c.SolicitacaoID }} · pront. {{ c.PacienteID }}">
+                  data-cod="{{ c.SolicitacaoID }} · pront. {{ c.PacienteID or 'sem cadastro' }}">
                 <input type="hidden" name="SolicitacaoID" value="{{ c.SolicitacaoID }}">
                 <button type="submit"
                     class="btn {{ 'btn-success' if eh_sus else 'btn-secondary' }}"
-                    {% if c.SemCID %}disabled title="Informe o CID em Ajustar dados (lápis) antes de autorizar"
-                    {% else %}title="Envia para autorização na etapa de Documentação"{% endif %}>Autorizar</button>
+                    {% if c.SemCID %}disabled title="Informe o CID em Ajustar dados (lápis) antes de enviar para a Documentação"
+                    {% else %}title="Envia a solicitação para a etapa Documentação do fluxo de autorização"{% endif %}>Enviar</button>
             </form>
         {% endif %}
         <a href="javascript:void(0)"

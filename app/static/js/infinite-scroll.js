@@ -2,6 +2,12 @@
    O sentinela guarda a URL da próxima página; ao entrar na viewport,
    busca o parcial (só os itens) e concatena no #lista. */
 (function () {
+  var anterior = null;
+  // Também é chamado depois que a busca troca a lista sem recarregar a página
+  // (window.sgaScrollInfinito): o sentinela é outro, e o observador do antigo
+  // precisa ser desligado.
+function iniciar() {
+  if (anterior) { anterior.disconnect(); anterior = null; }
   var lista = document.getElementById('lista');
   var sentinel = document.getElementById('scroll-sentinel');
   if (!lista || !sentinel) return;
@@ -63,5 +69,9 @@
   }, { rootMargin: '240px' });
 
   io.observe(sentinel);
+  anterior = io;
   setLabel();
+}
+  window.sgaScrollInfinito = iniciar;
+  iniciar();
 })();

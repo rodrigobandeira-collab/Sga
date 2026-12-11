@@ -7,7 +7,7 @@
 {% import '_macros/fmt.html' as fmt %}
 {% set active = active_menu|default('autorizacao') %}
 
-{% block title %}{{ titulo }} · SGA Max Day{% endblock %}
+{% block title %}{{ titulo }} · SGI Saúde Integrada{% endblock %}
 
 {# Defaults defensivos.
 
@@ -58,13 +58,14 @@
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-comentarios.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css', v='20261210g') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css', v='20260929b') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-desfazer.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_vincular.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/filtro-multi.css', v='20261204a') }}">
 {% if pode_inserir is defined and pode_inserir %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-inserir-externo.css', v='20261022b') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-inserir-externo.css', v='20261125a') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/cadastro-paciente-mv.css') }}">
 {% endif %}
 {% endblock %}
@@ -75,14 +76,14 @@
    alternador de visualização não os perderem ao trocar de etapa. #}
 {% set _fq = [] %}
 {% for k, v in request.args.items(multi=True) %}
-  {% if k in ('medico', 'convenio', 'empresa', 'marca', 'busca') and v %}
+  {% if k in ('medico', 'convenio', 'empresa', 'marca', 'busca', 'orientador') and v %}
     {% set _ = _fq.append(k ~ '=' ~ (v|urlencode)) %}
   {% endif %}
 {% endfor %}
 {% set filtros_qs = ('&' ~ _fq|join('&')) if _fq else '' %}
 {% set _sel = {'medico': request.args.getlist('medico'), 'convenio': request.args.getlist('convenio'),
                'empresa': request.args.getlist('empresa'), 'marca': request.args.getlist('marca')} %}
-<header class="page-header">
+<header class="page-header{% if fases %} page-header--fluxo{% endif %}">
   <div class="page-header__top">
     <div>
       <h1 class="page-title">{{ titulo }}</h1>
@@ -110,8 +111,16 @@
     <div class="page-actions">
       {# Secretária: abre solicitação já no nome do médico do vínculo. #}
       {% if pode_inserir is defined and pode_inserir %}
-      <button type="button" class="btn btn--primary" onclick="abrirModalInserirExterno()">+ Nova solicitação</button>
+      <a class="btn btn--primary" href="{{ nova_solicitacao_url or '/solicitacao/nova' }}">+ Nova solicitação</a>
+      {# Fluxo (Geral e Autorização): a lista de Solicitações virou etapa do fluxo,
+         então a nova solicitação abre daqui, já na área da tela. #}
+      {% elif nova_solicitacao_url and (not modulos or 'Solicitacao' in modulos) %}
+      <a class="btn btn--primary" href="{{ nova_solicitacao_url }}">+ Nova solicitação</a>
       {% endif %}
+<span class="exportar" role="group" aria-label="Exportar a lista">
+        <a class="btn btn--sm js-exportar" data-formato="xlsx" href="?exportar=xlsx" title="Baixar em Excel as guias da etapa aberta, com os filtros aplicados">Excel</a>
+        <a class="btn btn--sm js-exportar" data-formato="pdf" href="?exportar=pdf" title="Baixar em PDF as guias da etapa aberta, com os filtros aplicados">PDF</a>
+      </span>
       <div class="viewtoggle">
         <a class="viewtoggle__btn {% if view == 'cards' %}is-active{% endif %}"
            href="{{ base }}status_id={{ status_id }}&view=cards{{ filtros_qs }}">Cards</a>
@@ -123,6 +132,9 @@
 
   <form class="filters" method="get" id="formFiltros">
     <input type="hidden" name="status_id" value="{{ status_id }}">
+    {# auto: se a etapa aberta não tiver nada com o filtro, o servidor abre a
+       etapa onde o filtro achou guias. #}
+    <input type="hidden" name="auto" value="1">
     <input type="hidden" name="view" value="{{ view }}">
     <input type="text" id="buscaInput" name="busca" class="field field--grow" value="{{ busca }}"
            placeholder="Buscar paciente, código ou nº da guia">
@@ -130,57 +142,45 @@
        o que já estava na tela escondia 20 cards e deixava os outros de fora.
        As opções chegam como texto (_buscar_filtros_distintos); o template lia
        m.MedicoNome e as opções saíam vazias — o filtro não filtrava nada. #}
-    <select id="medicoFiltro" name="medico" class="field js-filtro">
+    <select id="medicoFiltro" name="medico" class="field js-filtro js-multi" multiple data-todos="Todos os médicos" data-rotulo="Médicos" aria-label="Médicos">
       <option value="">Todos os médicos</option>
       {% for m in medicos %}<option value="{{ m }}" {% if m in _sel.medico %}selected{% endif %}>{{ m }}</option>{% endfor %}
     </select>
-    <select id="convenioFiltro" name="convenio" class="field js-filtro">
+    <select id="convenioFiltro" name="convenio" class="field js-filtro js-multi" multiple data-todos="Todos os convênios" data-rotulo="Convênios" aria-label="Convênios">
       <option value="">Todos os convênios</option>
       {% for c in convenios %}<option value="{{ c }}" {% if c in _sel.convenio %}selected{% endif %}>{{ c }}</option>{% endfor %}
     </select>
-    <select id="empresaFiltro" name="empresa" class="field js-filtro">
+    {# Fluxo Geral: só busca, médico e convênio — o Geral não tem orientador
+       vinculado, e empresa/marca são sempre MAX DAY HOSPITAL. #}
+    {% set _fluxo_geral = rota_atual == 'autorizacao.fluxo_geral' %}
+    {% if not _fluxo_geral %}
+    {# Orientador responsável pela guia (solicitacao_vinculos). #}
+    <select id="orientadorFiltro" name="orientador" class="field js-filtro js-multi" multiple data-todos="Todos os orientadores" data-rotulo="Orientadores" aria-label="Orientadores">
+      <option value="">Todos os orientadores</option>
+      {% for o in orientadores|default([], true) %}<option value="{{ o.OrientadorID }}" {% set _os = orientador_sel|default([], true) %}{% if o.OrientadorID|string in (_os if _os is not string else [_os]) %}selected{% endif %}>{{ o.OrientadorNome }}</option>{% endfor %}
+    </select>
+    <select id="empresaFiltro" name="empresa" class="field js-filtro js-multi" multiple data-todos="Todas empresas" data-rotulo="Empresas" aria-label="Empresas">
       <option value="">Todas empresas</option>
       {% for e in empresas %}<option value="{{ e }}" {% if e in _sel.empresa %}selected{% endif %}>{{ e }}</option>{% endfor %}
     </select>
     {# Filtro de marca só faz sentido com mais de uma. Hoje todos são MAX DAY
        OFTALMO, então some — evita "escolher" algo que é sempre o mesmo. #}
     {% if marcas and marcas|length > 1 %}
-    <select id="marcaFiltro" name="marca" class="field js-filtro">
+    <select id="marcaFiltro" name="marca" class="field js-filtro js-multi" multiple data-todos="Todas as marcas" data-rotulo="Marcas" aria-label="Marcas">
       <option value="">Todas as marcas</option>
       {% for m in marcas %}<option value="{{ m }}" {% if m in _sel.marca %}selected{% endif %}>{{ m }}</option>{% endfor %}
     </select>
     {% endif %}
+    {% endif %}
     <a class="link-btn" id="btnLimparFiltros" href="{{ url_for(rota_atual, status_id=status_id, view=view) }}">Limpar filtros</a>
   </form>
 
-  {% if fases %}
-  {# Fluxo de Autorização: fase (onde no caminho) e, abaixo, as etapas dela.
-     A fase mostra a soma das etapas; clicar leva à etapa da fase com mais guias. #}
-  <nav class="fases" aria-label="Fases do fluxo">
-    {% for f in fases %}
-      {% set _tot = namespace(n=0, alvo=f.etapas[0].StatusID, max=-1) %}
-      {% for e in f.etapas %}
-        {% set _c = status_counts.get(e.StatusID, 0) %}
-        {% set _tot.n = _tot.n + _c %}
-        {% if _c > _tot.max %}{% set _tot.max = _c %}{% set _tot.alvo = e.StatusID %}{% endif %}
-      {% endfor %}
-      {% set _ativa = status_id in (f.etapas | map(attribute='StatusID') | list) %}
-      <a class="fase {% if _ativa %}is-active{% endif %}"
-         href="{{ base }}status_id={{ _tot.alvo }}&view={{ view }}{{ filtros_qs }}">
-        <span class="fase__nome">{{ f.nome }}</span>
-        <span class="fase__n">{{ _tot.n }}</span>
-      </a>
-    {% endfor %}
-  </nav>
-  {% set _etapas_da_fase = [] %}
-  {% for f in fases %}{% if status_id in (f.etapas | map(attribute='StatusID') | list) %}{% set _ = _etapas_da_fase.extend(f.etapas) %}{% endif %}{% endfor %}
-  {% endif %}
+  {% if not fases %}
   <div class="tabs-wrap">
     <button type="button" class="tabs-nav tabs-nav--prev" aria-label="Etapas anteriores">&#8249;</button>
     <button type="button" class="tabs-nav tabs-nav--next" aria-label="Próximas etapas">&#8250;</button>
     <nav class="tabs">
-    {% set _abas = (_etapas_da_fase or fases[0].etapas) if fases else status_list %}
-    {% for s in _abas %}
+    {% for s in status_list %}
     <a class="tab {% if s.StatusID == status_id %}is-active{% endif %}"
        href="{{ base }}status_id={{ s.StatusID }}&view={{ view }}{{ filtros_qs }}"
        data-status="{{ s.StatusID }}" data-status-name="{{ s.StatusNome }}">
@@ -189,10 +189,13 @@
     {% endfor %}
     </nav>
   </div>
+  {% endif %}
 </header>
 {% endblock %}
 
 {% block content %}
+<div id="areaResultado">
+{% if fases %}<div class="fluxo">{% include 'autorizacao/_etapas_lateral.html' %}{% endif %}
 <div id="lista" class="{% if view == 'cards' %}cards-grid{% else %}dense{% endif %}">
   {% if view == 'table' and autorizacoes %}{% include 'autorizacao/_cabecalho_tabela.html' %}{% endif %}
   {% include 'autorizacao/_lista.html' %}
@@ -202,7 +205,7 @@
 <div class="empty">
   <div class="empty__mark"></div>
   <div class="empty__title">Nenhuma guia nesta etapa</div>
-  <p class="empty__text">Ajuste a busca, os filtros ou escolha outra etapa acima.</p>
+  <p class="empty__text">Ajuste a busca, os filtros ou escolha outra etapa {{ "ao lado" if fases else "acima" }}.</p>
   <a class="link-btn" href="{{ url_for(rota_atual) }}">Limpar filtros</a>
 </div>
 {% else %}
@@ -215,12 +218,15 @@
   <span class="scroll-status__label"></span>
 </div>
 {% endif %}
+{% if fases %}</div>{% endif %}
+</div>{# #areaResultado: a busca troca só isto, sem recarregar a página #}
 
 {% include 'componentes/modal_anexos.html' %}
 {% include 'modal-edicao.html' %}
 {% include 'modal_auditoria.html' %}
 {% include 'componentes/modal_lembrete.html' %}
 {% include 'partials/modal_pendencia.html' %}
+{% include 'partials/modal_ajustar_sr.html' %}
 {% include 'partials/modal_vincular.html' %}
 <div id="comentarioModal" class="modal"></div>
 
@@ -275,13 +281,14 @@
 {% include 'modal-inserir-externo.html' %}
 <script>window.SGA_MEDICOS_FIXOS = {{ (medicos_insercao or [])|tojson }};</script>
 <script src="{{ url_for('static', filename='js/cadastro-paciente-mv.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal-inserir-externo.js', v='20261116a') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-inserir-externo.js', v='20261209a') }}"></script>
 {% endif %}
 <script>
     window.SERVER_TABS = true;
     window.ORIENTADOR_BASE_URL = "{{ url_for(rota_atual) }}";
     window.ORIENTADOR_CONTADORES_URL = "{{ url_for(rota_contadores) }}";
-    {% if rota_atual in ('painel.etapas_fila', 'autorizacao.fluxo_autorizacao') %}window.AUTORIZACAO_POST_URL = "{{ url_for(rota_atual) }}";{% endif %}
+    {% if rota_atual in ('painel.etapas_fila', 'autorizacao.fluxo_autorizacao', 'autorizacao.fluxo_geral') %}window.AUTORIZACAO_POST_URL = "{{ url_for(rota_atual) }}";{% endif %}
+    {% if rota_atual == 'autorizacao.fluxo_geral' %}window.SGC_FLUXO = "geral";{% endif %}
 </script>
 {# autorizacao.js traz abrirModalStatus (botão "Enviar para") e o tratamento do
    Desfazer. Ele já respeita window.SERVER_TABS, definido acima, e por isso não
@@ -289,11 +296,13 @@
 <script src="{{ url_for('static', filename='js/autorizacao.js') }}"></script>
 <script src="{{ url_for('static', filename='js/modal-edicao.js', v='20261116a') }}"></script>
 <script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261019c') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js', v='20261210g') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261209g') }}"></script>
 <script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
-<script src="{{ url_for('static', filename='js/lembretes.js', v='20260930a') }}"></script>
-<script src="{{ url_for('static', filename='js/infinite-scroll.js') }}"></script>
+<script src="{{ url_for('static', filename='js/lembretes.js', v='20261210a') }}"></script>
+<script src="{{ url_for('static', filename='js/infinite-scroll.js', v='20261204a') }}"></script>
+<script src="{{ url_for('static', filename='js/filtro-multi.js', v='20261203a') }}"></script>
+<script src="{{ url_for('static', filename='js/busca-sem-recarregar.js', v='20261204b') }}"></script>
 
 <script>
 /* Abas roláveis: esmaecimento nas pontas, setas sob demanda e a aba ativa
@@ -367,6 +376,22 @@
         });
     }
     if (busca) { busca.addEventListener('input', aplicar); }
+
+    // A busca também vai ao servidor, para os números das etapas e da barra
+    // por situação contarem o que foi buscado — sem recarregar a página, que
+    // tirava o campo de quem digitava (busca-sem-recarregar.js).
+    if (busca && window.sgaBuscaSemRecarregar) {
+        window.sgaBuscaSemRecarregar({
+            form: form, campo: busca,
+            trocar: ['#areaResultado', '.page-counters', 'nav.tabs', '.viewtoggle'],
+            depois: function (doc) {
+                var l = doc.getElementById('btnLimparFiltros'), m = document.getElementById('btnLimparFiltros');
+                if (l && m) { m.href = l.getAttribute('href'); }
+                if (typeof window.sgaScrollInfinito === 'function') { window.sgaScrollInfinito(); }
+                document.dispatchEvent(new CustomEvent('sga:itens-carregados'));
+            }
+        });
+    }
 
     // O scroll infinito injeta itens novos; eles precisam entrar no filtro atual.
     document.addEventListener('sga:itens-carregados', aplicar);

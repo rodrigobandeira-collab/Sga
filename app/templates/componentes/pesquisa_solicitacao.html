@@ -142,7 +142,7 @@
             
             <h3>{{ a.PacienteNome }}</h3>
             <p><b>Solicitação:</b> {{ a.SolicitacaoID }}</p>
-            <p><b>Prontuário:</b> {{ a.PacienteID }}</p>
+            <p><b>Prontuário:</b> {{ a.PacienteID or 'sem cadastro' }}</p>
 
             <p><b>Procedimentos:</b></p>
             <ul>

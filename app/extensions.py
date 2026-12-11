@@ -10,7 +10,7 @@ from app.utils.database import get_mysql_connection
 # ======================================================
 login_manager = LoginManager()
 login_manager.login_view = 'auth.login'
-login_manager.login_message = "Por favor, faça login para continuar."
+login_manager.login_message = None  # a tela de login não mostra avisos: eles se acumulavam e apareciam depois de entrar
 login_manager.login_message_category = "info"
 
 

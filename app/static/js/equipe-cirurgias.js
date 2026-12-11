@@ -38,7 +38,7 @@
             c.idade != null ? c.idade + " anos" : "", c.nascimento ? "nasc. " + c.nascimento : "",
             c.pront ? "Prontuário " + c.pront : "", c.atend ? "Atendimento " + c.atend : ""
         ].filter(Boolean).join(" · ");
-        corpo.innerHTML = secaoCirurgia(c) + '<div class="eq-carregando"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Carregando alergias, observações e anexos do SGA e do MV…</div>';
+        corpo.innerHTML = secaoCirurgia(c) + '<div class="eq-carregando"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Carregando alergias, observações e anexos do SGI e do MV…</div>';
         gaveta.hidden = false;
         document.body.classList.add("eq-sem-rolagem");
         gaveta.querySelector(".eq-gaveta__fechar").focus();
@@ -136,8 +136,8 @@
         var sols = d.solicitacoes || [], sga = [], mv = d.anexos_mv || [];
         sols.forEach(function (s) { (s.anexos || []).forEach(function (a) { sga.push(a); }); });
         var htmlSga = !sols.length
-            ? "<p class='eq-mudo'>Esta cirurgia não tem solicitação no SGA.</p>"
-            : (!sga.length ? "<p class='eq-mudo'>Nenhum anexo na solicitação do SGA.</p>"
+            ? "<p class='eq-mudo'>Esta cirurgia não tem solicitação no SGI.</p>"
+            : (!sga.length ? "<p class='eq-mudo'>Nenhum anexo na solicitação do SGI.</p>"
                 : "<ul class='eq-anexos'>" + sga.map(function (a) {
                     return botaoAnexo(a, "/equipe/anexo/" + encodeURIComponent(a.id));
                 }).join("") + "</ul>");
@@ -147,7 +147,7 @@
                 return botaoAnexo(a, "/equipe/anexo-mv/" + encodeURIComponent(p[0]) + "/" + encodeURIComponent(p[1]));
             }).join("") + "</ul>" +
             (mv.length >= (d.anexos_mv_limite || 9999) ? "<p class='eq-mudo'>Mostrando os " + mv.length + " mais recentes.</p>" : "");
-        return secao("Anexos do SGA (" + sga.length + ")", "fa-paperclip", htmlSga) +
+        return secao("Anexos do SGI (" + sga.length + ")", "fa-paperclip", htmlSga) +
             secao("Anexos do paciente no MV (" + mv.length + ")", "fa-folder-open", htmlMv);
     }
 

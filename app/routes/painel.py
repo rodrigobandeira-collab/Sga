@@ -24,7 +24,7 @@ import io
 from datetime import date, datetime, timedelta
 
 from flask import (Blueprint, render_template, request, redirect, url_for,
-                   Response, session, flash)
+                   Response, session, flash, jsonify)
 
 from app.utils.database import get_mysql_connection
 from app.utils.convenios import filtro_sql as filtro_convenios
@@ -188,7 +188,8 @@ def _inicio_do_periodo(periodo):
 # Camada de dados — Painel por etapa
 # =============================================================================
 def _filtros_da_query():
-    return {k: (request.args.get(k) or None)
+    # Listas: o filtro é de múltipla escolha (?medico=A&medico=B).
+    return {k: ([v.strip() for v in request.args.getlist(k) if v.strip()] or None)
             for k in ("medico", "convenio", "empresa", "marca")}
 
 
@@ -266,8 +267,8 @@ def _resumo_cirurgia(cur, de, ate, campo_data, filtros):
     for campo, coluna in (("medico", "s.MedicoNome"), ("convenio", "s.ConvenioNome"),
                           ("empresa", "s.EmpresaNome"), ("marca", "s.Marca")):
         if filtros.get(campo):
-            where.append(f"{coluna} = %s")
-            params.append(filtros[campo])
+            where.append(f"{coluna} IN ({', '.join(['%s'] * len(filtros[campo]))})")
+            params.extend(filtros[campo])
 
     cur.execute(f"""
         SELECT h.StatusID,
@@ -327,8 +328,8 @@ def _resumo_exames(cur, de, ate, filtros):
     for campo, coluna in (("medico", "se.MedicoNome"), ("convenio", "se.ConvenioNome"),
                           ("marca", "se.Marca")):
         if filtros.get(campo):
-            where.append(f"{coluna} = %s")
-            params.append(filtros[campo])
+            where.append(f"{coluna} IN ({', '.join(['%s'] * len(filtros[campo]))})")
+            params.extend(filtros[campo])
 
     # 1) Entradas na etapa inicial = pedidos criados no período.
     cur.execute(f"""
@@ -371,8 +372,8 @@ def _filtros_where(alias, filtros, com_empresa=True):
     where, params = [], []
     for campo, coluna in campos:
         if filtros.get(campo):
-            where.append(f"{alias}.{coluna} = %s")
-            params.append(filtros[campo])
+            where.append(f"{alias}.{coluna} IN ({', '.join(['%s'] * len(filtros[campo]))})")
+            params.extend(filtros[campo])
     return where, params
 
 
@@ -396,7 +397,7 @@ def resumir_status_atual(cur, escopo, filtros):
 # de Solicitações — que esconde a quimio (menu próprio) e quem já está na agenda.
 QUIMIO = "quimio"
 NA_AGENDA = "na_agenda"
-NOMES_STATUS_ATUAL = {2: "Em agenda com Orientador"}
+NOMES_STATUS_ATUAL = {2: "Agendada com Orientador"}
 CARDS_EXTRAS = {QUIMIO: "Solicitação Recebida · Quimio Ocular",
                 NA_AGENDA: "Solicitação Recebida · na agenda do orientador"}
 
@@ -554,17 +555,8 @@ def _kpis(cur, escopo, inicio, hoje):
     hoje_cir = (cur.fetchone() or {}).get("n", 0)
 
     # Paradas há mais de 20 dias na etapa atual — o número que o painel existe
-    # para vigiar.
-    cur.execute(f"""
-        SELECT COUNT(*) n
-          FROM (SELECT SolicitacaoID, MAX(StatusHistoricoID) Ultimo
-                  FROM autorizacaostatushistorico GROUP BY SolicitacaoID) u
-          JOIN autorizacaostatushistorico h ON h.StatusHistoricoID = u.Ultimo
-          JOIN (SELECT DISTINCT SolicitacaoID, Marca, ConvenioCod FROM solicitacoes) s
-            ON s.SolicitacaoID = h.SolicitacaoID
-         WHERE s.Marca IN ({ph}){filtro_convenios('s')} AND h.DataRegistro < NOW() - INTERVAL 20 DAY
-    """, marcas)
-    paradas = (cur.fetchone() or {}).get("n", 0)
+    # para vigiar. Só etapas em andamento (ver _paradas).
+    paradas = len(_paradas(cur))
 
     cur.execute(f"""
         SELECT COUNT(*) n
@@ -586,8 +578,196 @@ def _kpis(cur, escopo, inicio, hoje):
         {"label": "Autorizadas no período", "valor": autorizadas, "delta": "", "melhor": True,
          "hint": "autorizada, parcial ou liberada"},
         {"label": "Paradas há +20 dias", "valor": paradas, "delta": "", "melhor": paradas == 0,
-         "hint": "na etapa atual"},
+         "hint": "na etapa atual · ver lista", "url": url_for("painel.paradas")},
     ]
+
+
+DIAS_PARADA = 20
+
+
+def _etapas_encerradas():
+    """Etapas em que a guia terminou: as da fase "Encerradas" do Fluxo de
+    Autorização (Realizada, Não realizará, Tratando por outro sistema…)."""
+    try:
+        from app.routes.autorizacao import FASES_FLUXO
+        return next(ids for slug, _n, ids in FASES_FLUXO if slug == "encerradas")
+    except Exception as e:
+        print(f"[PAINEL] etapas encerradas: {e}")
+        return (15, 16, 17, 11, 24, 37)
+
+
+# Listas do "Precisa de você": cada cartão abre a sua (/painel/paradas?tipo=).
+LISTAS_ALERTA = {
+    "paradas": {"titulo": f"Paradas há mais de {DIAS_PARADA} dias",
+                "sub": "guias sem mudar de etapa · etapas encerradas ficam de fora"},
+    "pendencia": {"titulo": "Com pendência ou exigência", "etapas": (7, 8),
+                  "sub": "aguardando resposta"},
+    "negadas": {"titulo": "Negadas", "etapas": (11,), "sub": "aguardando revalidação"},
+}
+
+
+def _guias_nas_etapas(cur, etapas):
+    """Guias cuja etapa atual está em `etapas`, uma por linha (mesmo formato
+    de _paradas)."""
+    return _paradas(cur, dias=None, so_etapas=etapas)
+
+
+def _paradas(cur, dias=DIAS_PARADA, so_etapas=None):
+    """Guias há mais de `dias` sem mudar de etapa, uma por linha.
+
+    Fica de fora quem já terminou (fase Encerradas): guia realizada, "não
+    realizará" ou tratada por outro sistema não está parada, está concluída.
+    Antes elas entravam e o painel mostrava 137, dos quais 110 eram
+    encerradas (68 em "Tratando por outro sistema", 26 realizadas…).
+    """
+    marcas = _marcas()
+    if not marcas:
+        return []
+    ph = ",".join(["%s"] * len(marcas))
+    fim = _etapas_encerradas()
+    if so_etapas:
+        cond = f"h.StatusID IN ({','.join(['%s'] * len(so_etapas))})"
+        params = [*marcas, *so_etapas]
+    else:
+        cond = (f"h.DataRegistro < NOW() - INTERVAL %s DAY "
+                f"AND h.StatusID NOT IN ({','.join(['%s'] * len(fim))})")
+        params = [*marcas, int(dias), *fim]
+    cur.execute(f"""
+        SELECT h.SolicitacaoID, h.StatusID, st.StatusNome, h.DataRegistro,
+               TIMESTAMPDIFF(DAY, h.DataRegistro, NOW()) AS Dias,
+               s.PacienteNome, s.PacienteID, s.MedicoNome, s.ConvenioNome, s.Procedimentos
+          FROM (SELECT SolicitacaoID, MAX(StatusHistoricoID) Ultimo
+                  FROM autorizacaostatushistorico GROUP BY SolicitacaoID) u
+          JOIN autorizacaostatushistorico h ON h.StatusHistoricoID = u.Ultimo
+          LEFT JOIN statusautorizacao st ON st.StatusID = h.StatusID
+          JOIN (SELECT SolicitacaoID, MAX(Marca) Marca, MAX(ConvenioCod) ConvenioCod,
+                       MAX(PacienteNome) PacienteNome, MAX(PacienteID) PacienteID,
+                       MAX(MedicoNome) MedicoNome, MAX(ConvenioNome) ConvenioNome,
+                       GROUP_CONCAT(DISTINCT ProcedimentoNome SEPARATOR ' + ') Procedimentos
+                  FROM solicitacoes GROUP BY SolicitacaoID) s
+            ON s.SolicitacaoID = h.SolicitacaoID
+         WHERE s.Marca IN ({ph}){filtro_convenios('s')} AND {cond}
+         ORDER BY h.DataRegistro
+    """, params)
+    return cur.fetchall()
+
+
+@bp.route("/paradas")
+@login_required
+@perfil_required("Painel")
+def paradas():
+    """Listas do "Precisa de você" (?tipo=paradas|pendencia|negadas): guia,
+    etapa e há quanto tempo, com o link para abrir o card no Fluxo de
+    Autorização."""
+    tipo = request.args.get("tipo") or "paradas"
+    if tipo not in LISTAS_ALERTA:
+        tipo = "paradas"
+    conf = LISTAS_ALERTA[tipo]
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    try:
+        lista = _guias_nas_etapas(cur, conf["etapas"]) if conf.get("etapas") else _paradas(cur)
+    finally:
+        cur.close()
+        conn.close()
+    etapas = sorted({(g["StatusID"], g["StatusNome"] or str(g["StatusID"])) for g in lista},
+                    key=lambda x: x[1])
+    por_etapa = {}
+    for g in lista:
+        por_etapa[g["StatusID"]] = por_etapa.get(g["StatusID"], 0) + 1
+    etapa = request.args.get("etapa", type=int)
+    if etapa:
+        lista = [g for g in lista if g["StatusID"] == etapa]
+    for g in lista:
+        g["Link"] = url_for("autorizacao.fluxo_autorizacao", status_id=g["StatusID"],
+                            busca=g["SolicitacaoID"])
+    return render_template("painel/paradas.html", lista=lista, etapas=etapas,
+                           por_etapa=por_etapa, etapa=etapa, dias=DIAS_PARADA,
+                           tipo=tipo, titulo=conf["titulo"], sub=conf["sub"],
+                           listas=LISTAS_ALERTA)
+
+
+@bp.route("/pendencia/<solicitacao_id>")
+@login_required
+@perfil_required("Painel")
+def pendencia_da_guia(solicitacao_id):
+    """Pendências da guia, só para LER (botão "Ver pendência" das listas do
+    painel): a mais recente primeiro, com quem registrou e quando. Registrar,
+    resolver e confirmar continuam no card do Fluxo de Autorização."""
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("""
+            SELECT p.Descricao, p.DataHora, p.Concluido, p.Confirmada,
+                   p.DataConclusao, p.DataConfirmacao, u.Nome AS Usuario
+              FROM pendencias_autorizacao p
+              LEFT JOIN usuarios u ON u.UsuarioID = p.UsuarioID
+             WHERE p.SolicitacaoID = %s
+             ORDER BY p.DataHora DESC, p.PendenciaID DESC
+        """, (solicitacao_id,))
+        linhas = cur.fetchall()
+        # 18 das 21 guias em Pendente chegaram lá pelo "Enviar para", com o
+        # motivo num comentário, e não pelo botão Pendência (que grava em
+        # pendencias_autorizacao). Sem registro formal, o que diz a pendência
+        # é o comentário da etapa atual.
+        comentarios = [] if linhas else _comentarios_etapa_atual(cur, solicitacao_id)
+    finally:
+        cur.close()
+        conn.close()
+    if comentarios:
+        return jsonify([{"descricao": c["texto"], "registrada": c["quando"], "usuario": c["usuario"],
+                         "situacao": f"Comentário na etapa {c['etapa']}".strip(),
+                         "resolvida": "", "confirmada": ""} for c in comentarios])
+
+    def quando(d):
+        return d.strftime("%d/%m/%Y %H:%M") if d else ""
+
+    return jsonify([{
+        "descricao": (r["Descricao"] or "").strip(),
+        "registrada": quando(r["DataHora"]),
+        "usuario": r["Usuario"] or "",
+        "situacao": ("Resolução confirmada" if r["Confirmada"] else
+                     "Resolvida, aguardando confirmação" if r["Concluido"] else "Em aberto"),
+        "resolvida": quando(r["DataConclusao"]),
+        "confirmada": quando(r["DataConfirmacao"]),
+    } for r in linhas])
+
+
+def _comentarios_etapa_atual(cur, solicitacao_id, limite=10):
+    """Comentários feitos na etapa em que a guia está AGORA (na entrada atual
+    do histórico), do mais recente ao mais antigo."""
+    cur.execute("""
+        SELECT sc.ComentarioTexto, sc.DataRegistro, u.Nome AS Usuario, st.StatusNome
+          FROM (SELECT MAX(StatusHistoricoID) Ultimo FROM autorizacaostatushistorico
+                 WHERE SolicitacaoID = %s) u0
+          JOIN autorizacaostatushistorico ash ON ash.StatusHistoricoID = u0.Ultimo
+          JOIN statuscomentario sc ON sc.StatusHistoricoID = ash.StatusHistoricoID
+          LEFT JOIN statusautorizacao st ON st.StatusID = ash.StatusID
+          LEFT JOIN usuarios u ON u.UsuarioID = sc.UsuarioID
+         ORDER BY sc.DataRegistro DESC, sc.ComentarioID DESC
+         LIMIT %s
+    """, (solicitacao_id, int(limite)))
+    return [{
+        "texto": (r["ComentarioTexto"] or "").strip(),
+        "quando": r["DataRegistro"].strftime("%d/%m/%Y %H:%M") if r["DataRegistro"] else "",
+        "usuario": r["Usuario"] or "",
+        "etapa": r["StatusNome"] or "",
+    } for r in cur.fetchall() if (r["ComentarioTexto"] or "").strip()]
+
+
+@bp.route("/comentarios/<solicitacao_id>")
+@login_required
+@perfil_required("Painel")
+def comentarios_da_guia(solicitacao_id):
+    """Últimos comentários da guia NA ETAPA ATUAL, só para LER (botão
+    "Comentários" das listas do painel)."""
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        return jsonify(_comentarios_etapa_atual(cur, solicitacao_id))
+    finally:
+        cur.close()
+        conn.close()
 
 
 def _alertas(cur, escopo):
@@ -625,17 +805,15 @@ def _alertas(cur, escopo):
     """
     alertas = []
 
-    cur.execute(f"SELECT COUNT(*) n {base} AND h.DataRegistro < NOW() - INTERVAL 20 DAY", marcas)
-    n = (cur.fetchone() or {}).get("n", 0)
+    n = len(_paradas(cur))
     if n:
         alertas.append({"titulo": "Paradas há mais de 20 dias", "total": n, "tom": "alert",
-                        "hint": "sem mudança de etapa", "url": url_for("autorizacao.autorizacao")})
+                        "hint": "sem mudança de etapa", "url": url_for("painel.paradas", tipo="paradas")})
 
-    cur.execute(f"SELECT COUNT(*) n {base} AND h.StatusID IN (7, 8)", marcas)
-    n = (cur.fetchone() or {}).get("n", 0)
+    n = len(_guias_nas_etapas(cur, LISTAS_ALERTA["pendencia"]["etapas"]))
     if n:
         alertas.append({"titulo": "Com pendência ou exigência", "total": n, "tom": "warn",
-                        "hint": "aguardando resposta", "url": url_for("autorizacao.autorizacao")})
+                        "hint": "aguardando resposta", "url": url_for("painel.paradas", tipo="pendencia")})
 
     # Sem convênio, a guia não pode ser enviada para autorização — a tela de
     # Autorização já desabilita os botões dela.
@@ -646,11 +824,10 @@ def _alertas(cur, escopo):
                         "hint": "não podem seguir para autorização",
                         "url": url_for("solicitacao.solicitacao")})
 
-    cur.execute(f"SELECT COUNT(*) n {base} AND h.StatusID = 11", marcas)
-    n = (cur.fetchone() or {}).get("n", 0)
+    n = len(_guias_nas_etapas(cur, LISTAS_ALERTA["negadas"]["etapas"]))
     if n:
         alertas.append({"titulo": "Negadas", "total": n, "tom": "info",
-                        "hint": "aguardando revalidação", "url": url_for("autorizacao.autorizacao")})
+                        "hint": "aguardando revalidação", "url": url_for("painel.paradas", tipo="negadas")})
 
     return alertas
 
@@ -987,13 +1164,13 @@ def _dados_etapas(cur, com_opcoes=True):
     campo_data = request.args.get("campo_data") or "movimentacao"
     filtros = _filtros_da_query()
 
-    visao = "atual" if request.args.get("visao") == "atual" else "periodo"
+    visao = "periodo" if request.args.get("visao") == "periodo" else "atual"   # padrão: status atual
 
     _todas, cards, total_geral = _montar_cards(cur, escopo, de, ate, campo_data, filtros, visao)
 
     query = {k: v for k, v in {**filtros, "campo_data": campo_data,
                                "de": de.isoformat(), "ate": ate.isoformat(),
-                               "visao": visao if visao == "atual" else None}.items() if v}
+                               "visao": "periodo" if visao == "periodo" else None}.items() if v}
     if visao == "atual":
         escopo_label = "pedidos de exame" if escopo == "exames" else "solicitações"
         periodo_label = "Status atual · agora"
@@ -1007,8 +1184,8 @@ def _dados_etapas(cur, com_opcoes=True):
         escopo=escopo,
         escopo_label=escopo_label,
         visao=visao,
-        url_visao_periodo=url_for("painel.etapas", **base),
-        url_visao_atual=url_for("painel.etapas", **base, visao="atual"),
+        url_visao_periodo=url_for("painel.etapas", **base, visao="periodo"),
+        url_visao_atual=url_for("painel.etapas", **base),
         etapas=cards,
         presets=PRESETS, preset=preset, query=query,
         periodo_label=periodo_label,
@@ -1070,7 +1247,7 @@ def etapas_csv():
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
-        visao = "atual" if request.args.get("visao") == "atual" else "periodo"
+        visao = "periodo" if request.args.get("visao") == "periodo" else "atual"   # padrão: status atual
         _todas, cards, _total = _montar_cards(cur, escopo, de, ate,
                                               campo_data, _filtros_da_query(), visao)
     finally:
@@ -1134,17 +1311,55 @@ def atrasos():
         cur.close()
         conn.close()
 
-    etapa = request.args.get("etapa", type=int)
-    convenio = request.args.get("convenio", type=int)
+    # Quem tem de agir: o orientador responsável pela guia (vínculo ativo).
+    try:
+        ids = list({g["SolicitacaoID"] for g in lista if g.get("SolicitacaoID")})
+        donos = {}
+        if ids:
+            c2 = get_mysql_connection(); k2 = c2.cursor(dictionary=True)
+            try:
+                for i in range(0, len(ids), 500):
+                    bloco = ids[i:i + 500]
+                    k2.execute(f"""SELECT v.SolicitacaoID, o.OrientadorID, o.OrientadorNome
+                                     FROM solicitacao_vinculos v
+                                     JOIN orientadores o ON o.OrientadorID = v.OrientadorID
+                                    WHERE v.Tipo = 'orientador' AND v.Ativo = 1
+                                      AND v.SolicitacaoID IN ({", ".join(["%s"] * len(bloco))})""", bloco)
+                    for r in k2.fetchall():
+                        donos[r["SolicitacaoID"]] = (r["OrientadorID"], r["OrientadorNome"])
+            finally:
+                k2.close(); c2.close()
+        for g in lista:
+            g["OrientadorID"], g["OrientadorNome"] = donos.get(g.get("SolicitacaoID"), (0, ""))
+    except Exception as e:
+        print(f"[ATRASOS] orientador das guias: {e}")
+        for g in lista:
+            g.setdefault("OrientadorID", 0); g.setdefault("OrientadorNome", "")
+
+    # Onde está parado (antes dos filtros): as etapas com mais guias vencidas.
+    gargalos = {}
+    for g in lista:
+        chave = (g["StatusID"], g["StatusNome"] or str(g["StatusID"]))
+        gargalos[chave] = gargalos.get(chave, 0) + 1
+    gargalos = sorted(gargalos.items(), key=lambda x: -x[1])
+    orientadores = sorted({(g["OrientadorID"] or 0, g["OrientadorNome"] or "Sem orientador") for g in lista},
+                          key=lambda x: (x[0] == 0, x[1]))
+
+    # Etapa, convênio e orientador: vários de uma vez (filtro de múltipla escolha).
+    orient_sel = [int(v) for v in request.args.getlist("orientador") if v.strip().isdigit()]
+    if orient_sel:
+        lista = [g for g in lista if (g["OrientadorID"] or 0) in orient_sel]
+    etapa = [int(v) for v in request.args.getlist("etapa") if v.strip().isdigit()]
+    convenio = [int(v) for v in request.args.getlist("convenio") if v.strip().isdigit()]
     nivel = request.args.get("nivel", type=int)
     etapas = sorted({(g["StatusID"], g["StatusNome"] or str(g["StatusID"])) for g in lista},
                     key=lambda x: x[1])
     convenios = sorted({(g["ConvenioCod"], g["ConvenioNome"] or "—") for g in lista
                         if g["ConvenioCod"]}, key=lambda x: x[1])
     if etapa:
-        lista = [g for g in lista if g["StatusID"] == etapa]
+        lista = [g for g in lista if g["StatusID"] in etapa]
     if convenio:
-        lista = [g for g in lista if g["ConvenioCod"] == convenio]
+        lista = [g for g in lista if g["ConvenioCod"] in convenio]
     if nivel is not None:
         lista = [g for g in lista if g["NivelAtual"] == nivel]
 
@@ -1162,7 +1377,9 @@ def atrasos():
         por_nivel[g["NivelAtual"]] = por_nivel.get(g["NivelAtual"], 0) + 1
     return render_template("painel/atrasos.html", lista=lista, etapas=etapas,
                            convenios=convenios, por_nivel=por_nivel,
-                           filtros={"etapa": etapa, "convenio": convenio, "nivel": nivel})
+                           gargalos=gargalos, orientadores=orientadores,
+                           filtros={"etapa": etapa, "convenio": convenio, "nivel": nivel,
+                                    "orientador": orient_sel})
 
 
 # ==============================================================
@@ -1313,6 +1530,7 @@ def etapas_fila():
         cur.close()
         conn.close()
     g.aut_titulo = "Etapas"
+    g.aut_com_quimio = True   # mesmas guias que o card do Painel conta (ver autorizacao._fora_quimio)
     g.aut_menu = "painel_etapas"
     g.aut_rota = "painel.etapas_fila"
     g.aut_rota_contadores = "painel.etapas_fila_contadores"
@@ -1333,5 +1551,7 @@ def etapas_fila():
 @perfil_required("Painel")
 def etapas_fila_contadores():
     import inspect
+    from flask import g
     from app.routes import autorizacao as aut
+    g.aut_com_quimio = True
     return inspect.unwrap(aut.autorizacao_contadores)()

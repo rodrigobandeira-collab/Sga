@@ -1,7 +1,7 @@
 {% extends "base_sga.html" %}
 {% set active = 'configuracoes' %}
 {% set cf_ativa = 'email' %}
-{% block title %}E-mail (SMTP) · SGA Max Day{% endblock %}
+{% block title %}E-mail (SMTP) · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-tempos.css') }}">
@@ -25,7 +25,7 @@
   <div class="cf-topo__txt">
     <span class="cf-topo__grupo">Sistema</span>
     <h1 class="cf-topo__titulo">E-mail (SMTP)</h1>
-    <p class="cf-topo__desc">Servidor que o SGA usa para mandar e-mail — hoje, o resumo diário de guias com prazo vencido da régua de escalonamento. A senha fica gravada cifrada e não aparece de volta nesta tela.</p>
+    <p class="cf-topo__desc">Servidor que o SGI usa para mandar e-mail — hoje, o resumo diário de guias com prazo vencido da régua de escalonamento. A senha fica gravada cifrada e não aparece de volta nesta tela.</p>
   </div>
 </header>
 <div class="cf-corpo">
@@ -45,7 +45,7 @@
     <input class="field" id="smSenha" type="password" autocomplete="new-password"
            placeholder="{{ '•••••••• (gravada — deixe em branco para manter)' if smtp.tem_senha else 'senha do usuário de e-mail' }}">
     <label for="smRemetente">Remetente (From)</label>
-    <input class="field" id="smRemetente" value="{{ smtp.remetente or '' }}" placeholder="SGA <avisos@maxdayhospital.com>" autocomplete="off">
+    <input class="field" id="smRemetente" value="{{ smtp.remetente or '' }}" placeholder="SGI <avisos@maxdayhospital.com>" autocomplete="off">
     <span class="sm-dica">Em branco, usa o usuário.</span>
   </div>
   <div class="tm-rodape">

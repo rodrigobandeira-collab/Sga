@@ -179,7 +179,9 @@ def _fila(tela, endpoint, titulo, lead):
     busca = (request.args.get("q") or request.args.get("busca") or "").strip()
     status_id = request.args.get("status") or ""
     tipo = request.args.get("tipo") or ""
-    medico = request.args.get("medico") or ""
+    # Vários de uma vez: ?medico=1&medico=2 (o filtro de múltipla escolha).
+    medico = [v.strip() for v in request.args.getlist("medico") if v.strip()]
+    convenio = [v.strip() for v in request.args.getlist("convenio") if v.strip()]
     view = _view_escolhida()
     is_partial = request.headers.get("X-Partial") == "1"
     try:
@@ -198,8 +200,11 @@ def _fila(tela, endpoint, titulo, lead):
         curinga = f"%{busca}%"
         params += [curinga, curinga, curinga, busca]
     if medico:
-        where.append("se.MedicoCod = %s")
-        params.append(medico)
+        where.append(f"se.MedicoCod IN ({', '.join(['%s'] * len(medico))})")
+        params.extend(medico)
+    if convenio:
+        where.append(f"se.ConvenioNome IN ({', '.join(['%s'] * len(convenio))})")
+        params.extend(convenio)
     # O contador por tipo é o próprio seletor de tipo: se ele já viesse filtrado
     # por tipo, "laboratório" mostraria zero justamente quando se está em imagem.
     # Por isso a condição do tipo entra depois da cópia.
@@ -224,6 +229,28 @@ def _fila(tela, endpoint, titulo, lead):
         # e a lista com 4 — parecia filtro quebrado.
         where_sem_status = list(where)
         params_sem_status = list(params)
+
+        # Contagem por etapa para as abas — conta pedidos, não itens, para bater
+        # com o número de cards mostrados, e já com busca, tipo e médico
+        # aplicados, que é o que a aba precisa dizer.
+        cur.execute("""
+            SELECT StatusID, COUNT(DISTINCT CONCAT(TipoExame, '-', PedidoID)) AS Total
+              FROM solicitacoes_exames se
+             WHERE """ + " AND ".join(where_sem_status) + """
+             GROUP BY StatusID
+        """, params_sem_status)
+        contadores = {r["StatusID"]: r["Total"] for r in cur.fetchall()}
+
+        # Como no Fluxo de cirurgias: veio da busca/filtros (auto=1) e a etapa aberta
+        # não tem nada com esse filtro — abre a etapa onde o paciente está (a com
+        # mais pedidos; encerradas só se não houver outra). Clique numa etapa não traz auto.
+        if request.args.get("auto") and status_id and not contadores.get(int(status_id) if status_id.isdigit() else -1):
+            ids = [e["StatusID"] for e in etapas if contadores.get(e["StatusID"])]
+            vivas = [i for i in ids if i not in (27, 36, 11)]
+            alvo = max(vivas or ids, key=lambda i: contadores.get(i, 0), default=None)
+            if alvo is not None:
+                status_id = str(alvo)
+
         if status_id:
             where.append("se.StatusID = %s")
             params.append(status_id)
@@ -315,6 +342,7 @@ def _fila(tela, endpoint, titulo, lead):
             ordem = {c: i for i, c in enumerate(chaves)}
             pedidos.sort(key=lambda c: ordem.get((c["TipoExame"], c["PedidoID"]), 0))
 
+        _outros_do_paciente(cur, pedidos, status_id)
         _anexar_extras(cur, pedidos)
         _tempo_na_etapa(cur, pedidos)
         for card in pedidos:
@@ -333,16 +361,6 @@ def _fila(tela, endpoint, titulo, lead):
         """, params_sem_tipo)
         por_tipo = {r["TipoExame"]: r["Total"] for r in cur.fetchall()}
 
-        # Contagem por etapa para as abas — conta pedidos, não itens, para bater
-        # com o número de cards mostrados, e já com busca, tipo e médico
-        # aplicados, que é o que a aba precisa dizer.
-        cur.execute("""
-            SELECT StatusID, COUNT(DISTINCT CONCAT(TipoExame, '-', PedidoID)) AS Total
-              FROM solicitacoes_exames se
-             WHERE """ + " AND ".join(where_sem_status) + """
-             GROUP BY StatusID
-        """, params_sem_status)
-        contadores = {r["StatusID"]: r["Total"] for r in cur.fetchall()}
 
         cur.execute("SELECT COUNT(*) AS Total FROM exames_catalogo WHERE RequerAutorizacao = 1")
         marcados = (cur.fetchone() or {}).get("Total", 0)
@@ -363,13 +381,22 @@ def _fila(tela, endpoint, titulo, lead):
                  ORDER BY MedicoNome
             """, ids_etapas)
             medicos = cur.fetchall()
+            # Convênios, como no Fluxo de Autorização: os que têm pedido nas etapas desta tela.
+            cur.execute(f"""
+                SELECT DISTINCT se.ConvenioNome
+                  FROM solicitacoes_exames se
+                 WHERE se.ConvenioNome IS NOT NULL AND se.ConvenioNome <> ''
+                   AND se.StatusID IN ({ph}){filtro_convenios("se")}
+                 ORDER BY se.ConvenioNome
+            """, ids_etapas)
+            convenios = [r["ConvenioNome"] for r in cur.fetchall()]
         else:
-            medicos = []
+            medicos, convenios = [], []
     finally:
         cur.close()
         conn.close()
 
-    filtros = {"q": busca, "status": status_id, "tipo": tipo, "medico": medico}
+    filtros = {"q": busca, "status": status_id, "tipo": tipo, "medico": medico, "convenio": convenio}
     # Jinja não tem dict comprehension: o dicionário dos parâmetros ativos sai
     # pronto daqui, para o template só fazer dict(query, view='cards').
     query = {k: v for k, v in filtros.items() if v}
@@ -391,6 +418,7 @@ def _fila(tela, endpoint, titulo, lead):
     resposta = make_response(render_template(
         "exames/fila.html",
         pedidos=pedidos, etapas=etapas, transicoes=transicoes, query=query, medicos=medicos,
+        convenios=convenios,
         contadores=contadores, etapa_atual=int(status_id) if status_id else None,
         por_tipo=por_tipo, marcados=marcados, filtros=filtros, view=view,
         status_total=status_total, next_url=proxima,
@@ -1010,7 +1038,7 @@ def _situacao_pedido(card):
     etapas = {e["StatusNome"] for e in exames if e["NaFila"]}
     if card["QtdFora"] == 0 and len(etapas) == 1:
         return {"classe": "ok", "texto": etapas.pop() or "Na fila",
-                "detalhe": "Todos os exames do pedido chegaram ao SGA"}
+                "detalhe": "Todos os exames do pedido chegaram ao SGI"}
     if card["QtdNaFila"] == 0:
         return {"classe": "fora", "texto": "Fora da fila",
                 "detalhe": "Exame ou convênio não marcado no catálogo"}
@@ -1072,7 +1100,7 @@ def demanda():
     busca = (request.args.get("q") or request.args.get("busca") or "").strip()
     tipo = request.args.get("tipo") or ""
     grupo = request.args.get("grupo") or ""
-    medico = request.args.get("medico") or ""
+    medico = [v.strip() for v in request.args.getlist("medico") if v.strip()]
     # "" = tudo; fila = já importado pelo SGC; fora = não importado.
     situacao = request.args.get("situacao") or ""
     # "" = tudo; prescricao = nasceu de uma prescrição do médico no PEP;
@@ -1098,8 +1126,8 @@ def demanda():
         where.append("d.TipoExame = %s")
         params.append(tipo)
     if medico:
-        where.append("d.MedicoCod = %s")
-        params.append(medico)
+        where.append(f"d.MedicoCod IN ({', '.join(['%s'] * len(medico))})")
+        params.extend(medico)
     if de:
         where.append("d.DataSolicitacao >= %s")
         params.append(f"{de} 00:00:00")
@@ -1630,6 +1658,35 @@ def alterar_status():
 
         # Deixa o trigger de auditoria saber quem fez a mudança.
         cur.execute("SET @usuario_id = %s", (session.get("usuario_id") or 0,))
+
+        # Exames marcados de OUTROS pedidos do mesmo paciente, na mesma etapa
+        # (o card oferece todos: o paciente costuma ter mais de um pedido).
+        outros = {}
+        if ids:
+            cur.execute(f"""SELECT SolicitacaoExameID, TipoExame, PedidoID FROM solicitacoes_exames
+                             WHERE SolicitacaoExameID IN ({', '.join(['%s'] * len(ids))})
+                               AND PacienteID = (SELECT PacienteID FROM solicitacoes_exames WHERE SolicitacaoExameID = %s)
+                               AND StatusID = %s
+                               AND NOT (TipoExame = %s AND PedidoID = %s)""",
+                        ids + [solicitacao_id, atual["StatusID"], atual["TipoExame"], atual["PedidoID"]])
+            for r in cur.fetchall():
+                outros.setdefault((r["TipoExame"], r["PedidoID"]), []).append(r["SolicitacaoExameID"])
+            fora = {i for lst in outros.values() for i in lst}
+            ids = [i for i in ids if i not in fora]
+        movidos_outros = 0
+        for (tipo_o, ped_o), ids_o in outros.items():
+            cur.execute(f"""UPDATE solicitacoes_exames SET StatusID = %s
+                             WHERE TipoExame = %s AND PedidoID = %s AND StatusID = %s
+                               AND SolicitacaoExameID IN ({', '.join(['%s'] * len(ids_o))})""",
+                        [status_id, tipo_o, ped_o, atual["StatusID"]] + ids_o)
+            movidos_outros += cur.rowcount
+        if outros and not ids:
+            # Só exames de outros pedidos foram marcados: o deste card fica.
+            conn.commit()
+            for (tipo_o, ped_o), ids_o in outros.items():
+                _auditar_movimentacao({"TipoExame": tipo_o, "PedidoID": ped_o, "StatusID": atual["StatusID"]},
+                                      status_id, itens=ids_o)
+            return jsonify({"ok": True, "outros": movidos_outros})
         # O card é o pedido naquela etapa: move os exames dele que estão nela.
         # Os que o convênio não exige autorização seguem em "Para Agendar".
         # Com `ids`, só os exames escolhidos mudam — um autorizado e outro
@@ -1646,7 +1703,10 @@ def alterar_status():
             return jsonify({"error": "Solicitação não encontrada."}), 404
 
         _auditar_movimentacao(atual, status_id, itens=ids or None)
-        return jsonify({"ok": True})
+        for (tipo_o, ped_o), ids_o in outros.items():
+            _auditar_movimentacao({"TipoExame": tipo_o, "PedidoID": ped_o, "StatusID": atual["StatusID"]},
+                                  status_id, itens=ids_o)
+        return jsonify({"ok": True, "outros": movidos_outros})
     except Exception as e:
         conn.rollback()
         print(f"[EXAMES] Erro ao alterar status de {solicitacao_id}: {e}")
@@ -2354,6 +2414,37 @@ def desfazer_status():
     finally:
         cur.close()
         conn.close()
+
+
+def _outros_do_paciente(cur, pedidos, status_id):
+    """Exames do MESMO paciente, nesta etapa, em OUTROS pedidos.
+
+    O card é o pedido, mas o paciente costuma ter mais de um: o médico pede em
+    duas prescrições, e o avulso gera um pedido por exame. Para autorizar tudo
+    de uma vez, o "Enviar para" do card oferece também esses exames."""
+    for card in pedidos:
+        card["Outros"] = []
+    if not pedidos or not status_id:
+        return
+    pacs = sorted({c["PacienteID"] for c in pedidos if c.get("PacienteID")})
+    if not pacs:
+        return
+    try:
+        cur.execute(f"""SELECT SolicitacaoExameID, PacienteID, TipoExame, PedidoID, NomeExame, Lateralidade
+                          FROM solicitacoes_exames
+                         WHERE StatusID = %s AND PacienteID IN ({', '.join(['%s'] * len(pacs))})
+                         ORDER BY PedidoID, SolicitacaoExameID""", [status_id] + pacs)
+        por_pac = {}
+        for r in cur.fetchall():
+            por_pac.setdefault(r["PacienteID"], []).append(r)
+        for card in pedidos:
+            card["Outros"] = [{
+                "SolicitacaoExameID": r["SolicitacaoExameID"], "NomeExame": r["NomeExame"],
+                "Lateralidade": r["Lateralidade"], "PedidoID": r["PedidoID"], "TipoExame": r["TipoExame"],
+            } for r in por_pac.get(card.get("PacienteID"), [])
+                if (r["TipoExame"], r["PedidoID"]) != (card["TipoExame"], card["PedidoID"])]
+    except Exception as e:
+        print(f"[EXAMES] outros pedidos do paciente: {e}")
 
 
 def _auditar_movimentacao(atual, status_id, acao="MOVER", itens=None):

@@ -1,10 +1,11 @@
 {% extends "base_sga.html" %}
 {% set _agenda_mapa = request.args.get('agenda') != 'antiga' %}
 {% set active = 'demanda' %}
-{% block title %}Todas as solicitações · SGA Max Day{% endblock %}
+{% block title %}Todas as solicitações · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/filtro-multi.css', v='20261203a') }}">
 {# A folha do modal de agendar: é ela que o esconde até o clique. Sem ela, o
    modal aparecia desenhado no fim da lista, como parte da página. #}
 {# Modal de agendar: o mapa de vagas (novo) ou o de selects (antigo, com
@@ -40,7 +41,7 @@
     <span class="sep"></span>
     <span><strong>{{ total_itens }}</strong> exames pedidos</span>
     <span class="sep"></span>
-    <span class="dem-ok"><strong>{{ total_na_fila }}</strong> na fila do SGA</span>
+    <span class="dem-ok"><strong>{{ total_na_fila }}</strong> na fila do SGI</span>
     <span class="sep"></span>
     <span class="dem-fora"><strong>{{ total_fora }}</strong> fora da fila</span>
   </div>
@@ -63,11 +64,11 @@
       {% endfor %}
       <option value="__sem__" {% if filtros.grupo == '__sem__' %}selected{% endif %}>Sem grupo</option>
     </select>
-    <select class="field" name="medico">
+    <select class="field js-multi" name="medico" multiple data-todos="Todos os médicos" data-rotulo="Médicos" aria-label="Médicos">
       <option value="">Todos os médicos</option>
       {% for m in medicos|default([], true) %}
         <option value="{{ m.MedicoCod }}"
-          {% if filtros.medico == m.MedicoCod|string %}selected{% endif %}>{{ m.MedicoNome }}</option>
+          {% if m.MedicoCod|string in (filtros.medico or []) %}selected{% endif %}>{{ m.MedicoNome }}</option>
       {% endfor %}
     </select>
     <select class="field" name="situacao">
@@ -161,4 +162,5 @@
 <script src="{{ url_for('static', filename='js/lancar-mv-exame.js', v='20260930a') }}" defer></script>
 <script src="{{ url_for('static', filename='js/detalhe-exames.js') }}" defer></script>
 <script src="{{ url_for('static', filename='js/infinite-scroll.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/filtro-multi.js', v='20261203a') }}" defer></script>
 {% endblock %}

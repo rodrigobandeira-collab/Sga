@@ -1,6 +1,6 @@
 {% extends "base_sga.html" %}
 {% set active = 'relatorios' %}
-{% block title %}Mapa de procedimentos · Relatórios · SGA Max Day{% endblock %}
+{% block title %}Mapa de procedimentos · Relatórios · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-relatorios.css') }}">
@@ -126,7 +126,7 @@
           <td class="mp-c-obs">
             <span class="mp-selo mp-sit-selo--{{ r.SITUACAO }}">{{ r.SITUACAO_NOME }}</span>
             {% if r.SOBREPOE %}<span class="mp-selo mp-selo--alerta">Sobreposta</span>{% endif %}
-            {% if r.FASE %}<span class="mp-fase" style="--cor: {{ r.FASE_COR }}">SGA: {{ r.FASE }}</span>{% endif %}
+            {% if r.FASE %}<span class="mp-fase" style="--cor: {{ r.FASE_COR }}">SGI: {{ r.FASE }}</span>{% endif %}
             {% if r.OBS_TXT %}<small class="mp-obs">{{ r.OBS_TXT }}</small>{% endif %}
           </td>
         </tr>

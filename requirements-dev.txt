@@ -1,0 +1,3 @@
+# Só para desenvolvimento e testes; o serviço não precisa disto.
+-r requirements.txt
+pytest==8.4.2

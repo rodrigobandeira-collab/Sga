@@ -1,0 +1,144 @@
+{# Fluxo de Autorização — etapas numa coluna lateral, em linha do tempo.
+   Sem grupos: a ordem é o caminho da guia (FASES_FLUXO, achatado) e a cor diz
+   a situação. Etapas sem guia ficam recolhidas atrás de um botão; as
+   encerradas, no fim, também recolhidas. A etapa aberta sempre aparece.
+   Também desenha, à direita, a barra "Guias por situação" e o que a etapa
+   aberta significa. Espera: fases, status_id, status_counts, base, view, filtros_qs. #}
+{# base e filtros_qs nascem no bloco header do index.html e não chegam ao
+   bloco content, onde esta coluna é incluída — sem isto o link sai relativo
+   ("status_id=7&view=...") e dá 404. Mesma regra do header. #}
+{% set base = url_for(rota_atual) ~ '?' %}
+{% set _fq = [] %}
+{% for k, v in request.args.items(multi=True) %}
+  {% if k in ('medico', 'convenio', 'empresa', 'marca', 'busca', 'orientador') and v %}{% set _ = _fq.append(k ~ '=' ~ (v|urlencode)) %}{% endif %}
+{% endfor %}
+{% set filtros_qs = ('&' ~ _fq|join('&')) if _fq else '' %}
+{% set _sit = {
+  1: 'prep', 2: 'prep', 3: 'prep', 4: 'prep', 38: 'prep', 5: 'prep', 25: 'prep',
+  28: 'prep', 29: 'prep', 30: 'prep', 33: 'prep', 34: 'prep',
+  6: 'op', 21: 'op', 22: 'op', 31: 'op', 13: 'op', 19: 'op',
+  7: 'acao', 8: 'acao', 18: 'acao',
+  9: 'aut', 10: 'aut', 32: 'aut', 23: 'aut', 12: 'aut',
+  14: 'agen', 20: 'agen', 26: 'agen'
+} %}
+{% set _sit_nome = {'prep': 'Preparando', 'op': 'Na operadora', 'acao': 'Precisa de ação',
+                    'aut': 'Autorizada', 'agen': 'Agendada', 'fim': 'Encerrada'} %}
+{% set _ajuda = {
+  1: 'Pedido chegou; ainda não foi conferido.',
+  4: 'Equipe junta os documentos do paciente para mandar à operadora.',
+  38: 'Paciente aguarda córnea na fila de transplante.',
+  5: 'Pré-autorização pedida antes do envio completo.',
+  25: 'Falta exame do paciente para seguir.',
+  28: 'OPME em cotação com fornecedores.',
+  29: 'Cotação pronta; segue para validação.',
+  30: 'OPME sendo validada antes do envio.',
+  6: 'Guia enviada; a operadora está analisando.',
+  7: 'A operadora devolveu: falta algo para seguir. Resolva e devolva.',
+  8: 'A operadora fez exigência formal. Atenda dentro do prazo.',
+  21: 'A pendência foi resolvida e a guia voltou à operadora.',
+  22: 'Aguardando a resposta da Unimed.',
+  13: 'Autorização venceu; pedida de novo.',
+  19: 'A operadora revalidou a autorização.',
+  9: 'Operadora autorizou; falta liberar para agendar.',
+  10: 'Operadora autorizou só parte dos itens.',
+  23: 'Particular: aguardando o pagamento.',
+  12: 'Pronta para marcar a cirurgia.',
+  14: 'Cirurgia marcada no mapa.',
+  20: 'Cirurgia confirmada com o paciente.',
+  18: 'Paciente faltou; precisa remarcar ou encerrar.',
+  26: 'Aguardando vaga para marcar.',
+  15: 'Cirurgia feita.', 16: 'Cirurgia cancelada.', 11: 'A operadora negou.',
+  24: 'Paciente desistiu.', 17: 'A cirurgia não vai acontecer.',
+  37: 'A guia segue por outro sistema.'
+} %}
+{% set _vivas, _fim = [], [] %}
+{% for f in fases %}
+  {% for e in f.etapas %}
+    {% if f.slug == 'encerradas' %}{% set _ = _fim.append(e) %}{% else %}{% set _ = _vivas.append(e) %}{% endif %}
+  {% endfor %}
+{% endfor %}
+{% set _n_zeradas = namespace(n=0, fim=0, fim_aberta=false) %}
+{% for e in _vivas %}{% if not status_counts.get(e.StatusID, 0) %}{% set _n_zeradas.n = _n_zeradas.n + 1 %}{% endif %}{% endfor %}
+{% for e in _fim %}{% set _n_zeradas.fim = _n_zeradas.fim + status_counts.get(e.StatusID, 0) %}{% if e.StatusID == status_id %}{% set _n_zeradas.fim_aberta = true %}{% endif %}{% endfor %}
+
+{% macro _etapa(e, sit, sit_nome, ajuda, base, filtros_qs) %}
+  {% set _c = status_counts.get(e.StatusID, 0) %}
+  <a class="tab etapa etapa--{{ sit }} {% if e.StatusID == status_id %}is-active{% endif %} {% if not _c %}is-vazia{% endif %}"
+     href="{{ base }}status_id={{ e.StatusID }}&view={{ view }}{{ filtros_qs }}"
+     data-status="{{ e.StatusID }}" data-status-name="{{ e.StatusNome }}"
+     title="{{ sit_nome[sit] }}{% if ajuda.get(e.StatusID) %} — {{ ajuda[e.StatusID] }}{% endif %}"
+     {% if e.StatusID == status_id %}aria-current="page"{% endif %}>
+    <span class="etapa__bola" aria-hidden="true"></span>
+    <span class="etapa__nome">{{ e.StatusNome }}</span>
+    <span class="tab__n etapa__n">{{ _c }}</span>
+  </a>
+{% endmacro %}
+
+<aside class="etapas-lado mostra-zeradas" aria-label="Etapas da guia">
+  <p class="etapas-lado__cap">Caminho da guia</p>
+  <nav class="etapas-lado__trilha" id="etapasTrilha">
+    {% for e in _vivas %}{{ _etapa(e, _sit.get(e.StatusID, 'prep'), _sit_nome, _ajuda, base, filtros_qs) }}{% endfor %}
+  </nav>
+  {% if _fim %}
+  <details class="etapas-lado__fim" open>
+    <summary>Encerradas <span class="etapa__n">{{ _n_zeradas.fim }}</span></summary>
+    <nav class="etapas-lado__trilha">
+      {% for e in _fim %}{{ _etapa(e, 'fim', _sit_nome, _ajuda, base, filtros_qs) }}{% endfor %}
+    </nav>
+  </details>
+  {% endif %}
+</aside>
+
+{# Barra por situação + etapa aberta, no topo da coluna da direita. #}
+{% set _tot = namespace(prep=0, op=0, acao=0, aut=0, agen=0, fim=0, todas=0, nome='', sit='prep') %}
+{% for e in _vivas %}
+  {% set _k = _sit.get(e.StatusID, 'prep') %}{% set _c = status_counts.get(e.StatusID, 0) %}
+  {% if _k == 'prep' %}{% set _tot.prep = _tot.prep + _c %}{% elif _k == 'op' %}{% set _tot.op = _tot.op + _c %}{% elif _k == 'acao' %}{% set _tot.acao = _tot.acao + _c %}{% elif _k == 'aut' %}{% set _tot.aut = _tot.aut + _c %}{% else %}{% set _tot.agen = _tot.agen + _c %}{% endif %}
+  {% if e.StatusID == status_id %}{% set _tot.nome = e.StatusNome %}{% set _tot.sit = _k %}{% endif %}
+{% endfor %}
+{% for e in _fim %}{% if e.StatusID == status_id %}{% set _tot.nome = e.StatusNome %}{% set _tot.sit = 'fim' %}{% endif %}{% endfor %}
+{% set _tot.fim = _n_zeradas.fim %}
+{% set _tot.todas = _tot.prep + _tot.op + _tot.acao + _tot.aut + _tot.agen + _tot.fim %}
+{% set _por_sit = [('prep', _tot.prep), ('op', _tot.op), ('acao', _tot.acao), ('aut', _tot.aut), ('agen', _tot.agen), ('fim', _tot.fim)] %}
+{# O que cada situação soma: etapas e quantas guias em cada (o "?" da legenda). #}
+{% set _det = {'prep': [], 'op': [], 'acao': [], 'aut': [], 'agen': [], 'fim': []} %}
+{% for e in _vivas %}{% set _ = _det[_sit.get(e.StatusID, 'prep')].append(e) %}{% endfor %}
+{% for e in _fim %}{% set _ = _det['fim'].append(e) %}{% endfor %}
+<section class="fluxo-resumo" aria-label="Guias por situação">
+  <div class="fluxo-resumo__cab">
+    <span class="fluxo-resumo__tit">Guias por situação</span>
+    <span><strong>{{ _tot.todas }}</strong> guias</span>
+  </div>
+  {% if _tot.todas %}
+  <div class="fluxo-barra" role="img"
+       aria-label="{% for k, n in _por_sit %}{{ n }} {{ _sit_nome[k]|lower }}{{ ', ' if not loop.last }}{% endfor %}">
+    {% for k, n in _por_sit %}{% if n %}<span class="fluxo-barra__seg sit--{{ k }}" style="flex-grow: {{ n }}" title="{{ _sit_nome[k] }}: {{ n }}"></span>{% endif %}{% endfor %}
+  </div>
+  {% endif %}
+  <div class="fluxo-legenda">
+    {% for k, n in _por_sit %}
+    <span class="fluxo-legenda__item{% if not n %} is-zero{% endif %}"><i class="sit-bola sit--{{ k }}" aria-hidden="true"></i><strong>{{ n }}</strong> <span>{{ _sit_nome[k]|lower }}</span>
+      <button type="button" class="fluxo-ajuda" aria-expanded="false" aria-controls="fluxoDet-{{ k }}"
+              title="O que entra em {{ _sit_nome[k]|lower }}" aria-label="O que entra em {{ _sit_nome[k]|lower }}">?</button>
+      <span class="fluxo-det" id="fluxoDet-{{ k }}" role="dialog" aria-label="{{ _sit_nome[k] }}: etapas somadas" hidden>
+        <span class="fluxo-det__tit">{{ _sit_nome[k] }} soma {{ n }} guia{{ 's' if n != 1 }} destas etapas:</span>
+        {% for e in _det[k] %}
+        <a class="fluxo-det__linha{% if not status_counts.get(e.StatusID, 0) %} is-zero{% endif %}"
+           href="{{ base }}status_id={{ e.StatusID }}&view={{ view }}{{ filtros_qs }}">
+          <span>{{ e.StatusNome }}</span><strong>{{ status_counts.get(e.StatusID, 0) }}</strong></a>
+        {% else %}
+        <span class="fluxo-det__vazio">Nenhuma etapa liberada para o seu perfil.</span>
+        {% endfor %}
+      </span>
+    </span>
+    {% endfor %}
+  </div>
+</section>
+{% if _tot.nome %}
+<div class="fluxo-etapa sit-borda--{{ _tot.sit }}">
+  <span class="fluxo-etapa__nome">{{ _tot.nome }} <span class="fluxo-etapa__n">· {{ status_counts.get(status_id, 0) }} guia{{ 's' if status_counts.get(status_id, 0) != 1 }}</span></span>
+  <span class="fluxo-etapa__sit"><i class="sit-bola sit--{{ _tot.sit }}" aria-hidden="true"></i>{{ _sit_nome[_tot.sit] }}</span>
+  {% if _ajuda.get(status_id) %}<span class="fluxo-etapa__ajuda">{{ _ajuda[status_id] }}</span>{% endif %}
+</div>
+{% endif %}
+{% include "partials/fluxo_ajuda.html" %}

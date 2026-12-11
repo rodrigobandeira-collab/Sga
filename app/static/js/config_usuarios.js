@@ -122,11 +122,14 @@ function abrirAba(id) {
 // =========================================================
 // 🔹 Modal de Usuário
 // =========================================================
-// Usuários agora são só locais (login + senha do SGA): sem acesso por domínio
+// Usuários agora são só locais (login + senha do SGI): sem acesso por domínio
 // (AD) e sem marcas por usuário — as marcas vêm do perfil no login. As marcas
 // que um usuário já tinha continuam gravadas: o editar guarda e o salvar
 // reenvia, porque o backend apaga e regrava usuario_marcas a cada PUT.
 let marcasUsuarioAtuais = [];
+function marcarAreasUsuario(marcas) {
+    document.querySelectorAll("input[name='areaUsuario']").forEach(c => { c.checked = marcas.includes(c.value); });
+}
 
 function toggleLoginTipoUsuario() {
     const senhaInput = document.getElementById("senhaUsuario");
@@ -154,6 +157,7 @@ function abrirModalUsuario() {
     document.getElementById("tituloModalUsuario").innerText = "Novo usuário";
     document.getElementById("senhaUsuario").dataset.tinhaSenha = "0";
     marcasUsuarioAtuais = [];
+    marcarAreasUsuario(["MAX DAY OFTALMO"]);   // usuário novo: oftalmologia, como sempre foi
     toggleLoginTipoUsuario();
     // Formulário limpo: o login volta a ser sugerido pelo nome.
     if (window.__loginSugeridoReiniciar) window.__loginSugeridoReiniciar(false);
@@ -213,6 +217,8 @@ async function editarUsuario(id) {
         document.getElementById("senhaUsuario").value = "";
         document.getElementById("senhaUsuario").dataset.tinhaSenha = u.TemLocal ? "1" : "0";
         marcasUsuarioAtuais = Array.isArray(data.marcas) ? data.marcas : [];
+        // Sem marca gravada o login assume MAX DAY OFTALMO: a tela mostra o mesmo.
+        marcarAreasUsuario(marcasUsuarioAtuais.length ? marcasUsuarioAtuais : ["MAX DAY OFTALMO"]);
         toggleLoginTipoUsuario();
 
         // Edição: o login existente manda, e corrigir o nome não pode trocá-lo.
@@ -236,7 +242,11 @@ async function salvarUsuario(e) {
     const email = document.getElementById("emailUsuario").value;
     const telefone = document.getElementById("telefoneUsuario").value;
     const perfil = document.getElementById("perfilUsuario").value;
-    const marcas = marcasUsuarioAtuais;
+    // Áreas de cirurgia saem dos checkboxes; as outras marcas (SUS etc.) ficam como estavam.
+    const AREAS = ["MAX DAY OFTALMO", "MAX DAY HOSPITAL"];
+    const areas = [...document.querySelectorAll("input[name='areaUsuario']:checked")].map(c => c.value);
+    if (!areas.length) return alert("Marque ao menos uma área de cirurgia (Oftalmologia ou Cirurgia geral).");
+    const marcas = [...new Set(marcasUsuarioAtuais.filter(m => !AREAS.includes(m)).concat(areas))];
     const temAD = false;
     const temLocal = true;
     const login = document.getElementById("loginUsuario").value.trim();

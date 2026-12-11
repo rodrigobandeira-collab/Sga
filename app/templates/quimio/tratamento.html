@@ -1,6 +1,6 @@
 {% extends "base_sga.html" %}
 {% set active = 'quimio' %}
-{% block title %}{{ t.PacienteNome or t.Codigo }} · Quimio Ocular · SGA Max Day{% endblock %}
+{% block title %}{{ t.PacienteNome or t.Codigo }} · Quimio Ocular · SGI Saúde Integrada{% endblock %}
 
 {# Tela de um tratamento: régua das aplicações, aplicações agrupadas por guia
    (cada guia com o card da Autorização — mesmo parcial, mesmos botões, mesmo
@@ -10,13 +10,13 @@
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/quimio.css', v='20261001a') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/quimio-lista.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/quimio-tratamento.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/quimio-tratamento.css', v='20261204b') }}">
 {# Os modais incluídos no fim da página (anexos, status, desfazer, auditoria,
    vínculos, comentários) só ficam ESCONDIDOS por causa destes arquivos: é o CSS
    deles que traz o display:none e o posicionamento. Sem estes links eles
    apareciam abertos e crus no pé da tela. #}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-comentarios.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css', v='20261210g') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css', v='20260929b') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-desfazer.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
@@ -60,13 +60,66 @@
     </div>
     <div class="qt-quem__acoes">
       <a class="btn" href="{{ url_for('quimio.index') }}">← Tratamentos</a>
+      {% if t.Situacao == 'ativo' %}
       {% if resumo.faltam_solicitar %}{% set _pedir_id = 'qtPedirTopo' %}{% include 'quimio/_pedir.html' %}{% endif %}
+      {% if pode_excluir %}
+      <button type="button" class="link-btn qt-cancelar js-qt-excluir" data-codigo="{{ t.Codigo }}"
+              title="Sem guia nenhuma: pode ser apagado">Excluir tratamento</button>
+      {% else %}
+      <button type="button" class="link-btn qt-cancelar js-qt-cancelar-trat" data-codigo="{{ t.Codigo }}"
+              title="Cancela as sessões que não aconteceram; a guia sem sessão vai para Cirurgia Cancelada">Cancelar tratamento</button>
+      {% endif %}
+      {% endif %}
     </div>
   </div>
 </header>
 {% endblock %}
 
 {% block content %}
+{% if t.Situacao != 'ativo' %}
+<div class="qt-encerrado" role="status">
+  <strong>{{ 'Tratamento juntado em outro' if t.Situacao == 'unificado' else 'Tratamento cancelado' }}</strong>
+  {% if t.CanceladoEm %} em {{ t.CanceladoEm.strftime('%d/%m/%Y %H:%M') }}{% endif %}{% if t.CanceladoPor %} por {{ t.CanceladoPor }}{% endif %}{% if t.MotivoCancelamento %}: {{ t.MotivoCancelamento }}{% endif %}.
+  {% if t.Situacao == 'unificado' and t.MotivoCancelamento and t.MotivoCancelamento.startswith('Juntado em ') %}
+  <a href="{{ url_for('quimio.tratamento', codigo=t.MotivoCancelamento[11:]) }}">Abrir {{ t.MotivoCancelamento[11:] }}</a>
+  {% endif %}
+  Ele não aparece mais na lista da Quimio.
+</div>
+{% endif %}
+
+{# ------------------------------------------------- outros tratamentos do paciente #}
+{% if outros %}
+{% set _dups = outros|selectattr('aberto')|selectattr('mesmo_olho')|selectattr('mesmo_proc')|list %}
+<section class="qt-dup{% if _dups and resumo.realizadas < resumo.previstas %} is-alerta{% endif %}" id="qtDuplicidade" aria-label="Outros tratamentos do paciente">
+  <div class="qt-dup__topo">
+    <strong>{% if _dups and resumo.realizadas < resumo.previstas %}Possível duplicidade{% else %}Outros tratamentos deste paciente{% endif %}</strong>
+    <span class="qt-fraco">Se o mesmo bloco foi aberto duas vezes, junte as guias num tratamento só — nenhuma guia se perde.
+      Baixas ("feitas antes do sistema") repetidas ficam canceladas.</span>
+  </div>
+  <ul class="qt-dup__lista">
+    {% for o in outros %}
+    <li class="qt-dup__item">
+      <a class="qt-mono" href="{{ url_for('quimio.tratamento', codigo=o.Codigo) }}">{{ o.Codigo }}</a>
+      <span class="qt-ciclo">Ciclo {{ o.Ciclo or 1 }}</span>
+      {% if o.Olho %}<span class="qt-olho">{{ o.Olho }}</span>{% endif %}
+      <span class="qt-dup__proc" title="{{ o.ProcedimentoNome or '' }}">{{ o.Medicamento or o.ProcedimentoNome or '—' }}</span>
+      <span class="qt-fraco">{{ o.resumo.realizadas }} de {{ o.resumo.previstas }} realizadas · criado {{ o.CriadoEm.strftime('%d/%m/%Y') }}{% if o.PacienteID != t.PacienteID %} · pront. {{ o.PacienteID }}{% endif %}</span>
+      {% if o.aberto and o.mesmo_olho and o.mesmo_proc %}<span class="ql-dup">em andamento no mesmo olho</span>{% endif %}
+      <span class="qt-espaco"></span>
+      {% if not (o.Olho and t.Olho and o.Olho != t.Olho) %}
+      <button type="button" class="btn btn--sm js-qt-juntar" data-origem="{{ o.Codigo }}" data-destino="{{ t.Codigo }}"
+              title="As guias de {{ o.Codigo }} passam para este tratamento; {{ o.Codigo }} sai da lista">Trazer para este</button>
+      <button type="button" class="btn btn--sm js-qt-juntar" data-origem="{{ t.Codigo }}" data-destino="{{ o.Codigo }}"
+              title="As guias deste tratamento passam para {{ o.Codigo }}; este sai da lista">Levar para {{ o.Codigo }}</button>
+      {% else %}
+      <span class="qt-fraco">outro olho</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {# ---------------------------------------------------------------- régua #}
 <section class="qt-regua-caixa">
   <div class="qt-regua-topo">
@@ -221,13 +274,9 @@
           {% if o.cancelado %}
             <span class="chip chip--muted">cancelado</span>
           {% elif o.CreditoID %}
-            <span class="chip chip--{{ o.tom }}">Crédito #{{ o.CreditoID }} · {{ o.CreditoStatus }}</span>
-          {% elif 'Orcamentos' in modulos or 'Creditos' in modulos %}
-            <form method="post" action="/orcamento/{{ o.NumeroMV }}/credito">
-              <button class="btn btn--sm btn--ok" type="submit">Gerar crédito</button>
-            </form>
+            <span class="chip chip--{{ o.tom }}">{{ 'Pago' if o.CreditoStatus == 'Pago' else 'Pagamento ' ~ o.CreditoStatus|lower }}</span>
           {% else %}
-            <span class="chip chip--muted">sem crédito</span>
+            <span class="chip chip--muted" title="O paciente paga na tesouraria informando o nº {{ o.NumeroMV }}">aguardando pagamento</span>
           {% endif %}
         </li>
         {% endfor %}
@@ -242,7 +291,7 @@
         <span class="qt-guia__bolas">{% for i in _baixadas %}<span class="ql-bola qt-bola is-realizada">{{ i.Ordem }}</span>{% endfor %}</span>
         <span class="qt-guia__txt">
           <strong>{{ _baixadas|length }} sess{{ 'ão realizada' if _baixadas|length == 1 else 'ões realizadas' }} antes do sistema</strong>
-          <span class="qt-fraco">baixa manual — não passam pela autorização no SGA</span>
+          <span class="qt-fraco">baixa manual — não passam pela autorização no SGI</span>
         </span>
         <span class="ql-selo is-realizada">Realizada</span>
       </div>
@@ -380,10 +429,10 @@
 <script src="{{ url_for('static', filename='js/autorizacao.js') }}"></script>
 <script src="{{ url_for('static', filename='js/modal-edicao.js', v='20261116a') }}"></script>
 <script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261019c') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js', v='20261210g') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261130b') }}"></script>
 <script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
-<script src="{{ url_for('static', filename='js/lembretes.js', v='20260930a') }}"></script>
-<script src="{{ url_for('static', filename='js/quimio.js', v='20261001a') }}" defer></script>
-<script src="{{ url_for('static', filename='js/quimio-tratamento.js', v='20261001b') }}" defer></script>
+<script src="{{ url_for('static', filename='js/lembretes.js', v='20261210a') }}"></script>
+<script src="{{ url_for('static', filename='js/quimio.js', v='20261204a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/quimio-tratamento.js', v='20261204a') }}" defer></script>
 {% endblock %}

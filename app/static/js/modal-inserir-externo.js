@@ -42,8 +42,12 @@
   // Mesmo formulário; muda o título, a numeração (I00001) e a origem.
   let tipo = "externa";
   window.abrirModalInserirInterna = function () { return window.abrirModalInserirExterno("interna"); };
+  const AREAS_USUARIO = () => (Array.isArray(window.SGI_AREAS_USUARIO) && window.SGI_AREAS_USUARIO.length
+    ? window.SGI_AREAS_USUARIO : ["oftalmo"]);
   window.abrirModalInserirExterno = async function (qual) {
     tipo = qual === "interna" ? "interna" : "externa";
+    // Só Cirurgia geral: o cadastro é a tela completa, não este modal (que é da oftalmologia).
+    if (!AREAS_USUARIO().includes("oftalmo")) { location.href = (window.SGA_URL||String)("/solicitacao/nova?tipo=" + tipo); return; }
     const modal = $("modal-inserir-externo");
     resetar();
     $("ext-titulo").textContent = tipo === "interna" ? "Nova solicitação interna" : "Nova solicitação externa";
@@ -63,9 +67,20 @@
       $("ext_codigo").textContent = d.proximo_id || "novo";
     } catch { $("ext_codigo").textContent = "novo"; }
 
-    // marca é fixa (MAX DAY OFTALMO), definida no HTML; garante o valor:
-    if ($("ext_marca")) $("ext_marca").value = "MAX DAY OFTALMO";
+    // Abre na primeira área do usuário (Configurações › Usuários › Áreas de
+    // cirurgia); com as duas, o seletor aparece e começa em Oftalmologia.
+    const areas = Array.isArray(window.SGA_AREAS) && window.SGA_AREAS.length ? window.SGA_AREAS : ["oftalmo"];
+    escolherArea(areas[0], true);
     $("ext_paciente_busca").focus();
+  };
+
+  // Na tela de nova solicitação o formulário fica aberto na página: troca externa/interna sem apagar o
+  // que foi preenchido (o número sai do servidor ao salvar, pela sequência do tipo).
+  let tipoEscolhido = true;   // no modal o botão já diz o tipo; na tela nova o usuário escolhe
+  window.definirTipoInserirExterno = function (qual) {
+    tipoEscolhido = qual === "interna" || qual === "externa";
+    tipo = qual === "interna" ? "interna" : "externa";
+    atualizarFalta();
   };
 
   window.fecharModalInserirExterno = function () {
@@ -89,7 +104,7 @@
       sel.hidden = false;
       sel.innerHTML = '<option value="">Escolha o médico</option>' + fixos.map((m, i) =>
         `<option value="${i}">${escapar(m.MedicoNome)}</option>`).join("");
-      sel.onchange = () => usar(fixos[sel.value] || null);
+      sel.onchange = () => { usar(fixos[sel.value] || null); atualizarFalta(); };
       usar(null);
     } else {
       if (sel) sel.hidden = true;
@@ -121,6 +136,7 @@
     $("ext_procedimentos").innerHTML = "";
     adicionarProcedimento();
     aplicarMedicosFixos();
+    atualizarFalta();
   }
 
   // ---------------------------------------------------------------- marcas
@@ -204,6 +220,17 @@
     fecharLista("ext_paciente_lista");
     $("ext_paciente_busca").value = "";
     avisarGuiasAbertas(p.PacienteID);
+    atualizarFalta();
+    $("ext_paciente_tel").value ? focarProximo() : $("ext_paciente_tel").focus();
+  }
+
+  // Depois do paciente, o cursor vai para o primeiro campo ainda vazio.
+  function focarProximo() {
+    const alvo = !$("ext_medico_cod").value
+      ? (($("ext_medico_sel") && !$("ext_medico_sel").hidden) ? $("ext_medico_sel") : $("ext_medico_busca"))
+      : !$("ext_convenio_cod").value ? $("ext_convenio_busca")
+      : document.querySelector("#ext_procedimentos .ext-proc-linha:not(.escolhido) input[type=text]");
+    if (alvo && !alvo.readOnly) alvo.focus();
   }
 
   /* O paciente já tem guia em andamento? Avisa ANTES de lançar outra. Era
@@ -256,6 +283,7 @@
     $("ext_paciente_busca_bloco").hidden = false;
     $("ext_cpf").value = ""; $("ext_paciente_busca").focus();
     $("ext_cpf_estado").textContent = "";
+    atualizarFalta();
   });
 
   // Ver cadastro completo do paciente no MV (só leitura)
@@ -332,6 +360,7 @@
       $("ext_medico_busca").value = it.MedicoNome;
       $("ext_medico_cod").value = it.MedicoCod || "";
       $("ext_medico_nome").value = it.MedicoNome || "";
+      atualizarFalta();
     },
   });
   autocomplete({
@@ -342,6 +371,7 @@
       $("ext_convenio_cod").value = it.ConvenioCod || "";
       $("ext_convenio_nome").value = it.ConvenioNome || "";
       ajustarAO();
+      atualizarFalta();
     },
   });
   // Mexeu no texto depois de escolher: a escolha deixa de valer, senão o
@@ -352,13 +382,59 @@
   });
 
   // ---------------------------------------------------------------- lateralidade
+  // ---------------------------------------------------------------- área
+  // Oftalmologia: MAX DAY OFTALMO, OD/OE/AO, procedimentos de olho.
+  // Cirurgia geral: MAX DAY HOSPITAL, Direito/Esquerdo/Bilateral/Não se aplica,
+  // procedimentos das outras especialidades (/buscar_procedimento?area=geral).
+  let area = "oftalmo";
+  const MARCA_AREA = { oftalmo: "MAX DAY OFTALMO", geral: "MAX DAY HOSPITAL" };
+  function escolherArea(nova, forcar) {
+    const permitidas = Array.isArray(window.SGA_AREAS) && window.SGA_AREAS.length ? window.SGA_AREAS : ["oftalmo"];
+    if (!permitidas.includes(nova)) nova = permitidas[0];
+    const mudou = forcar || nova !== area;
+    area = nova === "geral" ? "geral" : "oftalmo";
+    document.querySelectorAll("#modal-inserir-externo [data-area]").forEach((b) => {
+      b.setAttribute("aria-checked", b.dataset.area === area ? "true" : "false");
+    });
+    if ($("ext_marca")) $("ext_marca").value = MARCA_AREA[area];
+    if ($("ext_marca_lbl")) $("ext_marca_lbl").textContent = MARCA_AREA[area];
+    $("ext_lados_olho").hidden = area !== "oftalmo";
+    $("ext_lados_geral").hidden = area !== "geral";
+    // Oftalmologia pergunta o olho; cirurgia geral, o lado do corpo.
+    $("ext_lat_rot").textContent = area === "geral" ? "Lado da cirurgia *" : "Olho *";
+    if (mudou) {
+      marcarLado("");
+      // O procedimento escolhido era da outra área: recomeça a lista.
+      $("ext_procedimentos").innerHTML = "";
+      adicionarProcedimento();
+    }
+  }
+  document.querySelectorAll("#modal-inserir-externo [data-area]").forEach((b) => {
+    b.addEventListener("click", () => {
+      // Cirurgia geral tem a tela completa própria: quem tem as duas áreas troca para ela.
+      if (b.dataset.area === "geral" && AREAS_USUARIO().includes("geral")) {
+        location.href = (window.SGA_URL||String)("/solicitacao/nova?tipo=" + tipo);
+        return;
+      }
+      escolherArea(b.dataset.area);
+    });
+  });
+
   // Os botões OD/OE só escrevem no <select id="ext_lateralidade">, que é o
   // valor que o salvar lê.
+  const DICA_LADO = {
+    DIREITO: "Vai ao aviso do MV como lado D.",
+    ESQUERDO: "Vai ao aviso do MV como lado E.",
+    BILATERAL: "Os dois lados na mesma cirurgia (aviso do MV: B).",
+    "NAO SE APLICA": "Cirurgia sem lado (ex.: umbilical, linha média). Conta como informado.",
+  };
   function marcarLado(v) {
     $("ext_lateralidade").value = v || "";
     document.querySelectorAll("#modal-inserir-externo .ext-seg [data-lado]").forEach((b) => {
       b.setAttribute("aria-checked", b.dataset.lado === v ? "true" : "false");
     });
+    if ($("ext_lado_dica")) $("ext_lado_dica").textContent = DICA_LADO[v] || "";
+    atualizarFalta();
   }
   document.querySelectorAll("#modal-inserir-externo .ext-seg [data-lado]").forEach((b) => {
     b.addEventListener("click", () => marcarLado(b.dataset.lado));
@@ -375,8 +451,12 @@
   }
 
   // ---------------------------------------------------------------- procedimentos
+  /* Cada linha tem dois estados: buscando (o campo) e escolhido (um cartão
+     com o código e o nome inteiro, que quebra linha em vez de cortar).
+     "Trocar" volta ao campo. Os hidden _id/_nome seguem sendo o que o
+     salvar lê. */
   let procSeq = 0;
-  function adicionarProcedimento() {
+  function adicionarProcedimento(focar) {
     procSeq += 1;
     const i = procSeq;
     const linha = document.createElement("div");
@@ -387,24 +467,86 @@
          <input type="hidden" id="proc_${i}_id"><input type="hidden" id="proc_${i}_nome">
          <ul id="proc_${i}_lista" class="ext-opcoes"></ul>
        </div>
-       <button type="button" class="ext-proc-remover" title="Remover">&times;</button>`;
-    linha.querySelector(".ext-proc-remover").addEventListener("click", () => linha.remove());
+       <div class="ext-proc-card" hidden>
+         <span class="ext-proc-cod"></span>
+         <span class="ext-proc-nome"></span>
+         <button type="button" class="ext-link ext-proc-trocar">Trocar</button>
+       </div>
+       <button type="button" class="ext-proc-remover" title="Remover procedimento" aria-label="Remover procedimento">&times;</button>`;
+    const busca = linha.querySelector(`#proc_${i}_busca`);
+    const card = linha.querySelector(".ext-proc-card");
+    const limpar = () => {
+      $(`proc_${i}_id`).value = ""; $(`proc_${i}_nome`).value = "";
+      busca.value = ""; card.hidden = true; busca.parentElement.hidden = false;
+      linha.classList.remove("escolhido");
+      atualizarFalta();
+    };
+    linha.querySelector(".ext-proc-trocar").addEventListener("click", () => { limpar(); busca.focus(); });
+    linha.querySelector(".ext-proc-remover").addEventListener("click", () => {
+      // A única linha não some: fica vazia, pronta para outra busca.
+      if ($("ext_procedimentos").children.length > 1) { linha.remove(); atualizarFalta(); }
+      else { limpar(); busca.focus(); }
+    });
     $("ext_procedimentos").appendChild(linha);
     autocomplete({
-      input: `proc_${i}_busca`, lista: `proc_${i}_lista`, url: "/buscar_procedimento",
+      input: `proc_${i}_busca`, lista: `proc_${i}_lista`,
+      url: area === "geral" ? "/buscar_procedimento?area=geral" : "/buscar_procedimento",
       render: (it) => ({ texto: it.ProcedimentoNome, sub: "cód. " + it.ProcedimentoID }),
       onEscolher: (it) => {
-        $(`proc_${i}_busca`).value = `${it.ProcedimentoID} - ${it.ProcedimentoNome}`;
+        const repetido = [...document.querySelectorAll("#ext_procedimentos input[id$='_id']")]
+          .some((x) => x.id !== `proc_${i}_id` && x.value && x.value === String(it.ProcedimentoID));
+        if (repetido) {
+          avisar("Este procedimento já está na lista. Para operar os dois lados, use uma linha só com o lado " +
+                 (area === "geral" ? "Bilateral." : "AO."));
+          busca.value = "";
+          return;
+        }
         $(`proc_${i}_id`).value = it.ProcedimentoID || "";
         $(`proc_${i}_nome`).value = it.ProcedimentoNome || "";
+        busca.value = `${it.ProcedimentoID} - ${it.ProcedimentoNome}`;
+        card.querySelector(".ext-proc-cod").textContent = it.ProcedimentoID || "";
+        card.querySelector(".ext-proc-nome").textContent = it.ProcedimentoNome || "";
+        card.hidden = false; busca.parentElement.hidden = true;
+        linha.classList.add("escolhido");
+        atualizarFalta();
       },
     });
+    if (focar === true) busca.focus();
   }
-  $("ext_add_proc").addEventListener("click", adicionarProcedimento);
+  $("ext_add_proc").addEventListener("click", () => {
+    // Já existe uma linha vazia: vai para ela em vez de criar outra.
+    const vazia = document.querySelector("#ext_procedimentos .ext-proc-linha:not(.escolhido) input[type=text]");
+    if (vazia) { vazia.focus(); return; }
+    adicionarProcedimento(true);
+  });
+
+  // ---------------------------------------------------------------- o que falta
+  // O rodapé diz, ao vivo, o que ainda impede o salvar — em vez de só
+  // descobrir no clique, um alerta por vez.
+  function faltando() {
+    const f = [];
+    if (!tipoEscolhido) f.push("externa ou interna");
+    if (!paciente || !paciente.id) f.push("paciente");
+    else if (soDigitos($("ext_paciente_tel").value).length < 8) f.push("telefone");
+    if (!$("ext_medico_cod").value) f.push("médico");
+    if (!$("ext_convenio_cod").value) f.push("convênio");
+    if (!document.querySelector("#ext_procedimentos .ext-proc-linha.escolhido")) f.push("procedimento");
+    if (!$("ext_lateralidade").value) f.push(area === "geral" ? "lado" : "olho");
+    return f;
+  }
+  function atualizarFalta() {
+    const el = $("ext_falta");
+    if (!el) return;
+    const f = faltando();
+    el.classList.toggle("pronto", !f.length);
+    el.textContent = f.length ? "Falta: " + f.join(", ") : "✓ Pronto para salvar";
+  }
+  ["input", "change"].forEach((ev) => $("form-inserir-externo").addEventListener(ev, atualizarFalta));
 
   // ---------------------------------------------------------------- submit
   $("form-inserir-externo").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (!tipoEscolhido) { avisar("Escolha se a solicitação é externa ou interna."); return; }
     if (!paciente || !paciente.id) { avisar("Confirme o paciente pelo CPF ou pelo nome."); return; }
     if (soDigitos($("ext_paciente_tel").value).length < 8) {
       avisar("Telefone do paciente é obrigatório.");
@@ -426,7 +568,7 @@
     }
     if (!$("ext_lateralidade").value) {
       avisar("Informe a lateralidade.");
-      document.querySelector("#modal-inserir-externo .ext-seg [data-lado]").focus();
+      document.querySelector(`#${area === "geral" ? "ext_lados_geral" : "ext_lados_olho"} [data-lado]`).focus();
       return;
     }
 
@@ -464,6 +606,7 @@
       const j = await r.json();
       if (j.sucesso) {
         avisar(`Solicitação ${j.SolicitacaoID || ""} inserida com sucesso!`);
+        if (typeof window.SGI_APOS_INSERIR === "function") { window.SGI_APOS_INSERIR(j); return; }
         fecharModalInserirExterno();
         location.reload();
       } else {
@@ -489,7 +632,7 @@
       if (termo.length < 2) { fecharLista(lista); return; }
       timer = setTimeout(async () => {
         try {
-          const r = await fetch(`${url}?q=${encodeURIComponent(termo)}`);
+          const r = await fetch(`${url}${url.includes("?") ? "&" : "?"}q=${encodeURIComponent(termo)}`);
           const dados = await r.json();
           mostrarLista(lista, dados, onEscolher, render,
                        aoVazio ? () => aoVazio(termo) : null);

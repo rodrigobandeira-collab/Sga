@@ -488,3 +488,91 @@
 /* "Verificando páginas…": o botão aparece desde já, apagado, enquanto a
    contagem volta do servidor. Some sozinho se o PDF tiver uma página só. */
 .anx-sep-btn.is-checando { opacity: .55; cursor: default; font-style: italic; }
+
+/* ---------- indicar qual anexo já enviado é o documento (ou o tipo de um anexo) ---------- */
+.anx-obrig-item { flex-wrap: wrap; }
+.anx-obrig-acoes { display: flex; gap: 6px; }
+.anx-obrig-indicar { border: 1px solid #c9a24d; background: #fff; color: #7a4e00; border-radius: 7px;
+  font-size: 12px; font-weight: 600; padding: 4px 10px; cursor: pointer; }
+.anx-obrig-indicar:hover { background: #fdf1d8; }
+.anx-indicar { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.anx-indicar select { flex: 1 1 160px; min-width: 0; font-size: 12px; padding: 4px 6px; border: 1px solid #c8ccd2; border-radius: 6px; background: #fff; }
+.anx-indicar-ok, .anx-tipo-item-ok { border: 0; background: #416180; color: #fff; border-radius: 7px;
+  font-size: 12px; font-weight: 600; padding: 5px 10px; cursor: pointer; }
+.anx-indicar-ok:disabled, .anx-tipo-item-ok:disabled { opacity: .6; cursor: default; }
+.anx-indicar-msg { flex: 1 1 100%; font-size: 11.5px; color: #b3261e; }
+.anx-indicar-msg:empty { display: none; }
+
+/* ---------- documentos da guia: um lugar por tipo (arrastar em cima / Anexar) ---------- */
+.anx-obrig { background: #f7f9fc; border-color: #dfe5ee; }
+.anx-obrig--falta { background: #fdf7ea; border-color: #efd9a8; }
+.anx-obrig-tit { color: #3d4f63; }
+.anx-obrig--falta .anx-obrig-tit { color: #9a6300; }
+.anx-obrig-cont--neutro { background: #e8edf3; color: #4a5a6b; }
+.anx-obrig-dica { font-size: 11.5px; color: #6b7480; margin: -2px 0 6px; }
+.anx-obrig-regra { margin-top: 6px; font-size: 12px; font-weight: 600; color: #7a4e00; }
+.anx-obrig-lista { max-height: 240px; }
+.anx-doc { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  padding: 6px 6px; margin: 0 -6px; border-radius: 8px; border-top: 1px solid rgba(61,79,99,.08);
+  transition: background .12s, box-shadow .12s; }
+.anx-doc .anx-indicar { grid-column: 1 / -1; }
+.anx-doc-ico { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; background: #e8edf3; color: #6b7480; }
+.anx-doc.is-ok .anx-doc-ico { background: #dcefe3; color: #1e7a4c; }
+.anx-doc.is-falta .anx-doc-ico { background: #fdeceb; color: #b3261e; }
+.anx-doc-txt { display: flex; flex-direction: column; min-width: 0; }
+.anx-doc-nome { font-weight: 600; font-size: 12.5px; color: #1d1f20; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anx-doc-tag { font-size: 10px; font-weight: 700; color: #9a6300; background: #f6dfae; border-radius: 999px; padding: 1px 6px; margin-left: 4px; vertical-align: 1px; }
+.anx-doc-qtd { align-self: flex-start; border: 0; background: none; padding: 0; font-size: 11.5px; color: #1e7a4c; cursor: pointer; text-decoration: underline dotted; }
+.anx-doc-falta { font-size: 11.5px; color: #b3261e; }
+.anx-doc-vazio { font-size: 11.5px; color: #8a929c; }
+.anx-doc.is-sobre { background: #eef6ff; box-shadow: inset 0 0 0 2px #6b8fd4; }
+.anx-doc.is-sobre .anx-doc-ico { background: #416180; color: #fff; }
+.anx-tipo.is-sugerido { border-color: #6b8fd4; background: #f4f8ff; }
+
+/* PDF de várias páginas anexado num documento: pergunta se é tudo aquele documento */
+.anx-stage-pergunta { margin: 0 0 6px; padding: 7px 10px; font-size: 12.5px; color: #7a4e00; background: #fdf1d8; border: 1px solid #efd9a8; border-radius: 8px; }
+.anx-sep-btn.is-destaque:not(.is-ativo) { background: #fff7e6; border-color: #c9a24d; color: #7a4e00; box-shadow: 0 0 0 2px #f6dfae; }
+/* separar PDF: ver a página ao lado e aplicar um documento a todas */
+.anx-pg-ver { border: 1px solid #d4d9e1; background: #fff; color: #416180; border-radius: 6px; font-size: 11.5px; font-weight: 700;
+  padding: 4px 6px; cursor: pointer; white-space: nowrap; }
+.anx-pg-ver:hover { background: #eef6ff; }
+.anx-pg.is-vendo .anx-pg-ver { background: #416180; color: #fff; border-color: #416180; }
+.anx-pg.is-vendo { background: #f4f8ff; border-radius: 6px; }
+.anx-sep-todas { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #5d5d60; margin: 2px 0 6px; }
+.anx-sep-todas select { flex: 1 1 auto; min-width: 0; font-size: 12px; padding: 3px 6px; border: 1px solid #d4d4d7; border-radius: 6px; background: #fff; }
+.anx-visu-area iframe { width: 100%; height: 100%; border: 0; }
+
+/* Documentos da guia (coluna estreita): nome inteiro, sem barra de rolagem própria — quem rola é a coluna */
+.anx-obrig { margin: 0 0 12px; padding: 12px 12px 6px; border-radius: 10px; }
+.anx-obrig-tit { flex-wrap: wrap; row-gap: 4px; line-height: 1.25; }
+.anx-obrig-cont { white-space: nowrap; }
+.anx-obrig-lista { max-height: none; overflow: visible; padding-right: 0; }
+.anx-doc { grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 4px 10px; padding: 8px 6px; }
+.anx-doc-ico { margin-top: 1px; }
+.anx-doc-nome { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; overflow-wrap: anywhere; }
+.anx-doc-tag { display: inline-block; margin: 2px 0 0; }
+.anx-doc-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 1px; }
+.anx-doc .anx-obrig-acoes { align-self: center; }
+.anx-doc .anx-obrig-anexar { padding: 4px 10px; font-size: 12px; white-space: nowrap; }
+.anx-doc .anx-obrig-indicar { border: 0; background: none; padding: 0; font-size: 11.5px; font-weight: 600;
+  color: #416180; text-decoration: underline dotted; cursor: pointer; border-radius: 0; }
+.anx-doc .anx-obrig-indicar:hover { background: none; color: #2c4a66; }
+.anx-coluna { scrollbar-width: thin; scrollbar-color: #c7ced8 transparent; overflow-x: hidden; }
+.anx-coluna::-webkit-scrollbar { width: 8px; }
+.anx-coluna::-webkit-scrollbar-thumb { background: #c7ced8; border-radius: 8px; }
+.anx-coluna::-webkit-scrollbar-track { background: transparent; }
+
+/* "Adicionar vários arquivos": botão largo com ícone, no lugar do retângulo tracejado com texto corrido */
+.anx-solta { flex-direction: row; align-items: center; gap: 12px; padding: 11px 14px; text-align: left;
+  background: linear-gradient(180deg, #fbfcfe, #f3f6fb); border: 1.5px dashed #b9c6d8; border-radius: 12px; }
+.anx-solta:hover { border-color: #416180; border-style: solid; background: #eef4fb; box-shadow: 0 2px 8px rgba(65,97,128,.12); }
+.anx-solta:focus-within { outline: 2px solid #6b8fd4; outline-offset: 2px; }
+.anx-solta-ico { flex: 0 0 38px; height: 38px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
+  background: #416180; color: #fff; font-size: 16px; box-shadow: 0 2px 6px rgba(65,97,128,.25); transition: transform .12s; }
+.anx-solta:hover .anx-solta-ico { transform: translateY(-1px); }
+.anx-solta-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.anx-solta-titulo { font-size: 13px; font-weight: 700; color: #2c4a66; }
+.anx-solta-dica { font-size: 11px; color: #6b7480; line-height: 1.3; }
+.anx-solta.is-sobre { border-style: solid; border-color: #416180; background: #e6effa; }
+.anx-solta.is-sobre .anx-solta-ico { background: #2c4a66; }

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Classificar Solicitações · SGA Max Day{% endblock %}
+{% block title %}Classificar Solicitações · SGI Saúde Integrada{% endblock %}
 
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/solicitacao.css') }}">
@@ -33,7 +33,7 @@
                 <span class="badge-proc">{{ c.Procedimentos|length }}</span>
             </div>
             <p><span class="highlight">Solicitação:</span> {{ c.SolicitacaoID }}</p>
-            <p><span class="highlight">Prontuário:</span> {{ c.PacienteID }}</p>
+            <p><span class="highlight">Prontuário:</span> {{ c.PacienteID or 'sem cadastro' }}</p>
             <p><span class="highlight">Lateralidade:</span> {{ c.Lateralidade }}</p>
             <p><span class="highlight">Procedimentos:</span></p>
             <ul><small>{% for p in c.Procedimentos %}<li>{{ p }}</li>{% endfor %}</small></ul>

@@ -23,7 +23,9 @@
      ('Fluxo das solicitações', [('fluxo', 'Status e transições', none), ('etapas', 'Etapas por tela', none),
                                  ('menus', 'Menus e telas', none),
                                  ('tempos', 'Tempos e alertas', url_for('configuracoes.tempos_alertas')),
-                                 ('numeros_operadora', 'Nº da operadora', url_for('configuracoes.numeros_operadora'))])
+                                 ('numeros_operadora', 'Nº da operadora', url_for('configuracoes.numeros_operadora'))]),
+     ('Integrações', [('integracoes', 'Convênios e portais', '/configuracoes/integracoes'),
+                      ('sr_procedimentos', 'Saúde Recife: procedimentos', '/sauderecife/procedimentos')])
    ] %}
 {# Só onde há MV de homologação configurado — igual à seção, senão o menu
    ofereceria uma porta para uma sala que não existe. #}

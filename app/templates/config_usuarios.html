@@ -1,9 +1,9 @@
 {% extends "base_sga.html" %}
 {% set active = 'configuracoes' %}
-{% block title %}Configurações · SGA Max Day{% endblock %}
+{% block title %}Configurações · SGI Saúde Integrada{% endblock %}
 
 {# Estava na casca antiga (base.html), com fonte e cores próprias. Agora usa a
-   do SGA; config_usuarios.css segue desenhando os componentes que só existem
+   do SGI; config_usuarios.css segue desenhando os componentes que só existem
    aqui, e sga-config.css traz o resto para o padrão das outras telas. #}
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/config_usuarios.css') }}">
@@ -71,7 +71,7 @@
   <!-- ABA: USUÁRIOS -->
   <!-- ====================== -->
   <div id="usuarios" class="aba active" role="tabpanel" tabindex="0" aria-labelledby="tab-usuarios">
-    {# Barra de filtros fora do cartão, como nas outras telas do SGA. Os ids
+    {# Barra de filtros fora do cartão, como nas outras telas do SGI. Os ids
        são os que filtrarUsuarios() lê. #}
     <div class="cfg-barra">
       <input type="search" id="searchUsuarios" class="config-search-input cfg-barra__busca"
@@ -579,7 +579,7 @@
   <div class="modal-content">
     <button class="close" type="button" aria-label="Fechar" onclick="fecharModalUsuario()">&times;</button>
     <h2 id="tituloModalUsuario">Novo usuário</h2>
-    <p class="modal-subtitle">Todo acesso é local: login e senha do SGA. As marcas vêm do perfil.</p>
+    <p class="modal-subtitle">Todo acesso é local: login e senha do SGI. As marcas vêm do perfil.</p>
     {# Sem acesso por domínio (AD) e sem marcas por usuário: os usuários são
        locais, e as marcas saem do perfil (perfil_marcas) no login. As marcas
        que um usuário já tinha ficam gravadas; o JS as reenvia ao salvar. #}
@@ -625,10 +625,26 @@
           </div>
           <p class="form-hint" id="hintAcessoUsuario">Escolha um perfil para ver o acesso.</p>
         </div>
+        {# Área de cirurgia: decide quais guias a pessoa vê (marca da guia) e o
+           que a Nova solicitação oferece. Pode ter as duas. Vale no próximo login. #}
+        <div class="form-group full">
+          <label>Áreas de cirurgia</label>
+          <div class="acesso-opcoes">
+            <label class="acesso-op">
+              <input type="checkbox" name="areaUsuario" value="MAX DAY OFTALMO">
+              <span><i class="fa-solid fa-eye"></i> Oftalmologia</span>
+            </label>
+            <label class="acesso-op">
+              <input type="checkbox" name="areaUsuario" value="MAX DAY HOSPITAL">
+              <span><i class="fa-solid fa-user-doctor"></i> Cirurgia geral</span>
+            </label>
+          </div>
+          <p class="form-hint">Só vê e só cria guias das áreas marcadas. Vale a partir do próximo login.</p>
+        </div>
         <div class="form-group" id="grupoLoginUsuario">
           <label for="loginUsuario">Login</label>
           <input type="text" id="loginUsuario" required placeholder="joao.silva" autocomplete="username">
-          <p class="form-hint" id="hintLoginUsuario">Nome de usuário único no SGA.</p>
+          <p class="form-hint" id="hintLoginUsuario">Nome de usuário único no SGI.</p>
         </div>
         {# Matrícula do MV: é ela que assina o aviso de cirurgia e o
            cancelamento do crédito lá dentro. Sem vínculo, o registro sai com o
@@ -856,7 +872,7 @@
   </div>
 </div>
 
-<script defer src="{{ url_for('static', filename='js/config_usuarios.js', v='20261110b') }}"></script>
+<script defer src="{{ url_for('static', filename='js/config_usuarios.js', v='20261125a') }}"></script>
 <script defer src="{{ url_for('static', filename='js/config_fluxo_status.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/config_tela.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/config_menu_etapa.js') }}"></script>

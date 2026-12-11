@@ -1,7 +1,7 @@
 {% extends "base_sga.html" %}
 {% set active = 'configuracoes' %}
 {% set cf_ativa = 'recepcionistas' %}
-{% block title %}Recepcionistas · SGA Max Day{% endblock %}
+{% block title %}Recepcionistas · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
@@ -35,14 +35,14 @@
     <span class="cf-topo__grupo">Cadastros</span>
     <h1 class="cf-topo__titulo">Recepcionistas</h1>
     <p class="cf-topo__desc">Quem pode admitir, vincular, confirmar e realizar cirurgias pela tela <b>Centro cirúrgico do dia</b>.
-      Cada recepcionista é um usuário do SGA ligado ao seu <b>usuário do MV</b> — é esse usuário que o MV registra como autor
+      Cada recepcionista é um usuário do SGI ligado ao seu <b>usuário do MV</b> — é esse usuário que o MV registra como autor
       do atendimento e da confirmação. Toda ação fica registrada com os dois.</p>
   </div>
 </header>
 <div class="cf-corpo">
 
 <form class="rc-form" method="post" id="rcForm" autocomplete="off">
-  <label>Usuário do SGA
+  <label>Usuário do SGI
     <select class="field" name="UsuarioID" id="rcUsuario" required>
       <option value="">Escolha…</option>
       {% for u in usuarios %}<option value="{{ u.UsuarioID }}" data-mv="{{ u.UsuarioMV or '' }}">{{ u.Nome }}{% if u.Login %} ({{ u.Login }}){% endif %}</option>{% endfor %}
@@ -62,7 +62,7 @@
 <p class="rc-sub">Nenhum recepcionista cadastrado ainda.</p>
 {% else %}
 <table class="rc-tab">
-  <thead><tr><th>Recepcionista (SGA)</th><th>Usuário do MV</th><th>Situação</th><th>Cadastro</th></tr></thead>
+  <thead><tr><th>Recepcionista (SGI)</th><th>Usuário do MV</th><th>Situação</th><th>Cadastro</th></tr></thead>
   <tbody>
   {% for r in lista %}
   <tr data-usuario="{{ r.UsuarioID }}" data-mv="{{ r.UsuarioMV }}" data-ativo="{{ r.Ativo }}" title="Clique para editar">

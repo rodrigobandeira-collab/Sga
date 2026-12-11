@@ -2,21 +2,52 @@
 {% set active = 'mapa_cirurgico' %}
 {# O mapa precisa da largura toda: o menu abre recolhido (só ícones). #}
 {% set menu_recolhido = true %}
-{% block title %}Mapa cirúrgico · SGA Max Day{% endblock %}
+{% block title %}Mapa cirúrgico · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}?v=20261013a">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}?v=20261210a">
+{# Filtros de várias escolhas: o mesmo componente do Mapa para imprimir. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-mapa-procedimentos.css') }}">
 {% endblock %}
+
+{# Filtro de várias escolhas (sala, especialidade, cirurgião, centro): marca
+   quantos quiser; ao fechar a lista, o mapa aplica. #}
+{% macro mc_multi(nome, rotulo, opcoes, atuais, vazio) -%}
+{% set escolhidos = [] %}
+{% for v, t in opcoes %}{% if v|string in atuais %}{% set _ = escolhidos.append(t) %}{% endif %}{% endfor %}
+<details class="mp-multi mc-multi" aria-label="{{ rotulo }}">
+  <summary class="field" title="{{ escolhidos|join(', ') }}">
+    <span class="mp-multi__txt">{% if not escolhidos %}{{ vazio }}{% elif escolhidos|length == 1 %}{{ escolhidos[0] }}{% else %}{{ escolhidos|length }} {{ rotulo|lower }}{% endif %}</span>
+    {% if escolhidos|length > 1 %}<b class="mp-multi__n">{{ escolhidos|length }}</b>{% endif %}
+    <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+  </summary>
+  <div class="mp-multi__painel">
+    {% if opcoes|length > 8 %}<input type="search" class="field mp-multi__busca" placeholder="Procurar" aria-label="Procurar {{ rotulo|lower }}">{% endif %}
+    <div class="mp-multi__acoes">
+      <button type="button" data-multi="todos">Marcar todos</button>
+      <button type="button" data-multi="nenhum">Limpar</button>
+    </div>
+    <div class="mp-multi__lista">
+      {% for v, t in opcoes %}
+      <label data-texto="{{ t|lower }}"><input type="checkbox" name="{{ nome }}" value="{{ v }}" {% if v|string in atuais %}checked{% endif %}> <span>{{ t }}</span></label>
+      {% else %}
+      <p class="mp-multi__vazio">Nada no período.</p>
+      {% endfor %}
+    </div>
+    <button type="submit" class="btn btn--primary mp-multi__aplicar">Aplicar</button>
+  </div>
+</details>
+{%- endmacro %}
 
 {% block header %}
 {# Filtros que a navegação por dia precisa preservar; o período fica de fora
    porque avançar um dia significa justamente trocá-lo. #}
-{% set _q = 'centro=' ~ filtros.centro ~ '&sala=' ~ filtros.sala ~ '&esp=' ~ filtros.esp ~ '&prestador=' ~ filtros.prestador ~ '&visao=' ~ visao ~ '&' %}
+{% set _q = (filtros.fq ~ '&' if filtros.fq else '') ~ 'visao=' ~ visao ~ '&' %}
 {% set _sit = namespace(q='') %}
 {% for s in filtros.situacao %}{% set _sit.q = _sit.q ~ 'situacao=' ~ s ~ '&' %}{% endfor %}
 <header class="page-header mc-topo">
-  {% set _filtros_ativos = (1 if filtros.centro else 0) + (1 if filtros.sala else 0) + (1 if filtros.prestador else 0) + (1 if filtros.esp else 0) + (1 if filtros.de != filtros.ate else 0) %}
+  {% set _filtros_ativos = filtros.centro|length + filtros.sala|length + filtros.prestador|length + (1 if filtros.de != filtros.ate else 0) %}
   <form class="mc-linha" method="get" action="/central/cirurgia" id="mcForm">
     <div class="page-header__id mc-id">
       <h1 class="page-title">Mapa cirúrgico</h1>
@@ -73,6 +104,10 @@
       </label>
     {% endfor %}
     </div>
+    {# Especialidade do cirurgião (a principal no MV), sempre à vista: era o
+       filtro mais usado e ficava escondido no painel Filtros. Escolher reduz a
+       lista de cirurgiões; "Oftalmologia" traz só os pacientes dos oftalmos. #}
+    {{ mc_multi('esp', 'Especialidades', opc.esp, filtros.esp, 'Todas as especialidades') }}
     <button type="button" class="mc-filtros-btn" id="mcFiltrosBtn" aria-expanded="{{ 'true' if _filtros_ativos else 'false' }}" aria-controls="mcFiltros">
       Filtros <span class="mc-filtros-btn__qt{% if _filtros_ativos %} is-on{% endif %}">{{ _filtros_ativos }}</span></button>
     <input type="search" class="field mc-busca" id="mcBusca" placeholder="Buscar paciente ou médico" aria-label="Buscar paciente ou médico no mapa" autocomplete="off">
@@ -80,7 +115,7 @@
        duas visões do mapa do Intelectah. #}
     <input type="hidden" name="visao" value="{{ visao }}">
     <div class="mc-visao" role="group" aria-label="Visão do mapa">
-      {% set _base = '/central/cirurgia?centro=' ~ filtros.centro ~ '&sala=' ~ filtros.sala ~ '&esp=' ~ filtros.esp ~ '&prestador=' ~ filtros.prestador ~ '&' ~ _sit.q ~ 'de=' ~ filtros.de ~ '&ate=' ~ filtros.ate %}
+      {% set _base = '/central/cirurgia?' ~ (filtros.fq ~ '&' if filtros.fq else '') ~ _sit.q ~ 'de=' ~ filtros.de ~ '&ate=' ~ filtros.ate %}
       <a class="mc-visao__btn{% if visao == 'grade' %} is-on{% endif %}" href="{{ _base }}&visao=grade" title="Salas nas colunas"
          {% if visao == 'grade' %}aria-current="true"{% endif %}><i class="fa-solid fa-table-columns" aria-hidden="true"></i> Grade</a>
       <a class="mc-visao__btn{% if visao == 'linha' %} is-on{% endif %}" href="{{ _base }}&visao=linha" title="Salas nas linhas, horas na horizontal"
@@ -92,38 +127,15 @@
     {% endif %}
     <a class="mc-filtros-btn" href="{{ url_for('relatorios.mapa_procedimentos') }}">
       <i class="fa-solid fa-print" aria-hidden="true"></i> Mapa para imprimir</a>
-    <a class="mc-filtros-btn" href="/central/cirurgia/painel?centro={{ filtros.centro }}&esp={{ filtros.esp }}">
+    <a class="mc-filtros-btn" href="/central/cirurgia/painel?centro={{ filtros.centro[0] if filtros.centro else '' }}&esp={{ filtros.esp[0] if filtros.esp else '' }}">
       <i class="fa-solid fa-gauge" aria-hidden="true"></i> Painel</a>
-    <a class="mc-filtros-btn" href="/central/cirurgia/relatorios?centro={{ filtros.centro }}">
+    <a class="mc-filtros-btn" href="/central/cirurgia/relatorios?centro={{ filtros.centro[0] if filtros.centro else '' }}">
       <i class="fa-solid fa-chart-column" aria-hidden="true"></i> Relatórios</a>
 
     <div class="filters mc-filtros" id="mcFiltros" {% if not _filtros_ativos %}hidden{% endif %}>
-      <select class="field" name="centro" aria-label="Centro cirúrgico">
-        <option value="">Todos os centros</option>
-        {% for c in centros %}
-          <option value="{{ c.COD }}" {% if filtros.centro == c.COD|string %}selected{% endif %}>{{ c.NOME }}</option>
-        {% endfor %}
-      </select>
-      <select class="field" name="sala" aria-label="Sala">
-        <option value="">Todas as salas</option>
-        {% for s in salas %}
-          <option value="{{ s.COD }}" {% if filtros.sala == s.COD|string %}selected{% endif %}>{{ s.NOME }}</option>
-        {% endfor %}
-      </select>
-      {# Especialidade do cirurgião (a principal no MV). Escolher reduz a lista
-         de cirurgiões abaixo; "Oftalmologia" traz só os pacientes dos oftalmos. #}
-      <select class="field" name="esp" aria-label="Especialidade do cirurgião" onchange="this.form.submit()">
-        <option value="">Todas as especialidades</option>
-        {% for e in especialidades|default([], true) %}
-          <option value="{{ e.COD }}" {% if filtros.esp == e.COD|string %}selected{% endif %}>{{ e.NOME|title }} ({{ e.QT }})</option>
-        {% endfor %}
-      </select>
-      <select class="field" name="prestador" aria-label="Cirurgião">
-        <option value="">Todos os cirurgiões</option>
-        {% for m in medicos|default([], true) %}
-          <option value="{{ m.COD }}" {% if filtros.prestador == m.COD|string %}selected{% endif %}>{{ m.NOME }}</option>
-        {% endfor %}
-      </select>
+      {{ mc_multi('centro', 'Centros', opc.centro, filtros.centro, 'Todos os centros') }}
+      {{ mc_multi('sala', 'Salas', opc.sala, filtros.sala, 'Todas as salas') }}
+      {{ mc_multi('prestador', 'Cirurgiões', opc.prestador, filtros.prestador, 'Todos os cirurgiões') }}
       <input class="field" type="date" name="de" value="{{ filtros.de }}" aria-label="De">
       <span class="filters__sep">até</span>
       <input class="field" type="date" name="ate" value="{{ filtros.ate }}" aria-label="Até">
@@ -326,7 +338,7 @@
       <span class="mc-chip-leg cir-bloq-leg">Fora do horário / interditada</span>
     </div>
     {% if fases_legenda %}
-    <h3 class="mc-rel__tit">Etapa no SGA (borda do bloco)</h3>
+    <h3 class="mc-rel__tit">Etapa no SGI (borda do bloco)</h3>
     <div class="mc-rodape__chips">
       {% for nome, cor in fases_legenda.items() %}<span class="mc-chip-fase" style="--fase: {{ cor }}">{{ nome }}</span>{% endfor %}
     </div>
@@ -387,7 +399,7 @@
     {# Relações: solicitações do SGC ligadas a este aviso e outras cirurgias do
        paciente no MV. Vêm de /central/cirurgia/aviso/<n>/relacoes ao abrir. #}
     <section class="mc-rel" aria-label="Relacionados">
-      <h3 class="mc-rel__tit">Solicitações no SGA</h3>
+      <h3 class="mc-rel__tit">Solicitações no SGI</h3>
       <div class="mc-rel__sol" data-r="sol"></div>
       <h3 class="mc-rel__tit">Outras cirurgias do paciente</h3>
       <ul class="mc-rel__lista" data-r="outras"></ul>
@@ -418,7 +430,7 @@
   <button type="button" class="btn" id="mcModoCancelar">Cancelar</button>
 </div>
 <script>window.MAPA_CIR = {{ {'pode_mv': pode_mv, 'pode_sga': pode_sga if pode_sga is defined else true, 'pode_historico': pode_historico if pode_historico is defined else true, 'filtros': filtros, 'visao': visao}|tojson }};</script>
-<script src="{{ url_for('static', filename='js/mapa-cirurgico.js', v='20261104a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/mapa-cirurgico.js', v='20261210a') }}" defer></script>
 {% endblock %}
 
 {% block scripts %}
@@ -517,7 +529,7 @@
             '<div class="mc-rel__info">' + info.join(' · ') + '</div>' +
             '<div class="mc-rel__botoes">' + r.Acoes.map(function (a, j) { return botao(a, i === 0 && j === 0); }).join('') + '</div>' +
             '</article>';
-        }).join('') : '<span class="mc-rel__vazio">Nenhuma solicitação do SGA ligada a este aviso ou atendimento.</span>';
+        }).join('') : '<span class="mc-rel__vazio">Nenhuma solicitação do SGI ligada a este aviso ou atendimento.</span>';
         var o = d.outras_cirurgias || [];
         out.innerHTML = o.length ? o.map(function (r) {
           return '<li><span class="mc-mono">' + ESC(r.data) + '</span> · <span class="cir-bloco--' + ESC(r.sit) + ' mc-rel__sit">' + ESC(r.situacao) + '</span>' +
@@ -790,6 +802,39 @@
   });
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape' && !painel.hidden) { fechar(); btn.focus(); }
+  });
+})();
+</script>
+<script>
+/* Filtros de várias escolhas: ao fechar a lista com algo mudado, o mapa aplica.
+   Uma lista aberta por vez; "Marcar todos"/"Limpar" respeitam a busca. */
+(function () {
+  var form = document.getElementById('mcForm');
+  if (!form) return;
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('.mc-multi[open]').forEach(function (m) { if (!m.contains(e.target)) m.open = false; });
+  });
+  document.querySelectorAll('.mc-multi').forEach(function (m) {
+    var caixas = Array.prototype.slice.call(m.querySelectorAll('input[type=checkbox]'));
+    var antes = '';
+    function estado() { return caixas.map(function (c) { return c.checked ? 1 : 0; }).join(''); }
+    m.addEventListener('toggle', function () {
+      if (m.open) {
+        antes = estado();
+        document.querySelectorAll('.mc-multi').forEach(function (o) { if (o !== m) o.open = false; });
+        var b = m.querySelector('.mp-multi__busca'); if (b) b.focus();
+      } else if (estado() !== antes) { form.submit(); }
+    });
+    m.querySelectorAll('[data-multi]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        caixas.forEach(function (c) { if (!c.closest('label').hidden) c.checked = b.dataset.multi === 'todos'; });
+      });
+    });
+    var busca = m.querySelector('.mp-multi__busca');
+    if (busca) busca.addEventListener('input', function () {
+      var t = busca.value.trim().toLowerCase();
+      m.querySelectorAll('.mp-multi__lista label').forEach(function (l) { l.hidden = t && l.dataset.texto.indexOf(t) === -1; });
+    });
   });
 })();
 </script>

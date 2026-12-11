@@ -12,10 +12,11 @@ MODULOS = [
     ("Painel", "Painel", "Painel e Painel por etapa"),
     ("PainelAtrasos", "Atrasos", "Guias com prazo vencido e a régua de escalonamento"),
     ("Solicitacao", "Solicitações", "Solicitações e as ações de mover etapa"),
-    # Sem HERDA_DE: é o menu da secretária de médico (perfil Secretária), que
-    # só consulta as guias dos médicos vinculados a ela.
-    ("SolicitacoesMedico", "Solicitações dos médicos vinculados",
-     "Consulta, por etapa, das solicitações dos médicos vinculados ao usuário (secretária de médico)"),
+    # Sem HERDA_DE: é o menu da secretária de médico (perfil Secretária): o Fluxo
+    # Geral só com as guias dos médicos vinculados, sem mover etapa; abre
+    # solicitação e anexa (remove só o anexo que ela enviou).
+    ("SolicitacoesMedico", "Fluxo da secretária",
+     "Fluxo Geral (Geral) ou Fluxo de Autorização (Oftalmo) só com as guias dos médicos vinculados: consulta, nova solicitação e anexos, sem mover etapa"),
     ("Autorizacao", "Autorização", "Autorização (convênio e SUS)"),
     ("AutorizacaoOrientador", "Autorização Orientador", "Autorização do orientador"),
     ("Agenda", "Agenda", "Agenda do orientador"),

@@ -1,5 +1,5 @@
 /* =============================================================================
-   SGA — Fila de exames: mover o pedido de etapa
+   SGI — Fila de exames: mover o pedido de etapa
    -----------------------------------------------------------------------------
    Mesmo padrão da tela de cirurgias: uma ação primária "Enviar para" que abre o
    modal de etapas (#modalStatus), em vez de um botão por destino. Com nove
@@ -51,8 +51,15 @@
         } catch (err) {
             exames = [];
         }
-        atual = { item: botao.dataset.item, linha: botao.closest(".card, .dense__row"), exames: exames };
-        desenharExames(exames);
+        var outros = [];
+        try {
+            outros = JSON.parse(botao.dataset.outros || "[]");
+        } catch (err) {
+            outros = [];
+        }
+        atual = { item: botao.dataset.item, linha: botao.closest(".card, .dense__row"),
+                  exames: exames, outros: outros };
+        desenharExames(exames, outros);
 
         select.innerHTML = "";
         destinos.forEach(function (d) {
@@ -81,27 +88,47 @@
     /* Pedido com mais de um exame: cada exame tem a sua caixa, todas marcadas.
        Desmarcar um deixa ele na etapa atual — um exame autorizado e outro
        negado, um agendado e outro não — e o card se divide. */
-    function desenharExames(exames) {
+    function caixaExame(lista, ex, rotuloExtra) {
+        var rotulo = document.createElement("label");
+        rotulo.className = "mst-exame";
+        var caixa = document.createElement("input");
+        caixa.type = "checkbox";
+        caixa.checked = true;
+        caixa.value = ex.SolicitacaoExameID;
+        var nome = document.createElement("span");
+        nome.textContent = ex.NomeExame + (ex.Lateralidade ? " (" + ex.Lateralidade + ")" : "")
+                           + (rotuloExtra ? " — " + rotuloExtra : "");
+        rotulo.appendChild(caixa);
+        rotulo.appendChild(nome);
+        lista.appendChild(rotulo);
+    }
+
+    /* Além dos exames do pedido, os do MESMO paciente em outros pedidos nesta
+       etapa (duas prescrições, avulsos): vêm marcados, para autorizar tudo do
+       paciente de uma vez. */
+    function desenharExames(exames, outros) {
         var bloco = $("mst-exames");
         var lista = $("mst-exames-lista");
         var notaEl = $("mst-nota");
         if (!bloco || !lista) { return; }
-        var varios = exames.length > 1;
+        outros = outros || [];
+        var varios = exames.length + outros.length > 1;
         bloco.hidden = !varios;
         lista.innerHTML = "";
-        exames.forEach(function (ex) {
-            var rotulo = document.createElement("label");
-            rotulo.className = "mst-exame";
-            var caixa = document.createElement("input");
-            caixa.type = "checkbox";
-            caixa.checked = true;
-            caixa.value = ex.SolicitacaoExameID;
-            var nome = document.createElement("span");
-            nome.textContent = ex.NomeExame + (ex.Lateralidade ? " (" + ex.Lateralidade + ")" : "");
-            rotulo.appendChild(caixa);
-            rotulo.appendChild(nome);
-            lista.appendChild(rotulo);
-        });
+        if (outros.length) {
+            var t = document.createElement("span");
+            t.className = "mst-rotulo";
+            t.textContent = "Deste pedido";
+            lista.appendChild(t);
+        }
+        exames.forEach(function (ex) { caixaExame(lista, ex); });
+        if (outros.length) {
+            var t2 = document.createElement("span");
+            t2.className = "mst-rotulo mst-rotulo--espaco";
+            t2.textContent = "Outros pedidos do paciente nesta etapa";
+            lista.appendChild(t2);
+            outros.forEach(function (ex) { caixaExame(lista, ex, "pedido " + ex.PedidoID); });
+        }
         if (notaEl) {
             notaEl.textContent = varios
                 ? "Os exames desmarcados continuam nesta etapa, num card separado."
@@ -123,7 +150,9 @@
 
         var destino = select.options[select.selectedIndex];
         var ids = examesMarcados();
-        var total = (atual.exames || []).length;
+        var total = (atual.exames || []).length + (atual.outros || []).length;
+        var idsOutros = (atual.outros || []).map(function (o) { return o.SolicitacaoExameID; });
+        var levouOutros = ids.some(function (i) { return idsOutros.indexOf(i) !== -1; });
         if (total > 1 && !ids.length) {
             window.avisar("Marque ao menos um exame para enviar.");
             return;
@@ -147,7 +176,8 @@
             var nomeDestino = destino ? destino.textContent : "a próxima etapa";
             // Parte do pedido ficou: recarrega para o card mostrar só o que
             // continua nesta etapa.
-            if (parcial) {
+            // Exames de outros pedidos também mudaram: os cards deles saem da aba.
+            if (parcial || levouOutros) {
                 fechar();
                 window.avisar(ids.length + (ids.length === 1 ? " exame enviado" : " exames enviados")
                               + " para " + nomeDestino + ".");

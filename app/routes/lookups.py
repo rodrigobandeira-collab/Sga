@@ -102,9 +102,11 @@ def buscar_convenio_externo():
 @bp.route("/buscar_procedimento")
 @login_required
 def buscar_procedimento():
-    """Procedimentos cirúrgicos/oftalmo do MV (PRO_FAT), por código ou nome."""
+    """Procedimentos cirúrgicos do MV (PRO_FAT), por código ou nome.
+    ?area=geral traz cirurgia geral; sem ela, oftalmologia (como sempre foi)."""
     q = (request.args.get("q") or "").strip()
-    return jsonify(mv_lookups.buscar_procedimento(q))
+    area = "geral" if (request.args.get("area") or "").strip().lower() == "geral" else None
+    return jsonify(mv_lookups.buscar_procedimento(q, area=area))
 
 
 # O autocomplete de empresa lia a tabela Empresa do NAJA (SQL Server), que saiu

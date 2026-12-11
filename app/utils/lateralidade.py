@@ -51,7 +51,22 @@ def permite_ao(convenio_nome):
     return any(c in nome for c in CONVENIOS_AO)
 
 
-MSG = ("Informe a lateralidade (OD ou OE) de todos os procedimentos em "
+# Lados aceitos. Oftalmologia (MAX DAY OFTALMO) usa o olho; a cirurgia geral
+# (MAX DAY HOSPITAL, desde 25/11/2026) usa o lado do corpo, e "Não se aplica"
+# conta como informado — é a resposta para cirurgia sem lado (ex.: umbigo).
+LADOS_OLHO = ("OD", "OE", "AO")
+LADOS_GERAL = ("DIREITO", "ESQUERDO", "BILATERAL", "NAO SE APLICA", "SUPERIOR", "INFERIOR")
+LADOS_VALIDOS = LADOS_OLHO + LADOS_GERAL
+# Rótulo de tela de cada valor gravado.
+ROTULOS = {"OD": "olho direito", "OE": "olho esquerdo", "AO": "ambos os olhos",
+           "BI": "ambos os olhos", "DIREITO": "lado direito", "ESQUERDO": "lado esquerdo",
+           "BILATERAL": "bilateral", "NAO SE APLICA": "não se aplica",
+           "SUPERIOR": "superior", "INFERIOR": "inferior"}
+# Para o aviso de cirurgia no MV (DS_LATERALIDADE aceita D/E/B/N).
+PARA_MV = {"OD": "D", "OE": "E", "AO": "A", "DIREITO": "D", "ESQUERDO": "E",
+           "BILATERAL": "A", "NAO SE APLICA": "N", "SUPERIOR": "N", "INFERIOR": "N"}
+
+MSG = ("Informe a lateralidade de todos os procedimentos em "
        "Ajustar dados (lápis) › Lateralidade antes de mover a guia.")
 
 

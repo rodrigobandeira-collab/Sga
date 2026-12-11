@@ -32,7 +32,7 @@
     <button type="button" role="tab" data-aba="etapas" aria-selected="true">Etapas <span class="hs-qt" id="hsQtEtapas"></span></button>
     <button type="button" role="tab" data-aba="comentarios" aria-selected="false">Comentários <span class="hs-qt" id="hsQtComs"></span></button>
     <button type="button" role="tab" data-aba="anexos" aria-selected="false">Anexos <span class="hs-qt" id="hsQtAnexos"></span></button>
-    <button type="button" role="tab" data-aba="auditoria" aria-selected="false">Auditoria</button>
+    {% if ver_auditoria %}<button type="button" role="tab" data-aba="auditoria" aria-selected="false">Auditoria</button>{% endif %}
   </nav>
 
   <div class="hs-corpo">
@@ -88,8 +88,10 @@
       <ul class="hs-anexos" id="hsAnexos"></ul>
     </div>
 
+    {% if ver_auditoria %}
     <div class="hs-painel hs-painel--aud" data-painel="auditoria" hidden>
       <div id="modal-auditoria" class="modal-auditoria hs-aud" style="display:none;"></div>
     </div>
+    {% endif %}
   </div>
 </section>

@@ -66,6 +66,30 @@ REPORTS = [
         "filters": [],
     },
     {
+        "id": "tempo-resposta-etapa",
+        "name": "Tempo de resposta por etapa",
+        "slug": "tempo-resposta-etapa",
+        "filters": [
+            {"name": "data_inicio", "type": "date", "label": "Data início", "required": False},
+            {"name": "data_fim", "type": "date", "label": "Data fim", "required": False},
+            {"name": "medico", "type": "select", "label": "Médico", "required": False, "optionsKey": "medicos"},
+            {"name": "marca", "type": "select", "label": "Marca", "required": False, "optionsKey": "marcas"},
+            {"name": "convenio", "type": "select", "label": "Convênio", "required": False, "optionsKey": "convenios"},
+        ],
+    },
+    {
+        "id": "itens-por-etapa",
+        "name": "Itens por etapa",
+        "slug": "itens-por-etapa",
+        "filters": [
+            {"name": "tipo", "type": "select", "label": "Tipo", "required": False, "optionsKey": "tipos"},
+            {"name": "etapa", "type": "select", "label": "Etapa", "required": False, "optionsKey": "etapas"},
+            {"name": "medico", "type": "select", "label": "Médico", "required": False, "optionsKey": "medicos"},
+            {"name": "convenio", "type": "select", "label": "Convênio", "required": False, "optionsKey": "convenios"},
+            {"name": "orientador", "type": "select", "label": "Orientador", "required": False, "optionsKey": "orientadores"},
+        ],
+    },
+    {
         "id": "solicitacoes-esquecidas-agendamento",
         "name": "Solicitações Esquecidas no Agendamento",
         "slug": "solicitacoes-esquecidas-agendamento",
@@ -262,46 +286,38 @@ def _run_tempo_medio_autorizacao_realizacao_convenio(cursor, marcas_permitidas):
 
 def _run_liberados_fora_cirurgia(cursor, marcas_permitidas, medico: str = "", marca: str = "", convenio: str = ""):
     """
-    Pacientes que passaram pelo status Liberada (12) e NÃO estão em:
-    Cirurgia Agendada (14) ou Cirurgia Realizada (15).
-    Exibe status atual e tempo nesse status.
+    Guias que estão AGORA na etapa Liberada (12): autorizadas e ainda sem
+    cirurgia marcada. Uma linha por guia, com os procedimentos juntos.
+
+    Antes a regra era "passou por Liberada e não está em Agendada/Realizada",
+    uma linha por procedimento: o cartão mostrava 50 quando a aba Liberada
+    tinha 34 guias — entravam as duplicadas por procedimento e as que já
+    tinham saído da etapa por outro caminho (Desistência, Negada, de volta a
+    Em Análise/Pendente para revalidar), que não esperam cirurgia.
+    A etapa é a da tabela `autorizacao`, a mesma que as abas usam.
     """
     ph = ",".join(["%s"] * len(marcas_permitidas))
     q = f"""
         SELECT
             s.SolicitacaoID AS `Nº Solicitação`,
-            s.PacienteID AS `Prontuário`,
-            s.PacienteNome AS `Paciente`,
-            s.ProcedimentoNome AS `Procedimento`,
-            s.MedicoNome AS `Médico`,
-            s.ConvenioNome AS `Convênio`,
-            s.Marca AS `Marca`,
-            sa.StatusNome AS `Status Atual`,
-            DATE_FORMAT(
-                (SELECT MAX(ash_libera.DataRegistro)
-                 FROM autorizacaostatushistorico ash_libera
-                 WHERE ash_libera.SolicitacaoID = s.SolicitacaoID AND ash_libera.StatusID = 12),
-                '%d/%m/%Y %H:%i'
-            ) AS `Liberada dia`,
+            MAX(s.PacienteID) AS `Prontuário`,
+            MAX(s.PacienteNome) AS `Paciente`,
+            GROUP_CONCAT(DISTINCT s.ProcedimentoNome ORDER BY s.SolicitacaoProcedID SEPARATOR ' + ') AS `Procedimento`,
+            MAX(s.MedicoNome) AS `Médico`,
+            MAX(s.ConvenioNome) AS `Convênio`,
+            MAX(s.Marca) AS `Marca`,
+            MAX(sa.StatusNome) AS `Status Atual`,
+            DATE_FORMAT(MAX(a.DataRegistro), '%d/%m/%Y %H:%i') AS `Liberada dia`,
             CONCAT(
-                FLOOR(TIMESTAMPDIFF(SECOND, h_atual.DataRegistro, NOW()) / 86400), ' dias ',
-                LPAD(FLOOR(MOD(TIMESTAMPDIFF(SECOND, h_atual.DataRegistro, NOW()), 86400) / 3600), 2, '0'), 'h ',
-                LPAD(FLOOR(MOD(TIMESTAMPDIFF(SECOND, h_atual.DataRegistro, NOW()), 3600) / 60), 2, '0'), 'min'
+                FLOOR(TIMESTAMPDIFF(SECOND, MAX(a.DataRegistro), NOW()) / 86400), ' dias ',
+                LPAD(FLOOR(MOD(TIMESTAMPDIFF(SECOND, MAX(a.DataRegistro), NOW()), 86400) / 3600), 2, '0'), 'h ',
+                LPAD(FLOOR(MOD(TIMESTAMPDIFF(SECOND, MAX(a.DataRegistro), NOW()), 3600) / 60), 2, '0'), 'min'
             ) AS `Tempo no Status`
-        FROM solicitacoes s
-        JOIN (
-            SELECT SolicitacaoID, MAX(StatusHistoricoID) AS MaxStatusHistoricoID
-            FROM autorizacaostatushistorico
-            GROUP BY SolicitacaoID
-        ) Ultimo ON Ultimo.SolicitacaoID = s.SolicitacaoID
-        JOIN autorizacaostatushistorico h_atual ON h_atual.StatusHistoricoID = Ultimo.MaxStatusHistoricoID
-        JOIN statusautorizacao sa ON sa.StatusID = h_atual.StatusID
-        WHERE h_atual.StatusID NOT IN (14, 15)
+        FROM autorizacao a
+        JOIN solicitacoes s ON s.SolicitacaoID = a.SolicitacaoID
+        JOIN statusautorizacao sa ON sa.StatusID = a.StatusID
+        WHERE a.StatusID = 12
           AND s.Marca IN ({ph})
-          AND EXISTS (
-            SELECT 1 FROM autorizacaostatushistorico ash2
-            WHERE ash2.SolicitacaoID = s.SolicitacaoID AND ash2.StatusID = 12
-          )
     """
     params = list(marcas_permitidas)
     if medico:
@@ -315,7 +331,7 @@ def _run_liberados_fora_cirurgia(cursor, marcas_permitidas, medico: str = "", ma
     if convenio:
         q += " AND s.ConvenioNome = %s"
         params.append(convenio)
-    q += " ORDER BY h_atual.DataRegistro ASC, s.SolicitacaoID"
+    q += " GROUP BY s.SolicitacaoID ORDER BY MAX(a.DataRegistro) ASC, s.SolicitacaoID"
     cursor.execute(q, params)
     rows = cursor.fetchall()
     headers = list((rows[0] or {}).keys()) if rows else []
@@ -324,29 +340,35 @@ def _run_liberados_fora_cirurgia(cursor, marcas_permitidas, medico: str = "", ma
 
 def _run_cirurgias_realizadas(cursor, marcas_permitidas, data_inicio: str = "", data_fim: str = "", medico: str = "", marca: str = "", convenio: str = ""):
     """
-    Solicitações com status Cirurgia Realizada (15) que possuem requisição vinculada.
-    Inclui lente (produtos da requisição) e usuário do vínculo.
+    Guias em Cirurgia Realizada (15), uma linha por guia.
+
+    Antes exigia requisição vinculada (JOIN em solicitacao_requisicao), e essa
+    tabela está vazia: o relatório vinha sem nada. Agora a requisição e a lente
+    entram quando existem. A data é a da cirurgia na guia; sem ela (103 das 125),
+    a data em que a guia foi para Cirurgia Realizada.
     """
     ph = ",".join(["%s"] * len(marcas_permitidas))
+    data_cir = "COALESCE(MAX(s.DataCirurgia), MAX(h_atual.DataRegistro))"
     q = f"""
         SELECT
             s.SolicitacaoID AS `Nº Solicitação`,
-            s.PacienteID AS `Prontuário`,
-            s.PacienteNome AS `Paciente`,
-            s.ProcedimentoNome AS `Procedimento`,
-            s.Lateralidade AS `Lateralidade`,
-            s.MedicoNome AS `Médico`,
-            s.ConvenioNome AS `Convênio`,
-            s.EmpresaNome AS `Empresa`,
-            s.Marca AS `Marca`,
-            DATE_FORMAT(s.DataCirurgia, '%d/%m/%Y') AS `Data Cirurgia`,
+            MAX(s.PacienteID) AS `Prontuário`,
+            MAX(s.PacienteNome) AS `Paciente`,
+            GROUP_CONCAT(DISTINCT s.ProcedimentoNome ORDER BY s.SolicitacaoProcedID SEPARATOR ' + ') AS `Procedimento`,
+            GROUP_CONCAT(DISTINCT s.Lateralidade SEPARATOR ' / ') AS `Lateralidade`,
+            MAX(s.MedicoNome) AS `Médico`,
+            MAX(s.ConvenioNome) AS `Convênio`,
+            MAX(s.EmpresaNome) AS `Empresa`,
+            MAX(s.Marca) AS `Marca`,
+            DATE_FORMAT({data_cir}, '%d/%m/%Y') AS `Data Cirurgia`,
+            MAX(s.CirurgiaISN) AS `Aviso MV`,
             COALESCE(
                 (SELECT GROUP_CONCAT(CONCAT(srp.CD_Produto, ' - ', srp.DS_Produto) ORDER BY srp.Ordem SEPARATOR ' | ')
                  FROM solicitacao_requisicao_produto srp
                  WHERE srp.SolicitacaoID = s.SolicitacaoID),
                 '-'
             ) AS `Lente`,
-            COALESCE(NULLIF(TRIM(sr.UsuarioReq), ''), u.Nome, '-') AS `Usuário`
+            COALESCE(NULLIF(TRIM(MAX(sr.UsuarioReq)), ''), MAX(u.Nome), '-') AS `Usuário`
         FROM solicitacoes s
         JOIN (
             SELECT SolicitacaoID, MAX(StatusHistoricoID) AS MaxStatusHistoricoID
@@ -354,18 +376,13 @@ def _run_cirurgias_realizadas(cursor, marcas_permitidas, data_inicio: str = "", 
             GROUP BY SolicitacaoID
         ) Ultimo ON Ultimo.SolicitacaoID = s.SolicitacaoID
         JOIN autorizacaostatushistorico h_atual ON h_atual.StatusHistoricoID = Ultimo.MaxStatusHistoricoID
-        JOIN solicitacao_requisicao sr ON sr.SolicitacaoID = s.SolicitacaoID
+        LEFT JOIN solicitacao_requisicao sr ON sr.SolicitacaoID = s.SolicitacaoID
         LEFT JOIN usuarios u ON u.UsuarioID = sr.UsuarioID
         WHERE h_atual.StatusID = 15
           AND s.Marca IN ({ph})
     """
     params = list(marcas_permitidas)
-    if data_inicio:
-        q += " AND DATE(s.DataCirurgia) >= %s"
-        params.append(data_inicio)
-    if data_fim:
-        q += " AND DATE(s.DataCirurgia) <= %s"
-        params.append(data_fim)
+    filtro_data = []
     if medico:
         # Lista = secretária com vários médicos (ver _medico_do_filtro).
         _nomes = list(medico) if isinstance(medico, (list, tuple)) else [medico]
@@ -377,7 +394,18 @@ def _run_cirurgias_realizadas(cursor, marcas_permitidas, data_inicio: str = "", 
     if convenio:
         q += " AND s.ConvenioNome = %s"
         params.append(convenio)
-    q += " ORDER BY s.DataCirurgia DESC, s.SolicitacaoID DESC"
+    q += " GROUP BY s.SolicitacaoID"
+    # Período pela data da cirurgia (ou da entrada em Realizada), depois de agrupar.
+    having = []
+    if data_inicio:
+        having.append(f"DATE({data_cir}) >= %s")
+        params.append(data_inicio)
+    if data_fim:
+        having.append(f"DATE({data_cir}) <= %s")
+        params.append(data_fim)
+    if having:
+        q += " HAVING " + " AND ".join(having)
+    q += f" ORDER BY {data_cir} DESC, s.SolicitacaoID DESC"
     cursor.execute(q, params)
     rows = cursor.fetchall()
     headers = list((rows[0] or {}).keys()) if rows else []
@@ -428,6 +456,239 @@ def _run_solicitacoes_esquecidas_agendamento(cursor, marcas_permitidas, medico: 
     rows = cursor.fetchall()
     headers = list((rows[0] or {}).keys()) if rows else []
     return headers, rows
+
+def _dur_txt(segundos):
+    s = int(segundos or 0)
+    d, h, m = s // 86400, (s % 86400) // 3600, (s % 3600) // 60
+    return f"{d}d {h:02d}h" if d else f"{h}h {m:02d}min"
+
+
+def _run_tempo_resposta_etapa(cursor, marcas_permitidas, data_inicio="", data_fim="", medico="", marca="", convenio=""):
+    """Quanto a equipe leva para agir em cada etapa: de quando a guia ENTROU na
+    etapa até a próxima mudança (histórico de etapas). Conta as passagens que
+    começaram no período e já saíram; as que continuam na etapa entram à parte
+    ("Paradas agora"), com o tempo até agora."""
+    if not marcas_permitidas:
+        return [], []
+    ph = ",".join(["%s"] * len(marcas_permitidas))
+    q = f"""
+        SELECT h.StatusID, st.StatusNome, h.DataRegistro AS Entrou,
+               (SELECT MIN(x.DataRegistro) FROM autorizacaostatushistorico x
+                 WHERE x.SolicitacaoID = h.SolicitacaoID AND x.StatusHistoricoID > h.StatusHistoricoID) AS Saiu
+          FROM autorizacaostatushistorico h
+          JOIN statusautorizacao st ON st.StatusID = h.StatusID
+          JOIN (SELECT SolicitacaoID, MAX(Marca) Marca, MAX(MedicoNome) MedicoNome,
+                       MAX(ConvenioNome) ConvenioNome, MAX(ConvenioCod) ConvenioCod
+                  FROM solicitacoes GROUP BY SolicitacaoID) s ON s.SolicitacaoID = h.SolicitacaoID
+         WHERE s.Marca IN ({ph}) AND s.ConvenioCod NOT IN (129, 130, 131, 132)
+    """
+    params = list(marcas_permitidas)
+    if data_inicio:
+        q += " AND DATE(h.DataRegistro) >= %s"; params.append(data_inicio)
+    if data_fim:
+        q += " AND DATE(h.DataRegistro) <= %s"; params.append(data_fim)
+    if medico:
+        _nomes = list(medico) if isinstance(medico, (list, tuple)) else [medico]
+        q += " AND s.MedicoNome IN (" + ",".join(["%s"] * len(_nomes)) + ")"; params.extend(_nomes)
+    if marca:
+        q += " AND s.Marca = %s"; params.append(marca)
+    if convenio:
+        q += " AND s.ConvenioNome = %s"; params.append(convenio)
+    cursor.execute(q, params)
+    from datetime import datetime as _dt
+    agora = _dt.now()
+    etapas = {}
+    for r in cursor.fetchall():
+        e = etapas.setdefault(r["StatusID"], {"nome": r["StatusNome"], "feitas": [], "paradas": []})
+        if r["Saiu"]:
+            e["feitas"].append((r["Saiu"] - r["Entrou"]).total_seconds())
+        else:
+            e["paradas"].append((agora - r["Entrou"]).total_seconds())
+    linhas = []
+    for sid, e in sorted(etapas.items(), key=lambda kv: -len(kv[1]["feitas"])):
+        f = sorted(x for x in e["feitas"] if x >= 0)
+        if not f and not e["paradas"]:
+            continue
+        mediana = f[len(f) // 2] if f else None
+        linhas.append({
+            "Etapa": e["nome"],
+            "Passagens concluídas": len(f),
+            "Tempo médio": _dur_txt(sum(f) / len(f)) if f else "—",
+            "Mediana": _dur_txt(mediana) if mediana is not None else "—",
+            "Mais rápida": _dur_txt(f[0]) if f else "—",
+            "Mais lenta": _dur_txt(f[-1]) if f else "—",
+            "Paradas agora": len(e["paradas"]),
+            "Parada há mais tempo": _dur_txt(max(e["paradas"])) if e["paradas"] else "—",
+        })
+    headers = list(linhas[0].keys()) if linhas else []
+    return headers, linhas
+
+
+# ---------------------------------------------------------------- itens por etapa
+# "Todas as quimio em Em análise", "todas as cirurgias em Pendente": a foto de
+# AGORA, para imprimir e trabalhar a lista. Sem etapa escolhida, todas as etapas
+# em aberto (as encerradas só entram quando escolhidas).
+TIPOS_ITENS = ["Cirurgias", "Quimio", "Exames"]
+ENCERRADAS_CIRURGIA = (15, 16, 17, 11, 24, 37)
+ENCERRADAS_EXAME = (27, 36, 11)
+ORDEM_ETAPAS = (1, 2, 3, 4, 38, 5, 25, 28, 29, 30, 6, 7, 8, 21, 22, 31, 13, 19, 39, 9, 10, 32, 23, 33, 34,
+                12, 35, 14, 20, 18, 26, 15, 16, 17, 11, 24, 37, 27, 36)
+
+
+def _dias_txt(desde, agora):
+    if not desde:
+        return "", None
+    seg = max(0, (agora - desde).total_seconds())
+    dias = int(seg // 86400)
+    return (f"{dias} dia{'s' if dias != 1 else ''}" if dias else f"{int(seg // 3600)} h"), seg
+
+
+def _run_itens_por_etapa(cursor, marcas_permitidas, tipo="", etapa="", medico="", convenio="", orientador=""):
+    from datetime import datetime as _dt
+    agora = _dt.now()
+    tipo = tipo if tipo in TIPOS_ITENS else ""
+    cursor.execute("SELECT StatusID, StatusNome FROM statusautorizacao")
+    nomes = {r["StatusID"]: r["StatusNome"] for r in cursor.fetchall()}
+    etapa_id = next((i for i, n in nomes.items() if n == etapa), None) if etapa else None
+    ordem = {sid: i for i, sid in enumerate(ORDEM_ETAPAS)}
+    linhas = []
+
+    if tipo in ("", "Cirurgias", "Quimio") and marcas_permitidas:
+        from app.utils import quimio
+        try:
+            cod_quimio = set(quimio.codigos_catalogo(cursor))
+        except Exception:
+            cod_quimio = set()
+        ph = ",".join(["%s"] * len(marcas_permitidas))
+        q = f"""
+            SELECT s.SolicitacaoID, MAX(s.PacienteID) PacienteID, MAX(s.PacienteNome) PacienteNome,
+                   MAX(s.PacienteTelefone) Telefone, MAX(s.MedicoNome) MedicoNome, MAX(s.ConvenioNome) ConvenioNome,
+                   GROUP_CONCAT(DISTINCT s.ProcedimentoID) Procs,
+                   GROUP_CONCAT(DISTINCT CONCAT(s.ProcedimentoNome,
+                        IF(s.Lateralidade IS NULL OR s.Lateralidade = '', '', CONCAT(' (', s.Lateralidade, ')')))
+                        SEPARATOR ' + ') Procedimentos,
+                   h.StatusID, h.DataRegistro Desde, o.OrientadorNome
+              FROM solicitacoes s
+              JOIN (SELECT SolicitacaoID, MAX(StatusHistoricoID) Ult FROM autorizacaostatushistorico
+                     GROUP BY SolicitacaoID) u ON u.SolicitacaoID = s.SolicitacaoID
+              JOIN autorizacaostatushistorico h ON h.StatusHistoricoID = u.Ult
+              LEFT JOIN solicitacao_vinculos v ON v.SolicitacaoID = s.SolicitacaoID
+                                              AND v.Tipo = 'orientador' AND v.Ativo = 1
+              LEFT JOIN orientadores o ON o.OrientadorID = v.OrientadorID
+             WHERE s.Marca IN ({ph})"""
+        params = list(marcas_permitidas)
+        if etapa_id:
+            q += " AND h.StatusID = %s"; params.append(etapa_id)
+        else:
+            q += f" AND h.StatusID NOT IN ({','.join(['%s'] * len(ENCERRADAS_CIRURGIA))})"
+            params.extend(ENCERRADAS_CIRURGIA)
+        if medico:
+            _n = list(medico) if isinstance(medico, (list, tuple)) else [medico]
+            q += " AND s.MedicoNome IN (" + ",".join(["%s"] * len(_n)) + ")"; params.extend(_n)
+        if convenio:
+            q += " AND s.ConvenioNome = %s"; params.append(convenio)
+        if orientador:
+            q += " AND o.OrientadorNome = %s"; params.append(orientador)
+        q += " GROUP BY s.SolicitacaoID, h.StatusID, h.DataRegistro, o.OrientadorNome"
+        cursor.execute(q, params)
+        resultado = cursor.fetchall()
+        # Ligadas a um tratamento de quimio ativo também aparecem na tela da
+        # Quimio, mesmo sendo cirurgia (ex.: cirurgia com infusão intravítrea).
+        cursor.execute("""SELECT DISTINCT ap.SolicitacaoID FROM aplicacao_ocular ap
+                            JOIN tratamento_ocular t ON t.TratamentoID = ap.TratamentoID
+                                                    AND t.Situacao = 'ativo'
+                           WHERE ap.Cancelada = 0""")
+        com_tratamento = {x["SolicitacaoID"] for x in cursor.fetchall()}
+        for r in resultado:
+            codigo_quimio = bool(cod_quimio) and any(p.strip() in cod_quimio
+                                                     for p in (r["Procs"] or "").split(","))
+            na_quimio = codigo_quimio or r["SolicitacaoID"] in com_tratamento
+            na_cirurgia = not codigo_quimio
+            if tipo == "Quimio" and not na_quimio:
+                continue
+            if tipo == "Cirurgias" and not na_cirurgia:
+                continue
+            eh_quimio = na_quimio and (tipo == "Quimio" or not na_cirurgia)
+            rotulo = ("Cirurgia + Quimio" if na_quimio and na_cirurgia and not tipo
+                      else "Quimio" if eh_quimio else "Cirurgia")
+            txt, seg = _dias_txt(r["Desde"], agora)
+            procs = [r["Procedimentos"] or ""]
+            if eh_quimio:
+                # Como a tela da Quimio: guia com os dois olhos vira um item por olho.
+                partes = (r["Procedimentos"] or "").split(" + ")
+                od = [x for x in partes if x.endswith("(OD)")]
+                oe = [x for x in partes if x.endswith("(OE)")]
+                if od and oe:
+                    procs = [" + ".join(od), " + ".join(oe)]
+            for proc in procs:
+                linhas.append((ordem.get(r["StatusID"], 99), -(seg or 0), {
+                    "Etapa": nomes.get(r["StatusID"], str(r["StatusID"])),
+                    "Tipo": rotulo,
+                    "Nº Solicitação": r["SolicitacaoID"],
+                    "Prontuário": r["PacienteID"] or "",
+                    "Paciente": r["PacienteNome"] or "",
+                    "Telefone": r["Telefone"] or "",
+                    "Procedimento": proc,
+                    "Médico": r["MedicoNome"] or "",
+                    "Convênio": r["ConvenioNome"] or "",
+                    "Orientador": r["OrientadorNome"] or "",
+                    "Na etapa desde": r["Desde"].strftime("%d/%m/%Y") if r["Desde"] else "",
+                    "Na etapa há": txt,
+                }))
+
+    # Exames: o card é o pedido; não têm orientador nem marca.
+    if tipo in ("", "Exames") and not orientador:
+        q = """SELECT se.TipoExame, se.PedidoID, se.StatusID, MAX(se.PacienteID) PacienteID,
+                      MAX(se.PacienteNome) PacienteNome, MAX(se.PacienteTelefone) Telefone,
+                      MAX(se.MedicoNome) MedicoNome, MAX(se.ConvenioNome) ConvenioNome,
+                      MAX(se.DataSolicitacao) DataSolicitacao,
+                      GROUP_CONCAT(DISTINCT CONCAT(se.NomeExame,
+                           IF(se.Lateralidade IS NULL OR se.Lateralidade = '', '', CONCAT(' (', se.Lateralidade, ')')))
+                           SEPARATOR ' + ') Exames
+                 FROM solicitacoes_exames se WHERE 1 = 1"""
+        params = []
+        if etapa_id:
+            q += " AND se.StatusID = %s"; params.append(etapa_id)
+        else:
+            q += f" AND se.StatusID NOT IN ({','.join(['%s'] * len(ENCERRADAS_EXAME))})"
+            params.extend(ENCERRADAS_EXAME)
+        if medico:
+            _n = list(medico) if isinstance(medico, (list, tuple)) else [medico]
+            q += " AND se.MedicoNome IN (" + ",".join(["%s"] * len(_n)) + ")"; params.extend(_n)
+        if convenio:
+            q += " AND se.ConvenioNome = %s"; params.append(convenio)
+        q += " GROUP BY se.TipoExame, se.PedidoID, se.StatusID"
+        cursor.execute(q, params)
+        pedidos = cursor.fetchall()
+        if pedidos:
+            try:
+                from app.routes.exames import _tempo_na_etapa
+                _tempo_na_etapa(cursor, pedidos)
+            except Exception as e:
+                print(f"[RELATORIOS] tempo dos exames: {e}")
+        for r in pedidos:
+            desde = r.get("EtapaDesde") or r.get("DataSolicitacao")
+            txt, seg = _dias_txt(desde, agora)
+            linhas.append((ordem.get(r["StatusID"], 99), -(seg or 0), {
+                "Etapa": nomes.get(r["StatusID"], str(r["StatusID"])),
+                "Tipo": "Exame " + (r["TipoExame"] or "").capitalize(),
+                "Nº Solicitação": r["PedidoID"],
+                "Prontuário": r["PacienteID"] or "",
+                "Paciente": r["PacienteNome"] or "",
+                "Telefone": r["Telefone"] or "",
+                "Procedimento": r["Exames"] or "",
+                "Médico": r["MedicoNome"] or "",
+                "Convênio": r["ConvenioNome"] or "",
+                "Orientador": "",
+                "Na etapa desde": desde.strftime("%d/%m/%Y") if desde else "",
+                "Na etapa há": txt,
+            }))
+
+    linhas.sort(key=lambda x: (x[0], x[2]["Etapa"], x[1]))
+    rows = [x[2] for x in linhas]
+    headers = list(rows[0].keys()) if rows else []
+    return headers, rows
+
 
 def _run_tempo_medio_analise_liberacao_convenio(cursor, marcas_permitidas):
     """
@@ -570,6 +831,18 @@ def _run_report(slug: str, filters: dict):
         if slug == "tempo-medio-autorizacao-realizacao-convenio":
             h, r = _run_tempo_medio_autorizacao_realizacao_convenio(cursor, marcas_permitidas)
             return h, r, None
+        if slug == "tempo-resposta-etapa":
+            h, r = _run_tempo_resposta_etapa(
+                cursor, marcas_permitidas, (filters.get("data_inicio") or "").strip(),
+                (filters.get("data_fim") or "").strip(), _medico_do_filtro(filters),
+                (filters.get("marca") or "").strip(), (filters.get("convenio") or "").strip())
+            return h, r, None
+        if slug == "itens-por-etapa":
+            h, r = _run_itens_por_etapa(
+                cursor, marcas_permitidas, (filters.get("tipo") or "").strip(),
+                (filters.get("etapa") or "").strip(), _medico_do_filtro(filters),
+                (filters.get("convenio") or "").strip(), (filters.get("orientador") or "").strip())
+            return h, r, None
         if slug == "tempo-medio-analise-liberacao-convenio":
             h, r = _run_tempo_medio_analise_liberacao_convenio(cursor, marcas_permitidas)
             return h, r, None
@@ -623,7 +896,7 @@ def _opcoes_filtros_relatorios():
     """Retorna { medicos, marcas, convenios, orientadores } para os filtros do relatório."""
     marcas_permitidas = session.get("marcas_permitidas") or []
     if not marcas_permitidas:
-        return {"medicos": [], "marcas": [], "convenios": [], "orientadores": []}
+        return {"medicos": [], "marcas": [], "convenios": [], "orientadores": [], "tipos": TIPOS_ITENS, "etapas": []}
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
@@ -649,7 +922,11 @@ def _opcoes_filtros_relatorios():
         medico_logado = _medico_logado()
         if medico_logado is not None:
             medicos = list(medico_logado)
-        return {"medicos": medicos, "marcas": marcas, "convenios": convenios, "orientadores": orientadores}
+        cur.execute("SELECT StatusID, StatusNome FROM statusautorizacao")
+        _ord = {sid: i for i, sid in enumerate(ORDEM_ETAPAS)}
+        etapas = [r["StatusNome"] for r in sorted(cur.fetchall(), key=lambda r: _ord.get(r["StatusID"], 99))]
+        return {"medicos": medicos, "marcas": marcas, "convenios": convenios, "orientadores": orientadores,
+                "tipos": TIPOS_ITENS, "etapas": etapas}
     finally:
         cur.close()
         conn.close()
@@ -669,38 +946,41 @@ META = {
     "tempo-medio-analise-liberacao-convenio": ("Autorização", "Tempo médio de autorização",
         "Tempo entre Em análise e Liberada, por convênio.", "tempo"),
     "cirurgias-realizadas": ("Cirurgias", "Cirurgias realizadas",
-        "Requisições com cirurgia feita, lente usada e quem requisitou.", "lista"),
+        "Guias com cirurgia feita no período, com o aviso do MV e, quando há requisição, a lente e quem requisitou.", "lista"),
     "tempo-medio-autorizacao-realizacao-convenio": ("Cirurgias", "Da solicitação à cirurgia",
         "Tempo entre a primeira e a última etapa das cirurgias realizadas, por convênio.", "tempo"),
     "liberados-fora-cirurgia": ("Cirurgias", "Liberadas sem cirurgia marcada",
         "Liberadas que ainda não viraram cirurgia agendada, confirmada ou realizada.", "acao"),
+    "tempo-resposta-etapa": ("Gestão e equipe", "Tempo de resposta por etapa",
+        "Quanto a equipe leva para agir em cada etapa: tempo médio, mediana e quem está parado agora.", "tempo"),
+    "itens-por-etapa": ("Autorização", "Itens por etapa",
+        "Lista para imprimir do que está em cada etapa agora: cirurgias, quimio e exames, com há quanto tempo estão parados.", "lista"),
     "solicitacoes-esquecidas-agendamento": ("Agendamento", "Esquecidas no agendamento",
         "Solicitações agendadas que não andaram depois do agendamento.", "acao"),
 }
 GRUPOS = ["Autorização", "Cirurgias", "Agendamento", "Exames", "Financeiro", "Gestão e equipe"]
 PLANEJADOS = [
-    ("Autorização", "Funil por etapa", "Quantas solicitações estão em cada etapa agora, e há quanto tempo.", "grafico", "Histórico de etapas do SGA"),
-    ("Autorização", "Taxa de aprovação por convênio", "Liberadas × negadas × em exigência, por operadora.", "grafico", "Histórico de etapas do SGA"),
+    ("Autorização", "Funil por etapa", "Quantas solicitações estão em cada etapa agora, e há quanto tempo.", "grafico", "Histórico de etapas do SGI"),
+    ("Autorização", "Taxa de aprovação por convênio", "Liberadas × negadas × em exigência, por operadora.", "grafico", "Histórico de etapas do SGI"),
     ("Autorização", "Exigências em aberto", "Solicitações em exigência e há quanto tempo.", "acao", "Etapas + comentários"),
-    ("Autorização", "Paradas há mais de X dias", "Solicitações sem mudar de etapa além do prazo escolhido.", "acao", "Histórico de etapas do SGA"),
+    ("Autorização", "Paradas há mais de X dias", "Solicitações sem mudar de etapa além do prazo escolhido.", "acao", "Histórico de etapas do SGI"),
     ("Cirurgias", "Produção por médico", "Cirurgias por cirurgião, procedimento e convênio no período.", "grafico", "Aviso de cirurgia do MV"),
     ("Cirurgias", "Ocupação das salas", "Horas de sala usadas por dia e por sala.", "grafico", "Mapa cirúrgico (MV)"),
     ("Cirurgias", "Cancelamentos e suspensões", "Cirurgias canceladas ou suspensas, com o motivo.", "lista", "Aviso de cirurgia do MV"),
     ("Cirurgias", "Lentes e OPME utilizadas", "Quantidade e tipo de lente/OPME por período.", "lista", "Requisições + MV"),
     ("Agendamento", "Faltas por período", "Pacientes que faltaram, por médico, convênio e dia da semana.", "grafico", "Etapa Faltou + agenda"),
-    ("Agendamento", "Agenda por orientador", "Atendimentos marcados por orientador e o que virou orçamento.", "lista", "Agenda do SGA"),
+    ("Agendamento", "Agenda por orientador", "Atendimentos marcados por orientador e o que virou orçamento.", "lista", "Agenda do SGI"),
     ("Agendamento", "Tempo até o primeiro agendamento", "Dias entre a solicitação e a primeira data marcada.", "tempo", "Agenda + solicitações"),
-    ("Exames", "Fila de exames por etapa", "Pedidos de exame em cada etapa e há quanto tempo.", "grafico", "Fila de exames do SGA"),
+    ("Exames", "Fila de exames por etapa", "Pedidos de exame em cada etapa e há quanto tempo.", "grafico", "Fila de exames do SGI"),
     ("Exames", "Exames realizados por recurso", "Produção por aparelho no período.", "grafico", "Central de agendamento (MV)"),
     ("Exames", "Ocupação da agenda de exames", "Posições livres × ocupadas por recurso e por dia.", "tempo", "Central de agendamento (MV)"),
-    ("Exames", "Exames não realizados", "Pedidos que não foram feitos, com o motivo.", "lista", "Fila de exames do SGA"),
-    ("Financeiro", "Orçamentos emitidos × convertidos", "Quantos orçamentos viraram crédito e quanto em R$.", "grafico", "Orçamentos + créditos do SGA"),
-    ("Financeiro", "Créditos a receber e recebidos", "Posição da tesouraria no período, com forma de pagamento.", "lista", "Créditos do SGA + MV"),
-    ("Financeiro", "Créditos parados", "Créditos aguardando pagamento há mais de 7 dias.", "acao", "Créditos do SGA"),
+    ("Exames", "Exames não realizados", "Pedidos que não foram feitos, com o motivo.", "lista", "Fila de exames do SGI"),
+    ("Financeiro", "Orçamentos emitidos × convertidos", "Quantos orçamentos viraram crédito e quanto em R$.", "grafico", "Orçamentos + créditos do SGI"),
+    ("Financeiro", "Créditos a receber e recebidos", "Posição da tesouraria no período, com forma de pagamento.", "lista", "Créditos do SGI + MV"),
+    ("Financeiro", "Créditos parados", "Créditos aguardando pagamento há mais de 7 dias.", "acao", "Créditos do SGI"),
     ("Financeiro", "Particulares aguardando pagamento", "Solicitações na etapa de pagamento particular.", "acao", "Etapas + orçamentos"),
-    ("Gestão e equipe", "Produtividade por usuário", "Etapas movidas, comentários e anexos por pessoa.", "grafico", "Auditoria do SGA"),
-    ("Gestão e equipe", "Tempo de resposta por etapa", "Quanto a equipe leva para agir em cada etapa.", "tempo", "Histórico de etapas + auditoria"),
-    ("Gestão e equipe", "Alterações por usuário", "Tudo que cada pessoa mudou, com antes e depois.", "lista", "Auditoria do SGA"),
+    ("Gestão e equipe", "Produtividade por usuário", "Etapas movidas, comentários e anexos por pessoa.", "grafico", "Auditoria do SGI"),
+    ("Gestão e equipe", "Alterações por usuário", "Tudo que cada pessoa mudou, com antes e depois.", "lista", "Auditoria do SGI"),
     ("Gestão e equipe", "Solicitações SUS por etapa", "A fila SUS separada, por etapa.", "grafico", "Solicitações SUS"),
 ]
 PERIODOS = {"7": "7 dias", "30": "30 dias", "mes": "Este mês", "ano": "Ano", "custom": "Personalizado"}
@@ -752,6 +1032,29 @@ def _resumo_e_grafico(rep, headers, rows):
                    "acima": d > media} for n, d in pares[:12]]
         return kpis, {"titulo": "Dias por convênio", "sub": f"média {media:g} dias".replace(".", ","), "barras": barras}
 
+    if rep["slug"] == "itens-por-etapa":
+        por_etapa = Counter(r.get("Etapa") or "-" for r in rows)
+        por_tipo = Counter(r.get("Tipo") or "-" for r in rows)
+        def _desde(r):
+            try:
+                return datetime.strptime(r.get("Na etapa desde") or "", "%d/%m/%Y")
+            except ValueError:
+                return datetime.max
+        mais_antigo = min(rows, key=_desde, default=None)
+        kpis = [("Itens", str(len(rows)), "no recorte"),
+                ("Etapas", str(len(por_etapa)), "com itens")]
+        kpis += [(t, str(q), "itens") for t, q in por_tipo.most_common(2)]
+        if mais_antigo:
+            kpis.append(("Parado há mais tempo", mais_antigo.get("Na etapa há") or "-",
+                         f"{mais_antigo.get('Paciente', '')[:28]} · {mais_antigo.get('Etapa', '')}"))
+        if not por_etapa:
+            return kpis, None
+        ordem = list(dict.fromkeys(r.get("Etapa") or "-" for r in rows))
+        maior = max(por_etapa.values()) or 1
+        return kpis, {"titulo": "Por etapa", "sub": f"{len(por_etapa)} etapa{'s' if len(por_etapa) != 1 else ''}",
+                      "barras": [{"rotulo": e, "valor": str(por_etapa[e]), "pct": round(100 * por_etapa[e] / maior),
+                                  "acima": False} for e in ordem[:15]]}
+
     col_sol = next((h for h in headers if h.startswith("Nº Solicita")), None)
     distintas = len({r.get(col_sol) for r in rows}) if col_sol else len(rows)
     conv = Counter((r.get("Convênio") or "—") for r in rows) if "Convênio" in headers else Counter()
@@ -784,12 +1087,22 @@ def _catalogo():
         grupos[g].append({"slug": r["slug"], "nome": nome, "desc": desc, "tipo": tipo,
                           "pronto": True, "datas": _tem_datas(r)})
     from app.routes.central import _tem_modulo
-    if _tem_modulo("MapaCirurgico"):
-        # Lido do MV e com tela própria (mapa_procedimentos), fora do REPORTS.
+    if _tem_modulo("MapaCirurgico") or prestador:
+        # Lido do MV e com tela própria (mapa_procedimentos), fora do REPORTS. O médico vê só os pacientes dele.
         grupos["Cirurgias"].insert(0, {
             "slug": "mapa-procedimentos", "url": url_for("relatorios.mapa_procedimentos"),
             "nome": "Mapa de procedimentos", "tipo": "lista", "pronto": True, "datas": False,
             "desc": "Programação do centro cirúrgico do MV para imprimir, por sala, cirurgião, convênio ou anestesista."})
+    if not prestador:
+        # Painéis prontos da Genesys (página própria, fora do REPORTS).
+        grupos["Gestão e equipe"][:0] = [
+            {"slug": "genesys-operacao", "url": url_for("relatorios.painel_genesys", nome="operacao"),
+             "nome": "Central de atendimento (Genesys)", "tipo": "grafico", "pronto": True, "datas": False,
+             "desc": "Telefone e WhatsApp mês a mês: volume, abandono, espera, satisfação e equipe."},
+            {"slug": "genesys-cognitiva", "url": url_for("relatorios.painel_genesys", nome="cognitiva"),
+             "nome": "Robô de voz (cognitiva)", "tipo": "grafico", "pronto": True, "datas": False,
+             "desc": "Do pedido ao agendamento: onde o robô entende, onde falha e o que ajustar."},
+        ]
     for g, nome, desc, tipo, fonte in ([] if prestador else PLANEJADOS):
         grupos[g].append({"nome": nome, "desc": desc, "tipo": tipo, "pronto": False, "fonte": fonte})
     return [{"nome": g, "itens": grupos[g],
@@ -848,7 +1161,7 @@ def abrir(slug):
     periodo = request.args.get("periodo") or "mes"
     if periodo not in PERIODOS:
         periodo = "mes"
-    filtros = {k: (request.args.get(k) or "").strip() for k in ("medico", "marca", "convenio", "orientador")}
+    filtros = {k: (request.args.get(k) or "").strip() for k in ("medico", "marca", "convenio", "orientador", "tipo", "etapa")}
     if _tem_datas(rep):
         filtros["data_inicio"], filtros["data_fim"] = _datas(
             periodo, request.args.get("data_inicio") or "", request.args.get("data_fim") or "")
@@ -904,6 +1217,8 @@ def _export_args():
         "marca": (request.args.get("marca") or "").strip(),
         "convenio": (request.args.get("convenio") or "").strip(),
         "orientador": (request.args.get("orientador") or "").strip(),
+        "tipo": (request.args.get("tipo") or "").strip(),
+        "etapa": (request.args.get("etapa") or "").strip(),
     }
     return slug, filters
 
@@ -950,6 +1265,12 @@ def _fmt_data_br(s):
 # Largura (mm) e max chars por coluna para o PDF (relatório liberadas).
 # Usa o nome do header para identificar; default (24, 12) se não achar.
 _PDF_COL_SPEC = {
+    "Etapa": (26, 16),
+    "Tipo": (16, 10),
+    "Telefone": (24, 15),
+    "Orientador": (24, 14),
+    "Na etapa desde": (18, 10),
+    "Na etapa há": (16, 9),
     "Data Solicitação": (22, 10),
     "Data Liberação": (22, 10),
     "Data do Status Atual": (22, 12),
@@ -1003,7 +1324,14 @@ def exportar_pdf():
     periodo_txt = ""
     if data_inicio and data_fim:
         periodo_txt = f"Período: {_fmt_data_br(data_inicio)} a {_fmt_data_br(data_fim)}"
-    emitido_txt = f"Emitido em {date.today().strftime('%d/%m/%Y')}"
+    emitido_txt = f"Emitido em {datetime.now().strftime('%d/%m/%Y %H:%M')}"
+    recorte = [f"{rot}: {filters[k]}" for k, rot in (("tipo", "Tipo"), ("etapa", "Etapa"), ("medico", "Médico"),
+                                                    ("convenio", "Convênio"), ("orientador", "Orientador"))
+               if filters.get(k)]
+    if slug == "itens-por-etapa":
+        recorte = recorte or ["Todas as etapas em aberto"]
+        recorte.append(f"{len(data_rows)} item(ns)")
+        periodo_txt = " - ".join(recorte)
 
     pdf = FPDF(orientation="L", unit="mm", format="A4")
     pdf.set_auto_page_break(True, margin=12)
@@ -1107,25 +1435,40 @@ def _mapa_filtros():
 
 @bp.route("/mapa-procedimentos")
 @login_required
-@perfil_required("MapaCirurgico")
+@perfil_required("MapaCirurgico", "Relatorios")
 def mapa_procedimentos():
-    """Mapa de procedimentos do MV: tela com filtros, ?formato=xlsx ou pdf."""
+    """Mapa de procedimentos do MV: tela com filtros, ?formato=xlsx ou pdf.
+
+    A equipe entra pelo módulo MapaCirurgico. Médico e secretária (modo médico) entram pelo módulo Relatorios e
+    veem só os pacientes dos cirurgiões do próprio vínculo (so_medico) — na tela, no Excel e no PDF."""
+    from flask import abort
     from app.routes.central import _ocultas, _tem_modulo
     from app.utils import mv_cirurgia_mapa as cm
     from app.utils import modo_medico
     mp = _mapa()
     f = _mapa_filtros()
     ctx = modo_medico.contexto_medico()
+    if ctx is None and not _tem_modulo("MapaCirurgico"):
+        abort(403)  # Relatorios sozinho (sem ser médico) não abre o mapa inteiro
     so_medico = None if ctx is None else [{"cod": v.get("MedicoCod"), "nome": v.get("MedicoNome")}
                                           for v in modo_medico.medicos_do_ctx(ctx)]
     if so_medico is not None:
         f["cirurgiao"] = []
     ocultas = _ocultas()
-    dados = mp.gerar(f["de"], f["ate"], centro=f["centro"] or None, sala=f["sala"],
-                     prestador=f["cirurgiao"], convenio=f["convenio"],
-                     especialidade=f["esp"], anestesista=f["anest"],
-                     regime=f["regime"] or None, situacoes=tuple(f["sit"]), agrupar=f["agrupar"],
-                     busca=f["q"], ocultas=ocultas, so_medico=so_medico, pagina=f["pagina"] or None)
+    # Pedido igual repetido em rajada (atualizar, abrir PDF e Excel) usa a mesma
+    # leitura do MV por 20 s, e pedidos simultâneos iguais esperam um só.
+    from app.utils import cache_curto, mv_modo
+    chave = ("mapa-procedimentos", mv_modo.ativo(), f["de"], f["ate"], f["centro"],
+             tuple(f["sala"]), tuple(f["cirurgiao"]), tuple(f["convenio"]), tuple(f["esp"]),
+             tuple(f["anest"]), f["regime"], tuple(f["sit"]), f["agrupar"], f["q"],
+             tuple(sorted(ocultas)), f["pagina"],
+             tuple(sorted(str(m["cod"]) for m in so_medico)) if so_medico is not None else None)
+    dados = cache_curto.memo(chave, 20, lambda: mp.gerar(
+        f["de"], f["ate"], centro=f["centro"] or None, sala=f["sala"],
+        prestador=f["cirurgiao"], convenio=f["convenio"],
+        especialidade=f["esp"], anestesista=f["anest"],
+        regime=f["regime"] or None, situacoes=tuple(f["sit"]), agrupar=f["agrupar"],
+        busca=f["q"], ocultas=ocultas, so_medico=so_medico, pagina=f["pagina"] or None))
     salas = [s for s in cm.salas(f["centro"] or None) if int(s["COD"]) not in ocultas]
     def _nomes(opcoes, escolhidos):
         return ", ".join(n for c, n in opcoes if str(c) in escolhidos)
@@ -1183,7 +1526,7 @@ def _mapa_colunas(f):
     if f["tel"]:
         cols.append("Telefone")
     return cols + ["Procedimentos", "Cirurgião", "Especialidade", "Anestesista", "Anestesia", "Convênio", "Regime",
-                   "Acomodação", "Tempo", "Recursos", "Equipamentos", "Situação", "Etapa SGA",
+                   "Acomodação", "Tempo", "Recursos", "Equipamentos", "Situação", "Etapa SGI",
                    "Observações"]
 
 
@@ -1226,7 +1569,7 @@ def _mapa_excel(dados, f, periodo_txt, recorte):
                     c.alignment = Alignment(vertical="top", wrap_text=True)
     larguras = {"Paciente": 32, "Procedimentos": 55, "Cirurgião": 28, "Anestesista": 24, "Anestesia": 22,
                 "Convênio": 18, "Observações": 45, "Equipamentos": 30, "Acomodação": 22, "Regime": 20,
-                "Sala": 16, "Etapa SGA": 20, "Recursos": 18, "Telefone": 18}
+                "Sala": 16, "Etapa SGI": 20, "Recursos": 18, "Telefone": 18}
     for i, h in enumerate(cols, 1):
         ws.column_dimensions[get_column_letter(i)].width = larguras.get(h, 12)
     ws.freeze_panes = ws.cell(row=cab + 1, column=1)
@@ -1385,7 +1728,7 @@ def _mapa_pdf(dados, f, periodo_txt, recorte):
                     sit = "" if r["SITUACAO"] == "G" else r["SITUACAO_NOME"].upper()
                     # Observação do MV primeiro, linha a linha, como no mapa antigo.
                     obs = "\n".join(x for x in (r["OBS_TXT"], " | ".join(y for y in (
-                        sit, "SOBREPOSTA" if r["SOBREPOE"] else "", r["FASE"] and f"SGA: {r['FASE']}") if y)) if x)
+                        sit, "SOBREPOSTA" if r["SOBREPOE"] else "", r["FASE"] and f"SGI: {r['FASE']}") if y)) if x)
                     valores = [hora, str(int(r["COD"])), pac, mp.procedimentos_txt(r), equipe,
                                r.get("CONVENIO") or "", regime, mp.recursos_txt(r) or "-", obs]
                     quebras = [linhas_txt(v, w) for v, (_t, w, _a) in zip(valores, cols)]
@@ -1434,3 +1777,27 @@ def _mapa_pdf(dados, f, periodo_txt, recorte):
     fn = (f"mapa-procedimentos-{f['de']:%Y%m%d}" + ("" if f["de"] == f["ate"] else f"-{f['ate']:%Y%m%d}")
           + (f"-por-{f['pagina']}" if f["pagina"] else "") + ".pdf")
     return send_file(buf, mimetype="application/pdf", as_attachment=False, download_name=fn)
+
+
+# -----------------------------------------------------------------------------
+# Painéis da Genesys (central de atendimento e robô de voz): páginas HTML prontas,
+# com os dados embutidos, geradas fora do SGA (/home/administrador/genesys) e
+# copiadas para instance/paineis_genesys. Aqui só se serve o arquivo, atrás do
+# login: os números são internos e o SGA está na internet.
+# -----------------------------------------------------------------------------
+PAINEIS_GENESYS = {"operacao": "operacao.html", "cognitiva": "cognitiva.html"}
+
+
+@bp.route("/genesys/<nome>")
+@login_required
+@perfil_required("Relatorios")
+def painel_genesys(nome):
+    import os
+    from flask import abort, current_app
+    arq = PAINEIS_GENESYS.get(nome)
+    caminho = os.path.join(current_app.instance_path, "paineis_genesys", arq or "")
+    if not arq or not os.path.isfile(caminho):
+        abort(404)
+    resp = send_file(caminho, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp

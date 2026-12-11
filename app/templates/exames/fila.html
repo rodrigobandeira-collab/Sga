@@ -2,12 +2,13 @@
 {% set _agenda_mapa = request.args.get('agenda') != 'antiga' %}
 {% import '_macros/fmt.html' as fmt %}
 {% set active = 'agendar_exames' if endpoint == 'exames.fila_agendamento' else 'exames' %}
-{% block title %}{{ titulo or 'Fila de Exames' }} · SGA Max Day{% endblock %}
+{% block title %}{{ titulo or 'Fila de Exames' }} · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css', v='20261026a') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css', v='20261023a') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css', v='20261210g') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/filtro-multi.css', v='20261203a') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-comentarios.css') }}">
 {# Modal de agendar: o mapa de vagas (novo) ou o de selects (antigo, com
    ?agenda=antiga). Só um dos dois entra na página: os dois abrem pelo mesmo
@@ -47,43 +48,38 @@
     <span><strong>{{ por_tipo.get('LABORATORIO', 0) }}</strong> laboratório</span>
   </div>
 
-  <form class="filters filters--uma-linha" method="get" action="{{ url_for(endpoint) }}">
+  {# Mesmo filtro do Fluxo de Autorização (cirurgias): busca que filtra ao vivo
+     (Enter procura em todas as páginas) e selects que aplicam ao escolher. #}
+  <form class="filters" method="get" action="{{ url_for(endpoint) }}" id="formFiltrosExames">
     <input type="hidden" name="view" value="{{ view }}">
-    <input type="hidden" name="status" value="{{ filtros.status }}">
-    <input class="field field--grow" type="search" name="q" value="{{ filtros.q or '' }}"
-           placeholder="Paciente, exame, médico ou nº do pedido">
-    <select class="field" name="tipo">
+    <input type="hidden" name="status" value="{{ filtros.status }}" id="filtroStatus">
+    {# Como no Fluxo de cirurgias: buscou e a etapa aberta não tem o paciente → abre a etapa onde ele está. #}
+    <input type="hidden" name="auto" value="1">
+    <input class="field field--grow" type="text" id="buscaExames" name="q" value="{{ filtros.q or '' }}"
+           placeholder="Buscar paciente, prontuário, exame ou nº do pedido">
+    <select class="field js-filtro js-multi" name="medico" multiple data-todos="Todos os médicos" data-rotulo="Médicos" aria-label="Médicos">
+      <option value="">Todos os médicos</option>
+      {% for m in medicos|default([], true) %}
+        <option value="{{ m.MedicoCod }}"
+          {% if m.MedicoCod|string in (filtros.medico or []) %}selected{% endif %}>{{ m.MedicoNome }}</option>
+      {% endfor %}
+    </select>
+    <select class="field js-filtro js-multi" name="convenio" multiple data-todos="Todos os convênios" data-rotulo="Convênios" aria-label="Convênios">
+      <option value="">Todos os convênios</option>
+      {% for c in convenios|default([], true) %}
+        <option value="{{ c }}" {% if c in (filtros.convenio or []) %}selected{% endif %}>{{ c }}</option>
+      {% endfor %}
+    </select>
+    <select class="field js-filtro" name="tipo">
       <option value="">Todos os tipos</option>
       <option value="IMAGEM" {% if filtros.tipo == 'IMAGEM' %}selected{% endif %}>Imagem</option>
       <option value="LABORATORIO" {% if filtros.tipo == 'LABORATORIO' %}selected{% endif %}>Laboratório</option>
     </select>
-    <select class="field" name="medico">
-      <option value="">Todos os médicos</option>
-      {% for m in medicos|default([], true) %}
-        <option value="{{ m.MedicoCod }}"
-          {% if filtros.medico == m.MedicoCod|string %}selected{% endif %}>{{ m.MedicoNome }}</option>
-      {% endfor %}
-    </select>
-    <a class="link-btn" href="{{ url_for(endpoint, view=view) }}">Limpar filtros</a>
-    <button type="submit" class="btn btn--primary">Filtrar</button>
+    <a class="link-btn" href="{{ url_for(endpoint, status=filtros.status or None, view=view) }}">Limpar filtros</a>
   </form>
 
-  {# As etapas vêm de status_etapas_tela, e não de uma lista fixa: quem configura
-     o fluxo em Configurações manda nas abas desta tela também. #}
-  <div class="tabs-wrap">
-    <button type="button" class="tabs-nav tabs-nav--prev" aria-label="Etapas anteriores">&#8249;</button>
-    <button type="button" class="tabs-nav tabs-nav--next" aria-label="Próximas etapas">&#8250;</button>
-    <nav class="tabs" aria-label="Etapas">
-      {% for e in etapas %}
-        <a class="tab {% if etapa_atual == e.StatusID %}is-active{% endif %}"
-           href="{{ url_for(endpoint, status=e.StatusID, view=view,
-                            q=filtros.q or None, tipo=filtros.tipo or None,
-                            medico=filtros.medico or None) }}">
-          {{ e.StatusNome }} <span class="tab__n">{{ contadores.get(e.StatusID, 0) }}</span>
-        </a>
-      {% endfor %}
-    </nav>
-  </div>
+  {# As etapas (de status_etapas_tela) ficam na coluna lateral, como no Fluxo
+     de Autorização: exames/_etapas_lateral.html. #}
 </header>
 {% endblock %}
 
@@ -97,6 +93,8 @@
 </div>
 {% endif %}
 
+<div id="areaResultado">{# a busca troca só isto, sem recarregar a página #}
+<div class="fluxo">{% include 'exames/_etapas_lateral.html' %}
 <div id="lista"
      class="{% if view == 'cards' %}cards-grid{% else %}dense dense--exames{% endif %}"
      data-view="{{ view }}">
@@ -120,9 +118,12 @@
 <div class="empty">
   <div class="empty__mark"></div>
   <div class="empty__title">Nenhum pedido nesta etapa</div>
-  <p class="empty__text">Ajuste os filtros ou escolha outra etapa acima.</p>
+  <p class="empty__text">Ajuste a busca, os filtros ou escolha outra etapa ao lado.</p>
+  <a class="link-btn" href="{{ url_for(endpoint, view=view) }}">Limpar filtros</a>
 </div>
 {% endif %}
+</div>{# .fluxo #}
+</div>{# #areaResultado #}
 {# Pedido inteiro, a partir da tabela densa: lá a coluna do exame corta a lista
    e o botão "ver N exames" abre isto. #}
 <div id="dtlModal" class="dtl" hidden>
@@ -189,6 +190,43 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/busca-sem-recarregar.js', v='20261204b') }}"></script>
+<script>
+/* Filtros como no Fluxo de Autorização: o select aplica ao escolher; a busca
+   filtra ao vivo o que está na tela e, com Enter, procura em todas as páginas. */
+(function () {
+  var form = document.getElementById('formFiltrosExames');
+  if (!form) return;
+  form.querySelectorAll('select.js-filtro').forEach(function (s) {
+    s.addEventListener('change', function () { form.submit(); });
+  });
+  var busca = document.getElementById('buscaExames');
+  function norm(t) { return (t || '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  function aplicar() {
+    var termo = norm(busca ? busca.value.trim() : '');
+    document.querySelectorAll('#lista .card, #lista .dense__row').forEach(function (el) {
+      el.style.display = !termo || norm(el.dataset.busca || el.textContent).indexOf(termo) !== -1 ? '' : 'none';
+    });
+  }
+  if (busca) busca.addEventListener('input', aplicar);
+  document.addEventListener('sga:itens-carregados', aplicar);
+  // A busca também vai ao servidor (sem recarregar): as etapas ao lado passam a contar só o
+  // que foi buscado — mostra em que etapa o paciente está — e, se a etapa aberta não o tem,
+  // abre a etapa onde ele está.
+  if (busca && window.sgaBuscaSemRecarregar) {
+    window.sgaBuscaSemRecarregar({
+      form: form, campo: busca,
+      trocar: ['#areaResultado', '.page-counters'],
+      depois: function (doc) {
+        var st = doc.getElementById('filtroStatus'), meu = document.getElementById('filtroStatus');
+        if (st && meu) meu.value = st.value;
+        if (typeof window.sgaScrollInfinito === 'function') window.sgaScrollInfinito();
+        document.dispatchEvent(new CustomEvent('sga:itens-carregados'));
+      }
+    });
+  }
+})();
+</script>
 <script>
 window.EXAMES_STATUS_URL = "{{ url_for('exames.alterar_status') }}";
 {# Caminho literal, e não url_for: templates são relidos do disco a cada
@@ -200,9 +238,10 @@ window.EXAMES_STATUS_URL = "{{ url_for('exames.alterar_status') }}";
 window.EXAMES_DESFAZER_URL = "/exames/desfazer";
 </script>
 <script src="{{ url_for('static', filename='js/comentarios.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/modal_anexos.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/lembretes.js', v='20260930a') }}" defer></script>
-<script src="{{ url_for('static', filename='js/fila-exames.js', v='20261023a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js', v='20261210g') }}" defer></script>
+<script src="{{ url_for('static', filename='js/lembretes.js', v='20261210a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/fila-exames.js', v='20261201b') }}" defer></script>
+<script src="{{ url_for('static', filename='js/filtro-multi.js', v='20261203a') }}" defer></script>
 <script src="{{ url_for('static', filename='js/detalhe-exames.js') }}" defer></script>
 <script src="{{ url_for('static', filename='js/infinite-scroll.js') }}" defer></script>
 {% if _agenda_mapa %}<script src="{{ url_for('static', filename='js/agendar-mv-mapa.js', v='20261009a') }}" defer></script>{% else %}<script src="{{ url_for('static', filename='js/agendar-mv-exame.js') }}" defer></script>{% endif %}

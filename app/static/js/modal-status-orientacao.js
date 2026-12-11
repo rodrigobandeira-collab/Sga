@@ -104,7 +104,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // senão etapa criada em Configurações (28+) nunca aparecia como destino.
     let statusList = [
         { id: 1, nome: 'Solicitação Recebida' },
-        { id: 2, nome: 'Solicitação Agendada' },
+        { id: 2, nome: 'Agendada com Orientador' },
         { id: 4, nome: 'Documentação' },
         { id: 5, nome: 'Pré Autorização' },
         { id: 6, nome: 'Em Analise' },
@@ -208,7 +208,8 @@ document.addEventListener('DOMContentLoaded', () => {
         return faltam.length ? 'Para enviar para esta etapa, informe ' + faltam.join(' e ') + '.' : null;
     }
 
-    fetch("/configuracoes/fluxo_status/regras").then(r => r.json()).then(data => {
+    // Fluxo Geral: passagens e nomes do workflow do NEOH (app/utils/fluxo_geral.py).
+    fetch("/configuracoes/fluxo_status/regras" + (window.SGC_FLUXO === 'geral' ? "?fluxo=geral" : "")).then(r => r.json()).then(data => {
         if (data.success && data.regras && Object.keys(data.regras).length > 0) {
             regrasTransicao = data.regras;
             console.log("[MODAL-ORIENTACAO] Regras carregadas da API");
@@ -320,9 +321,51 @@ document.addEventListener('DOMContentLoaded', () => {
     // ======================
     // Confirmar mudança de status
     // ======================
+    // "Não Realizará" (17) exige o motivo: o campo aparece só para essa etapa
+    // e vai junto no formulário (MotivoNaoRealiza). O servidor também recusa sem.
+    const NAO_REALIZARA = 17, PENDENTE = 7;
+    const ROTULO_MOTIVO = { 17: 'Motivo de não realizar *', 7: 'Motivo da pendência *' };
+    const DICA_MOTIVO = { 17: 'Ex.: paciente desistiu, sem condição clínica, operou em outro serviço…',
+                          7: 'O que está faltando? Ex.: justificativa médica, exame, documento…' };
+    const corpoStatus = document.querySelector('#modalStatus .mst-corpo');
+    let blocoMotivo = null;
+    if (corpoStatus && !document.getElementById('mstMotivoNR')) {
+        blocoMotivo = document.createElement('div');
+        blocoMotivo.id = 'mstMotivoNRBloco';
+        blocoMotivo.hidden = true;
+        blocoMotivo.innerHTML =
+            '<label class="mst-rotulo" for="mstMotivoNR">Motivo de não realizar *</label>' +
+            '<textarea id="mstMotivoNR" class="mst-area" maxlength="240" rows="3" ' +
+            'placeholder="Ex.: paciente desistiu, sem condição clínica, operou em outro serviço…"></textarea>';
+        corpoStatus.appendChild(blocoMotivo);
+    }
+    function ajustarMotivoNR() {
+        const b = document.getElementById('mstMotivoNRBloco');
+        if (!b || !selectStatus) return;
+        const st = parseInt(selectStatus.value);
+        b.hidden = !(st in ROTULO_MOTIVO);
+        if (!b.hidden) {
+            b.querySelector('label').textContent = ROTULO_MOTIVO[st];
+            b.querySelector('textarea').placeholder = DICA_MOTIVO[st];
+        }
+    }
+    if (selectStatus) {
+        selectStatus.addEventListener('change', ajustarMotivoNR);
+        // O modal abre com a etapa já escolhida: confere ao abrir também.
+        new MutationObserver(ajustarMotivoNR).observe(selectStatus, { childList: true });
+    }
+
     const btnConfirm = document.getElementById('btnConfirmStatus');
     if (btnConfirm) {
         btnConfirm.addEventListener('click', () => {
+            const motivoNR = (document.getElementById('mstMotivoNR')?.value || '').trim();
+            if (selectStatus && [NAO_REALIZARA, PENDENTE].includes(parseInt(selectStatus.value)) && !motivoNR) {
+                ajustarMotivoNR();
+                alert(parseInt(selectStatus.value) === PENDENTE
+                      ? "Informe o motivo da pendência." : "Informe o motivo para marcar como 'Não Realizará'.");
+                document.getElementById('mstMotivoNR')?.focus();
+                return;
+            }
             console.log(`[MODAL-ORIENTACAO] Botão Confirmar clicado`);
             console.log(`[MODAL-ORIENTACAO] currentAutorizacaoID: ${currentAutorizacaoID}`);
             console.log(`[MODAL-ORIENTACAO] selectStatus.value: ${selectStatus?.value}`);
@@ -510,6 +553,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     campo.value = document.getElementById(id).value.trim();
                     form.appendChild(campo);
                 });
+            }
+
+            if (statusID === NAO_REALIZARA || statusID === PENDENTE) {
+                const campoNR = document.createElement('input');
+                campoNR.type = 'hidden'; campoNR.name = 'MotivoEtapa';
+                campoNR.value = motivoNR;
+                form.appendChild(campoNR);
             }
 
             document.body.appendChild(form);

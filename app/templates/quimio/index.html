@@ -1,59 +1,112 @@
 {% extends "base_sga.html" %}
 {% set active = 'quimio' %}
-{% block title %}Quimio ocular · SGA Max Day{% endblock %}
+{% block title %}Quimio ocular · SGI Saúde Integrada{% endblock %}
 
-{# Lista do módulo Quimio ocular. Duas visões numa barra de abas só:
-   - "Tratamentos": uma linha por tratamento, com as aplicações em bolinhas. É a
-     única que responde "quantas faltam pedir" — a aplicação que falta não tem
-     solicitação, e por isso nenhuma etapa sabe dela.
-   - uma aba por etapa: os MESMOS cards da tela de Autorização (autorizacao/
+{# Lista do módulo Quimio ocular, no layout do Fluxo de Autorização: coluna
+   lateral com "Tratamentos à vista" no topo e as etapas da guia abaixo.
+   - Tratamentos à vista: um paciente por linha; clicar expande os
+     procedimentos (um tratamento por olho/ciclo), com as aplicações em
+     bolinhas. É a única visão que responde "quantas faltam pedir".
+   - cada etapa: os MESMOS cards da tela de Autorização (autorizacao/
      _lista.html), com o mesmo JS por trás — mover etapa aqui é mover lá.
-   Clicar no paciente abre o modal com o tratamento inteiro (dados vêm prontos
-   da rota, em l.modal). O visual está em quimio-lista.css/js; quimio.css e
-   quimio.js seguem servindo também a tela do paciente (tratamento.html). #}
+   O código do tratamento abre o modal (dados prontos da rota, em l.modal). #}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/quimio.css', v='20261001a') }}">
 {# O cadastro de paciente no MV é o mesmo da Nova solicitação externa. #}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/cadastro-paciente-mv.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/quimio-lista.css', v='20260928e') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/quimio-lista.css', v='20261204a') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-comentarios.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal_anexos.css', v='20261210g') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css', v='20260929b') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-desfazer.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_vincular.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/filtro-multi.css', v='20261204a') }}">
 {% endblock %}
 
 {% block header %}
-<header class="page-header ql-topo">
-  <div class="ql-linha">
-    <div class="page-header__id">
+{% set _f = {} %}
+{% for k in ('busca', 'medico', 'convenio', 'olho') %}{% if filtros.get(k) %}{% set _ = _f.update({k: filtros[k]}) %}{% endif %}{% endfor %}
+{# Mesmo topo do Fluxo de Autorização: título, contadores, filtros numa linha.
+   Médico, convênio e olho valem para Tratamentos e para as etapas. #}
+<header class="page-header page-header--fluxo">
+  <div class="page-header__top">
+    <div>
       <h1 class="page-title">Quimio ocular</h1>
-      <p class="page-sub">{{ painel.get('pacientes', 0) }} paciente{{ '' if painel.get('pacientes', 0) == 1 else 's' }}
-        {% if painel.get('blocos') %}· {{ painel.blocos }} bloco{{ '' if painel.blocos == 1 else 's' }} (um por olho) · {{ painel.get('previstas', 0) }} sessões previstas{% else %}· {{ painel.get('previstas', 0) }} aplicações previstas{% endif %}</p>
+      <div class="page-counters">
+        <span><strong>{{ painel.get('pacientes', 0) }}</strong> paciente{{ '' if painel.get('pacientes', 0) == 1 else 's' }}</span>
+        <span class="sep"></span>
+        <span><strong>{{ painel.get('blocos', 0) }}</strong> tratamento{{ '' if painel.get('blocos', 0) == 1 else 's' }} (um por olho)</span>
+        <span class="sep"></span>
+        <span><strong>{{ painel.get('previstas', 0) }}</strong> sessões previstas</span>
+      </div>
     </div>
-    <div class="ql-acoes">
-      <input type="search" class="field ql-busca" id="qlBusca" placeholder="Buscar paciente, médico ou convênio"
-             aria-label="Buscar paciente, médico ou convênio" autocomplete="off" value="{{ filtros.paciente or '' }}">
+    <div class="page-actions">
+      <button type="button" class="btn btn--primary" id="qmNovoBtn">+ Novo tratamento</button>
+      <span class="exportar" role="group" aria-label="Exportar a lista">
+        <a class="btn btn--sm js-exportar" data-formato="xlsx" href="?exportar=xlsx" title="Baixar em Excel a lista que está na tela (etapa aberta ou tratamentos), com os filtros aplicados">Excel</a>
+        <a class="btn btn--sm js-exportar" data-formato="pdf" href="?exportar=pdf" title="Baixar em PDF a lista que está na tela (etapa aberta ou tratamentos), com os filtros aplicados">PDF</a>
+      </span>
       {% if etapa_atual %}
-      {# Cards ou tabela densa — a mesma escolha da Autorização. #}
       <div class="viewtoggle">
         <a class="viewtoggle__btn {% if view == 'cards' %}is-active{% endif %}"
-           href="{{ url_for('quimio.index', etapa=etapa_atual, view='cards') }}">Cards</a>
+           href="{{ url_for('quimio.index', etapa=etapa_atual, view='cards', **_f) }}">Cards</a>
         <a class="viewtoggle__btn {% if view == 'table' %}is-active{% endif %}"
-           href="{{ url_for('quimio.index', etapa=etapa_atual, view='table') }}">Tabela densa</a>
+           href="{{ url_for('quimio.index', etapa=etapa_atual, view='table', **_f) }}">Tabela densa</a>
       </div>
       {% endif %}
-      <button type="button" class="btn btn--primary" id="qmNovoBtn">+ Novo tratamento</button>
     </div>
   </div>
 
+  <form class="filters" method="get" id="qlFiltros">
+    {% if etapa_atual %}<input type="hidden" name="etapa" value="{{ etapa_atual }}"><input type="hidden" name="view" value="{{ view }}">{% endif %}
+    {% if filtros.situacao and not etapa_atual %}<input type="hidden" name="situacao" value="{{ filtros.situacao }}">{% endif %}
+    {% if etapa_atual %}<input type="hidden" name="auto" value="1">{% endif %}
+    {% if filtros.duplicados %}<input type="hidden" name="duplicados" value="1">{% endif %}
+    <input type="search" class="field field--grow" id="qlBusca" name="busca" placeholder="Buscar paciente, prontuário, tratamento ou nº da guia"
+           aria-label="Buscar" autocomplete="off" value="{{ filtros.busca or '' }}">
+    <select name="medico" class="field js-multi" multiple data-enviar data-todos="Todos os médicos" data-rotulo="Médicos" aria-label="Médicos">
+      <option value="">Todos os médicos</option>
+      {% for m in opcoes_medicos %}<option value="{{ m }}" {% if m in (filtros.medico or []) %}selected{% endif %}>{{ m }}</option>{% endfor %}
+    </select>
+    <select name="convenio" class="field js-multi" multiple data-enviar data-todos="Todos os convênios" data-rotulo="Convênios" aria-label="Convênios">
+      <option value="">Todos os convênios</option>
+      {% for c in opcoes_convenios %}<option value="{{ c }}" {% if c in (filtros.convenio or []) %}selected{% endif %}>{{ c }}</option>{% endfor %}
+    </select>
+    <select name="olho" class="field" onchange="this.form.submit()" aria-label="Olho">
+      <option value="">Os dois olhos</option>
+      <option value="OD" {% if filtros.olho == 'OD' %}selected{% endif %}>OD</option>
+      <option value="OE" {% if filtros.olho == 'OE' %}selected{% endif %}>OE</option>
+    </select>
+    <a class="link-btn" href="{{ url_for('quimio.index', etapa=etapa_atual) if etapa_atual else url_for('quimio.index') }}">Limpar filtros</a>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{% set _f = {} %}
+{% for k in ('busca', 'medico', 'convenio', 'olho') %}{% if filtros.get(k) %}{% set _ = _f.update({k: filtros[k]}) %}{% endif %}{% endfor %}
+{% if erro %}<p class="qm-erro">{{ erro }}</p>{% endif %}
+
+<div id="areaResultado">
+<div class="fluxo">
+{% include 'quimio/_etapas_lateral.html' %}
+
+{% if etapa_atual %}
+  {% if autorizacoes %}
+  <div id="lista" class="{% if view == 'table' %}dense{% else %}cards-grid{% endif %}">
+    {% if view == 'table' %}{% include 'autorizacao/_cabecalho_tabela.html' %}{% endif %}
+    {% include 'autorizacao/_lista.html' %}
+  </div>
+  {% else %}
+  <p class="ql-vazio">Nenhuma aplicação nesta etapa.</p>
+  {% endif %}
+{% else %}
   {# Indicadores: a barra é o ciclo inteiro (todas as aplicações previstas dos
-     blocos de 3), um pedaço por situação, nas mesmas cores das bolinhas da
-     tabela. "Por pedir" não é atraso: são as sessões seguintes do bloco, que
-     só se pedem depois da anterior — por isso não vai em vermelho de alarme.
-     Cada chip filtra a aba Tratamentos. #}
+     blocos de 3), um pedaço por situação, nas mesmas cores das bolinhas.
+     "Por pedir" não é atraso: são as sessões seguintes do bloco. Cada chip
+     filtra os tratamentos. #}
   {% set _sit = [('nao_solicitada', 'por pedir'), ('em_triagem', 'em triagem'),
                  ('aguardando', 'no convênio'), ('autorizada', 'autorizadas'),
                  ('agendada', 'agendadas no MV'), ('realizada', 'realizadas'),
@@ -78,89 +131,98 @@
       {% set n = painel.get(chave, 0) %}
       {% if n or chave not in ('negada', 'cancelada') %}
       <a class="ql-chip{% if not n %} is-zero{% endif %}{% if filtros.situacao == chave %} is-on{% endif %}"
-         href="{{ url_for('quimio.index') if filtros.situacao == chave else url_for('quimio.index', situacao=chave) }}"
+         href="{{ url_for('quimio.index', **_f) if filtros.situacao == chave else url_for('quimio.index', situacao=chave, **_f) }}"
          {% if filtros.situacao == chave %}aria-current="true"{% endif %}>
         <span class="ql-bola is-{{ chave }}" aria-hidden="true"></span>
         <strong>{{ n }}</strong> {{ rotulo }}</a>
       {% endif %}
       {% endfor %}
-      {% if filtros %}<a class="link-btn ql-limpar" href="{{ url_for('quimio.index') }}">Limpar filtro</a>{% endif %}
+      {% if painel.get('duplicados') or filtros.duplicados %}
+      {# Dois blocos abertos do mesmo paciente, olho e procedimento. #}
+      <a class="ql-chip ql-chip--dup{% if filtros.duplicados %} is-on{% endif %}"
+         href="{{ url_for('quimio.index', **_f) if filtros.duplicados else url_for('quimio.index', duplicados=1, **_f) }}"
+         title="Paciente com dois tratamentos em andamento no mesmo olho e procedimento. Abra o tratamento para juntar ou cancelar o repetido.">
+        <strong>{{ painel.get('duplicados', 0) }}</strong> possíve{{ 'l' if painel.get('duplicados', 0) == 1 else 'is' }} duplicidade{{ '' if painel.get('duplicados', 0) == 1 else 's' }}</a>
+      {% endif %}
     </nav>
   </section>
 
-  {# As abas de etapa são as da tela de Autorização (Configurações › Etapas por
-     tela, tela `quimio`), com o mesmo visual e as mesmas setas. #}
-  <div class="tabs-wrap">
-    <button type="button" class="tabs-nav tabs-nav--prev" aria-label="Etapas anteriores">&#8249;</button>
-    <button type="button" class="tabs-nav tabs-nav--next" aria-label="Próximas etapas">&#8250;</button>
-    <nav class="tabs" aria-label="Etapas">
-      <a class="tab {% if not etapa_atual %}is-active{% endif %}" href="{{ url_for('quimio.index', **filtros) }}">
-        Tratamentos <span class="tab__n">{{ linhas|length }}</span></a>
-      {% for e in etapas %}
-      <a class="tab {% if etapa_atual == e.StatusID %}is-active{% endif %}"
-         href="{{ url_for('quimio.index', etapa=e.StatusID) }}">
-        {{ e.StatusNome }} <span class="tab__n">{{ contadores.get(e.StatusID, 0) }}</span></a>
-      {% endfor %}
-    </nav>
-  </div>
-</header>
-{% endblock %}
-
-{% block content %}
-{% if erro %}<p class="qm-erro">{{ erro }}</p>{% endif %}
-
-{% if etapa_atual %}
-  {% if autorizacoes %}
-  <div id="lista" class="{% if view == 'table' %}dense{% else %}cards-grid{% endif %}">
-    {% if view == 'table' %}{% include 'autorizacao/_cabecalho_tabela.html' %}{% endif %}
-    {% include 'autorizacao/_lista.html' %}
-  </div>
+  {% if not pacientes %}
+  <p class="ql-vazio">Nenhum tratamento{% if filtros %} com esse filtro{% else %} em andamento{% endif %}.
+    {% if not filtros %}Tratamentos aparecem aqui sozinhos quando a solicitação de quimio chega do MV,
+    e podem ser cadastrados antes disso em "Novo tratamento".{% endif %}</p>
   {% else %}
-  <p class="ql-vazio">Nenhuma aplicação nesta etapa.</p>
-  {% endif %}
-{% elif not linhas %}
-<p class="ql-vazio">Nenhum tratamento{% if filtros %} com esse filtro{% else %} em andamento{% endif %}.
-  {% if not filtros %}Tratamentos aparecem aqui sozinhos quando a solicitação de quimio chega do MV,
-  e podem ser cadastrados antes disso em "Novo tratamento".{% endif %}</p>
-{% else %}
-<div class="ql-tabela" id="qlTabela">
-  <div class="ql-cab"><span>Paciente</span><span>Tratamento</span><span>Aplicações</span><span>Próxima</span><span></span></div>
-  {% for l in linhas %}
-  {% set r = l.resumo %}
-  <div class="ql-linha-t" data-busca="{{ (l.PacienteNome ~ ' ' ~ (l.MedicoNome or '') ~ ' ' ~ (l.ConvenioNome or '') ~ ' ' ~ l.Codigo)|lower }}">
-    <span class="ql-pac">
-      <button type="button" class="ql-pac__nome js-ql-paciente" data-codigo="{{ l.Codigo }}">{{ l.PacienteNome or l.PacienteID }}</button>
-      <span class="ql-fraco">{{ l.ConvenioNome or 'sem convênio' }}{% if l.MedicoNome %} · {{ l.MedicoNome }}{% endif %}</span>
-    </span>
-    <span class="ql-trat">
-      {# Cada tratamento é um bloco de sessões (o total que foi informado); o
-         ciclo diz qual bloco é. #}
-      <span class="ql-ciclo">Ciclo {{ l.Ciclo or 1 }}</span>
-      {{ l.Medicamento or l.ProcedimentoNome or '—' }}{% if l.Olho %} · <strong>{{ l.Olho }}</strong>{% endif %}</span>
-    <span class="ql-aplic">
-      <span class="ql-bolas" aria-label="{{ r.realizadas }} de {{ r.previstas }} realizadas">
-        {% for a in (l.modal or {}).get('aplicacoes', []) %}<span class="ql-bola is-{{ a.situacao }}" title="{{ a.ordem }}ª · {{ a.nome }}{% if a.quando %} · {{ a.quando }}{% endif %}"></span>{% endfor %}
-      </span>
-      <span class="ql-fraco">{{ r.progresso }}</span>
-    </span>
-    <span class="ql-prox">
-      {% if r.proxima and r.proxima.Quando %}{{ r.proxima.Quando.strftime('%d/%m/%Y') }} · {{ r.proxima.Ordem }}ª
-      {% elif r.proxima %}{{ r.proxima.Ordem }}ª · sem data
-      {% else %}—{% endif %}
-    </span>
-    <span class="ql-fim">{% if r.faltam_solicitar %}<span class="ql-faltam">{{ r.faltam_solicitar }} por pedir</span>{% endif %}</span>
+  {# Um paciente por linha; clicar abre os procedimentos (um tratamento por
+     olho/ciclo). O nome do procedimento abre o modal com as aplicações. #}
+  <div class="ql-tabela" id="qlTabela">
+    <div class="ql-cab"><span>Paciente</span><span>Procedimentos</span><span>Aplicações</span><span>Próxima</span><span></span></div>
+    {% for g in pacientes %}
+    <div class="ql-grupo" data-busca="{{ g.busca }}">
+      <div class="ql-linha-t ql-linha-p" role="button" tabindex="0" aria-expanded="false" aria-controls="qlG{{ loop.index }}">
+        <span class="ql-pac">
+          <span class="ql-pac__nome ql-pac__nome--grupo"><span class="ql-seta" aria-hidden="true">&#9656;</span>{{ g.PacienteNome or g.PacienteID }}{% if g.duplicado %} <span class="ql-dup" title="Dois tratamentos em andamento no mesmo olho e procedimento">duplicado?</span>{% endif %}</span>
+          <span class="ql-fraco">{% if g.PacienteID %}pront. {{ g.PacienteID }} · {% endif %}{{ g.convenios|join(', ') or 'sem convênio' }}{% if g.medicos %} · {{ g.medicos|join(', ') }}{% endif %}</span>
+        </span>
+        <span class="ql-trat">
+          <strong>{{ g.tratamentos|length }}</strong> procedimento{{ 's' if g.tratamentos|length != 1 }}{% if g.olhos %} · <strong>{{ g.olhos|join(' e ') }}</strong>{% endif %}
+          <span class="ql-fraco ql-ver">ver</span>
+        </span>
+        <span class="ql-aplic">
+          <span class="ql-bolas" aria-label="{{ g.realizadas }} de {{ g.previstas }} realizadas">
+            {% for l in g.tratamentos %}{% if not loop.first %}<span class="ql-bolas__sep" aria-hidden="true"></span>{% endif %}{% for a in (l.modal or {}).get('aplicacoes', []) %}<span class="ql-bola is-{{ a.situacao }}" title="{{ l.Olho or '' }} {{ a.ordem }}ª · {{ a.nome }}{% if a.quando %} · {{ a.quando }}{% endif %}"></span>{% endfor %}{% endfor %}
+          </span>
+          <span class="ql-fraco">{{ g.realizadas }}/{{ g.previstas }}</span>
+        </span>
+        <span class="ql-prox">
+          {% if g.proxima and g.proxima.Quando %}{{ g.proxima.Quando.strftime('%d/%m/%Y') }} · {{ g.proxima.Ordem }}ª
+          {% elif g.proxima %}{{ g.proxima.Ordem }}ª · sem data
+          {% else %}—{% endif %}
+        </span>
+        <span class="ql-fim">{% if g.faltam %}<span class="ql-faltam">{{ g.faltam }} por pedir</span>{% endif %}</span>
+      </div>
+      <div class="ql-filhos" id="qlG{{ loop.index }}" hidden>
+        {% for l in g.tratamentos %}
+        {% set r = l.resumo %}
+        <div class="ql-linha-t ql-linha-f">
+          <span class="ql-pac">
+            <button type="button" class="ql-pac__nome js-ql-paciente" data-codigo="{{ l.Codigo }}">{{ l.Codigo }}</button>
+            {% if l.duplicado_com %}<a class="ql-dup" href="{{ url_for('quimio.tratamento', codigo=l.Codigo) }}#qtDuplicidade"
+               title="Também em andamento: {{ l.duplicado_com|join(', ') }}. Abrir para juntar ou cancelar.">repete {{ l.duplicado_com|join(', ') }}</a>{% endif %}
+            <span class="ql-fraco">{{ l.ConvenioNome or 'sem convênio' }}{% if l.MedicoNome %} · {{ l.MedicoNome }}{% endif %}</span>
+          </span>
+          <span class="ql-trat">
+            <span class="ql-ciclo">Ciclo {{ l.Ciclo or 1 }}</span>
+            {{ l.Medicamento or l.ProcedimentoNome or '—' }}{% if l.Olho %} · <strong>{{ l.Olho }}</strong>{% endif %}</span>
+          <span class="ql-aplic">
+            <span class="ql-bolas" aria-label="{{ r.realizadas }} de {{ r.previstas }} realizadas">
+              {% for a in (l.modal or {}).get('aplicacoes', []) %}<span class="ql-bola is-{{ a.situacao }}" title="{{ a.ordem }}ª · {{ a.nome }}{% if a.quando %} · {{ a.quando }}{% endif %}{% if a.guia %} · guia {{ a.guia }}{% endif %}"></span>{% endfor %}
+            </span>
+            <span class="ql-fraco">{{ r.progresso }}</span>
+          </span>
+          <span class="ql-prox">
+            {% if r.proxima and r.proxima.Quando %}{{ r.proxima.Quando.strftime('%d/%m/%Y') }} · {{ r.proxima.Ordem }}ª
+            {% elif r.proxima %}{{ r.proxima.Ordem }}ª · sem data
+            {% else %}—{% endif %}
+          </span>
+          <span class="ql-fim">{% if r.faltam_solicitar %}<span class="ql-faltam">{{ r.faltam_solicitar }} por pedir</span>{% endif %}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+    <p class="ql-vazio" id="qlSemBusca" hidden>Nenhum paciente com essa busca.</p>
   </div>
-  {% endfor %}
-  <p class="ql-vazio" id="qlSemBusca" hidden>Nenhum tratamento com essa busca.</p>
-</div>
-<div class="ql-legenda">
-  {% for chave, rotulo in situacoes.items() %}<span><i class="ql-bola is-{{ chave }}"></i>{{ rotulo }}</span>{% endfor %}
-</div>
+  <div class="ql-legenda">
+    {% for chave, rotulo in situacoes.items() %}<span><i class="ql-bola is-{{ chave }}"></i>{{ rotulo }}</span>{% endfor %}
+  </div>
+  {% endif %}
 {% endif %}
+</div>
 
 {# Dados do modal do paciente, prontos da rota. #}
 <script type="application/json" id="qlDados">{{ linhas|map(attribute='modal')|select|list|tojson }}</script>
 <script type="application/json" id="qlRotulos">{{ (rotulo_solicitacao if rotulo_solicitacao is defined else {})|tojson }}</script>
+</div>{# #areaResultado: a busca troca só isto, sem recarregar a página #}
 
 {# ---------------------------------------------------------------- modal do paciente #}
 <div class="ql-modal" id="qlModal" hidden>
@@ -306,6 +368,7 @@
 {% include 'modal_auditoria.html' %}
 {% include 'componentes/modal_lembrete.html' %}
 {% include 'partials/modal_pendencia.html' %}
+{% include 'partials/modal_ajustar_sr.html' %}
 {% include 'partials/modal_vincular.html' %}
 <div id="comentarioModal" class="modal"></div>
 
@@ -363,12 +426,14 @@
 <script src="{{ url_for('static', filename='js/autorizacao.js') }}"></script>
 <script src="{{ url_for('static', filename='js/modal-edicao.js', v='20261116a') }}"></script>
 <script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal_anexos.js') }}"></script>
-<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261019c') }}"></script>
+<script src="{{ url_for('static', filename='js/modal_anexos.js', v='20261210g') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261130b') }}"></script>
 <script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
-<script src="{{ url_for('static', filename='js/lembretes.js', v='20260930a') }}"></script>
+<script src="{{ url_for('static', filename='js/lembretes.js', v='20261210a') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='js/cadastro-paciente-mv.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/quimio.js', v='20261001a') }}" defer></script>
-<script src="{{ url_for('static', filename='js/quimio-lista.js', v='20260930a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/filtro-multi.js', v='20261203a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/quimio.js', v='20261204a') }}" defer></script>
+<script src="{{ url_for('static', filename='js/busca-sem-recarregar.js', v='20261204b') }}" defer></script>
+<script src="{{ url_for('static', filename='js/quimio-lista.js', v='20261204a') }}" defer></script>
 {% endblock %}

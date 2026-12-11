@@ -86,7 +86,7 @@ def _etapas_do_fluxo(cur):
     return quimio.etapas_da_tela(cur)
 
 
-def _aplicacoes_por_etapa(cur, etapa=None):
+def _aplicacoes_por_etapa(cur, etapa=None, filtro_sql="", filtro_params=()):
     """Os cards das aplicações, por etapa, e a contagem de cada aba.
 
     Conta sobre as solicitações ligadas a algum tratamento ativo: é o recorte do
@@ -104,9 +104,9 @@ def _aplicacoes_por_etapa(cur, etapa=None):
           JOIN autorizacao a ON a.AutorizacaoID = (
                SELECT MAX(a2.AutorizacaoID) FROM autorizacao a2
                 WHERE a2.SolicitacaoID = s.SolicitacaoID)
-         WHERE ap.Cancelada = 0
+         WHERE ap.Cancelada = 0 {filtro_sql}
          GROUP BY a.StatusID
-    """)
+    """.format(filtro_sql=filtro_sql), list(filtro_params))
     contadores = {r["StatusID"]: r["N"] for r in cur.fetchall()}
     if etapa is None:
         return contadores, []
@@ -119,8 +119,8 @@ def _aplicacoes_por_etapa(cur, etapa=None):
           JOIN autorizacao a ON a.AutorizacaoID = (
                SELECT MAX(a2.AutorizacaoID) FROM autorizacao a2
                 WHERE a2.SolicitacaoID = ap.SolicitacaoID)
-         WHERE ap.Cancelada = 0 AND a.StatusID = %s
-    """, (etapa,))
+         WHERE ap.Cancelada = 0 AND a.StatusID = %s {filtro_sql}
+    """.format(filtro_sql=filtro_sql), [etapa] + list(filtro_params))
     ids = [r["SolicitacaoID"] for r in cur.fetchall()]
     cards = _cards_das_aplicacoes(cur, [{"SolicitacaoID": i} for i in ids])
     return contadores, _um_card_por_olho(cur, cards)
@@ -164,6 +164,89 @@ def _um_card_por_olho(cur, cards):
     return saida
 
 
+def _por_paciente(linhas):
+    """A aba Tratamentos agrupada: uma linha por paciente, com os tratamentos
+    (um por olho/ciclo) dentro, para expandir. A ordem segue a das linhas —
+    quem tem aplicação por pedir primeiro."""
+    grupos, ordem = {}, []
+    for l in linhas:
+        # '018967' (MV) e '18967' (manual) são o mesmo paciente.
+        chave = quimio.chave_tela(l)
+        g = grupos.get(chave)
+        if g is None:
+            g = grupos[chave] = {"PacienteID": l.get("PacienteID"), "PacienteNome": l.get("PacienteNome"),
+                                 "convenios": [], "medicos": [], "olhos": [], "tratamentos": [],
+                                 "previstas": 0, "realizadas": 0, "faltam": 0, "proxima": None,
+                                 "codigo": l.get("Codigo"), "duplicado": False}
+            ordem.append(chave)
+        r = l["resumo"]
+        g["tratamentos"].append(l)
+        g["duplicado"] = g["duplicado"] or bool(l.get("duplicado_com"))
+        g["previstas"] += r["previstas"]
+        g["realizadas"] += r["realizadas"]
+        g["faltam"] += r["faltam_solicitar"]
+        for campo, lista in (("ConvenioNome", "convenios"), ("MedicoNome", "medicos"), ("Olho", "olhos")):
+            v = l.get(campo)
+            if v and v not in g[lista]:
+                g[lista].append(v)
+        p = r.get("proxima")
+        if p and (g["proxima"] is None
+                  or (p.get("Quando") and (not g["proxima"].get("Quando") or p["Quando"] < g["proxima"]["Quando"]))):
+            g["proxima"] = p
+    saida = [grupos[k] for k in ordem]
+    for g in saida:
+        g["olhos"].sort()
+        g["busca"] = " ".join([g["PacienteNome"] or "", str(g["PacienteID"] or "")] + g["convenios"] + g["medicos"]
+                              + [t.get("Codigo") or "" for t in g["tratamentos"]]
+                              + [t.get("Medicamento") or t.get("ProcedimentoNome") or "" for t in g["tratamentos"]]).lower()
+    saida.sort(key=lambda g: (-g["faltam"], g["PacienteNome"] or ""))
+    return saida
+
+
+def _exportar(formato, etapa, etapas, cards, linhas, rotulo_solicitacao):
+    from app.utils import exportar_lista
+    recorte = exportar_lista.descrever_filtros(request.args) or "Sem filtros"
+    if request.args.get("duplicados"):
+        recorte += " · só possíveis duplicidades"
+    if etapa:
+        from app.routes.autorizacao import COLUNAS_EXPORTAR_ETAPA, COLUNAS_PDF_ETAPA, _exportar_etapa
+        for c in cards:
+            c["Sessao"] = (rotulo_solicitacao.get(str(c.get("SolicitacaoID"))) or {}).get("rotulo", "")
+        colunas = list(COLUNAS_EXPORTAR_ETAPA)
+        colunas.insert(4, ("Sessão", "Sessao", 22))
+        colunas_pdf = list(COLUNAS_PDF_ETAPA)
+        g0 = colunas_pdf[0]
+        colunas_pdf[0] = (g0[0], lambda c, f=g0[1]: "\n".join(x for x in [f(c), c.get("Sessao")] if x), g0[2], True)
+        return _exportar_etapa(formato, cards, etapas, etapa, titulo_tela="Quimio ocular", colunas=colunas,
+                               colunas_pdf=colunas_pdf)
+    colunas = [
+        ("Paciente", "PacienteNome", 42), ("Pront.", "PacienteID", 13),
+        ("Tratamento", "Codigo", 22), ("Ciclo", "Ciclo", 8), ("Olho", "Olho", 8),
+        ("Medicamento / procedimento", lambda l: l.get("Medicamento") or l.get("ProcedimentoNome"), 50),
+        ("Médico", "MedicoNome", 36), ("Convênio", "ConvenioNome", 28),
+        ("Realizadas", lambda l: f"{l['resumo']['realizadas']} de {l['resumo']['previstas']}", 14),
+        ("Por pedir", lambda l: l["resumo"]["faltam_solicitar"] or "", 11),
+        ("Próxima", lambda l: (lambda p: (f"{p['Ordem']}ª · " + (p["Quando"].strftime("%d/%m/%Y") if p.get("Quando") else "sem data")
+                                          + f" · {p['SituacaoNome']}") if p else "")(l["resumo"].get("proxima")), 36),
+        ("Guias", lambda l: ", ".join(a["guia"] for a in (l.get("modal") or {}).get("aplicacoes", []) if a.get("guia")), 34),
+        ("Duplicidade", lambda l: ("repete " + ", ".join(l["duplicado_com"])) if l.get("duplicado_com") else "", 26),
+    ]
+    colunas_pdf = [
+        ("Paciente", lambda l: f"{l.get('PacienteNome') or ''}\npront. {l.get('PacienteID') or ''}", 46, True),
+        ("Tratamento", lambda l: f"{l.get('Codigo')}\nciclo {l.get('Ciclo') or 1}" + (f" · {l['Olho']}" if l.get("Olho") else ""), 33, True),
+        ("Medicamento / procedimento", lambda l: (l.get("Medicamento") or l.get("ProcedimentoNome") or "")
+         .replace("TRATAMENTO OCULAR QUIMIOTERAPICO COM ", "Quimio ocular - "), 44),
+        ("Médico", "MedicoNome", 34), ("Convênio", "ConvenioNome", 24),
+        ("Feitas", colunas[8][1], 13), ("Por pedir", colunas[9][1], 13),
+        ("Próxima", colunas[10][1], 32), ("Guias", colunas[11][1], 32),
+        ("Duplicidade", colunas[12][1], 36),
+    ]
+    ordenadas = sorted(linhas, key=lambda l: (exportar_lista.ordem_texto(l.get("PacienteNome")), l.get("Olho") or "", l.get("Ciclo") or 1))
+    titulo = f"Quimio ocular - Tratamentos ({len(ordenadas)})"
+    return exportar_lista.resposta(formato, "quimio-tratamentos", titulo, recorte, colunas, ordenadas,
+                                   colunas_pdf=colunas_pdf)
+
+
 @bp.route("/quimio")
 @login_required
 @perfil_required("QuimioOcular")
@@ -193,7 +276,7 @@ def index():
         except Exception as e:
             conn.rollback()
             print(f"[QUIMIO] etapa inicial não aplicada: {e}")
-        # Sessão autorizada por outro caminho (sincronização, outra tela) também
+        # Sessão que chegou em Cirurgia Agendada por outro caminho (sincronização, outra tela) também
         # ganha a seguinte. Ver quimio.pedir_proximas.
         try:
             proximas = quimio.pedir_proximas(cur, usuario=_quem())
@@ -202,7 +285,7 @@ def index():
                 for c in proximas:
                     _auditar("PEDIDO_AUTOMATICO",
                              f"{c['codigo']}: {c['ordem']}ª sessão pedida "
-                             f"({c['solicitacao_id']}) após a anterior ser autorizada.",
+                             f"({c['solicitacao_id']}) após a anterior chegar em Cirurgia Agendada.",
                              {"Codigo": c["codigo"], "Guia": c["solicitacao_id"],
                               "Ordem": c["ordem"]})
         except Exception as e:
@@ -222,9 +305,29 @@ def index():
             print(f"[QUIMIO] medicamento não atualizado: {e}")
 
         filtros, params, where = {}, [], ["t.Situacao = 'ativo'"]
-        for campo, coluna in (("paciente", "t.PacienteNome"), ("medico", "t.MedicoNome"),
-                              ("convenio", "t.ConvenioNome"),
-                              ("medicamento", "t.Medicamento")):
+        # Busca: paciente, prontuário, código do tratamento ou nº da guia. Vai
+        # ao servidor para que as contagens das etapas contem só o buscado.
+        busca = (request.args.get("busca") or request.args.get("paciente") or "").strip()
+        busca_sql, busca_params = "", []
+        if busca:
+            filtros["busca"] = busca
+            like = f"%{busca.lower()}%"
+            busca_sql = """AND (LOWER(t.PacienteNome) LIKE %s OR CAST(t.PacienteID AS CHAR) LIKE %s
+                               OR LOWER(t.Codigo) LIKE %s
+                               OR EXISTS (SELECT 1 FROM aplicacao_ocular b
+                                           WHERE b.TratamentoID = t.TratamentoID
+                                             AND LOWER(b.SolicitacaoID) LIKE %s))"""
+            busca_params = [like, like, like, like]
+            where.append(busca_sql[4:])
+            params.extend(busca_params)
+        # Médico e convênio: vários de uma vez (?medico=A&medico=B).
+        for campo, coluna in (("medico", "t.MedicoNome"), ("convenio", "t.ConvenioNome")):
+            valores = [v.strip() for v in request.args.getlist(campo) if v.strip()]
+            if valores:
+                filtros[campo] = valores
+                where.append(f"{coluna} IN ({', '.join(['%s'] * len(valores))})")
+                params.extend(valores)
+        for campo, coluna in (("medicamento", "t.Medicamento"),):
             valor = (request.args.get(campo) or "").strip()
             if valor:
                 filtros[campo] = valor
@@ -243,7 +346,7 @@ def index():
         itens = quimio.aplicacoes(cur, [t["TratamentoID"] for t in tratamentos])
 
         painel = {chave: 0 for chave in quimio.SITUACOES}
-        painel["pacientes"] = len({t["PacienteID"] for t in tratamentos})
+        painel["pacientes"] = len({quimio.chave_tela(t) for t in tratamentos})
         painel["previstas"] = 0
         painel["blocos"] = len(tratamentos)
         linhas = []
@@ -322,6 +425,13 @@ def index():
                 info["rotulos"].append(f'{txt} de {r["previstas"]}' + (f' · {l["Olho"]}' if l["Olho"] else ""))
                 info["rotulo"] = " + ".join(info["rotulos"])
 
+        # Possíveis duplicidades: dois blocos abertos do mesmo paciente, olho e
+        # procedimento. O chip filtra; a tela do tratamento resolve.
+        painel["duplicados"] = quimio.marcar_duplicados(linhas)
+        if request.args.get("duplicados"):
+            filtros["duplicados"] = "1"
+            linhas = [l for l in linhas if l["duplicado_com"]]
+
         # Quem tem aplicação por pedir vem primeiro: é o que exige ação.
         linhas.sort(key=lambda x: (-x["resumo"]["faltam_solicitar"],
                                    x["PacienteNome"] or ""))
@@ -335,7 +445,43 @@ def index():
         # cards daquela etapa — os mesmos da tela de Autorização.
         etapa = request.args.get("etapa", type=int)
         etapas = _etapas_do_fluxo(cur)
-        contadores, cards = _aplicacoes_por_etapa(cur, etapa)
+        # Médico, convênio e olho valem também para as etapas (contagem e
+        # cards): é o mesmo recorte da aba Tratamentos, como no Fluxo.
+        f_sql, f_params = ([busca_sql], list(busca_params)) if busca else ([], [])
+        for campo, coluna in (("medico", "t.MedicoNome"), ("convenio", "t.ConvenioNome")):
+            if filtros.get(campo):
+                f_sql.append(f"AND {coluna} IN ({', '.join(['%s'] * len(filtros[campo]))})")
+                f_params.extend(filtros[campo])
+        if filtros.get("olho"):
+            f_sql.append("AND t.Olho = %s")
+            f_params.append(filtros["olho"])
+        contadores, cards = _aplicacoes_por_etapa(cur, etapa, " ".join(f_sql), f_params)
+        # Veio do formulário de filtros e a etapa aberta ficou vazia: abre a
+        # etapa (em andamento) onde o filtro achou guias.
+        if etapa and request.args.get("auto") and not contadores.get(etapa, 0):
+            vivas = [e["StatusID"] for e in etapas if e["StatusID"] not in (15, 16, 17, 11, 24, 37)]
+            cheia = max(vivas, key=lambda i: contadores.get(i, 0), default=None)
+            if cheia and contadores.get(cheia, 0):
+                etapa = cheia
+                contadores, cards = _aplicacoes_por_etapa(cur, etapa, " ".join(f_sql), f_params)
+
+        # Opções dos filtros: quem tem tratamento ativo.
+        cur.execute("""SELECT DISTINCT MedicoNome FROM tratamento_ocular
+                        WHERE Situacao = 'ativo' AND COALESCE(MedicoNome, '') <> ''
+                        ORDER BY MedicoNome""")
+        opcoes_medicos = [r["MedicoNome"] for r in cur.fetchall()]
+        cur.execute("""SELECT DISTINCT ConvenioNome FROM tratamento_ocular
+                        WHERE Situacao = 'ativo' AND COALESCE(ConvenioNome, '') <> ''
+                        ORDER BY ConvenioNome""")
+        opcoes_convenios = [r["ConvenioNome"] for r in cur.fetchall()]
+
+        pacientes = _por_paciente(linhas)
+
+        # Excel/PDF do que está na tela: as guias da etapa aberta ou, na visão
+        # Tratamentos, um tratamento por linha — sempre com os mesmos filtros.
+        formato = request.args.get("exportar")
+        if formato in ("xlsx", "pdf"):
+            return _exportar(formato, etapa, etapas, cards, linhas, rotulo_solicitacao)
 
         # Cards ou tabela densa nas abas de etapa: a mesma escolha (e o mesmo
         # cookie) da tela de Autorização.
@@ -351,7 +497,10 @@ def index():
                                etapas=etapas, etapa_atual=etapa,
                                contadores=contadores,
                                rotulo_solicitacao=rotulo_solicitacao,
-                               autorizacoes=cards, view=view))
+                               autorizacoes=cards, view=view,
+                               pacientes=pacientes,
+                               opcoes_medicos=opcoes_medicos,
+                               opcoes_convenios=opcoes_convenios))
         if request.args.get("view") in ("cards", "table"):
             resposta.set_cookie("sga_view", view, max_age=60 * 60 * 24 * 365, samesite="Lax")
         return resposta
@@ -411,8 +560,11 @@ def tratamento(codigo):
         except Exception as e:
             print(f"[QUIMIO] orçamentos não lidos: {e}")
 
+        outros = quimio.irmaos(cur, t) if t["Situacao"] == "ativo" else []
         return render_template("quimio/tratamento.html", t=t, itens=itens,
                                resumo=resumo, historico=historico,
+                               outros=outros,
+                               pode_excluir=quimio.pode_excluir(cur, t["TratamentoID"]),
                                orcamentos=orcamentos,
                                situacoes=quimio.SITUACOES,
                                # As etapas alimentam o select do "Enviar para".
@@ -881,6 +1033,120 @@ def cancelar_aplicacao(aplicacao_id):
         cur.close(); conn.close()
 
 
+def _tratamento_por_codigo(cur, codigo):
+    cur.execute("SELECT * FROM tratamento_ocular WHERE Codigo = %s", (codigo,))
+    return cur.fetchone()
+
+
+@bp.route("/quimio/<codigo>/cancelar", methods=["POST"])
+@login_required
+@perfil_required("QuimioOcular")
+def cancelar_tratamento(codigo):
+    """Cancela o tratamento inteiro (duplicado, aberto errado, suspenso).
+
+    Não apaga: as sessões que não aconteceram ficam canceladas, a realizada
+    fica como está, e a guia que ficar sem sessão viva vai para Cirurgia
+    Cancelada (mesma regra do cancelar de uma aplicação).
+    """
+    motivo = _txt((request.get_json(silent=True) or {}).get("motivo"), 300)
+    if not motivo:
+        return jsonify({"error": "Informe o motivo do cancelamento."}), 400
+    conn, cur = _conexao()
+    try:
+        t = _tratamento_por_codigo(cur, codigo)
+        if not t:
+            return jsonify({"error": "Tratamento não encontrado."}), 404
+        if t["Situacao"] != "ativo":
+            return jsonify({"error": "Este tratamento já não está ativo."}), 400
+        cur.execute("SET @usuario_id = %s", (session.get("usuario_id") or 0,))
+        canceladas = quimio.cancelar_tratamento(cur, t, motivo, usuario=_quem())
+        guias = [g for g in (_encerrar_guia_sem_aplicacao(cur, aid, f"tratamento {codigo} cancelado: {motivo}")
+                             for aid in canceladas) if g]
+        conn.commit()
+        _auditar("TRATAMENTO_CANCELADO",
+                 f"{codigo} cancelado: {motivo}. {len(canceladas)} sessão(ões) cancelada(s)"
+                 + (f"; guia(s) {', '.join(guias)} encerrada(s) (Cirurgia Cancelada)." if guias else "."),
+                 {"Codigo": codigo, "Motivo": motivo, "Aplicacoes": canceladas, "GuiasEncerradas": guias})
+        return jsonify({"ok": True, "canceladas": len(canceladas), "guias": guias})
+    except Exception as e:
+        conn.rollback()
+        print(f"[QUIMIO] falha ao cancelar tratamento {codigo}: {e}")
+        return jsonify({"error": "Não foi possível cancelar o tratamento."}), 500
+    finally:
+        cur.close(); conn.close()
+
+
+@bp.route("/quimio/<codigo>/juntar", methods=["POST"])
+@login_required
+@perfil_required("QuimioOcular")
+def juntar_tratamento(codigo):
+    """Junta este tratamento (duplicado) em outro do mesmo paciente.
+
+    As guias passam para o destino, com a numeração refeita; este sai das telas
+    como 'unificado'. É o conserto que não perde guia.
+    """
+    destino_codigo = _txt((request.get_json(silent=True) or {}).get("destino"), 24)
+    conn, cur = _conexao()
+    try:
+        origem = _tratamento_por_codigo(cur, codigo)
+        destino = _tratamento_por_codigo(cur, destino_codigo) if destino_codigo else None
+        if not origem or not destino:
+            return jsonify({"error": "Tratamento não encontrado."}), 404
+        if origem["TratamentoID"] == destino["TratamentoID"]:
+            return jsonify({"error": "Escolha outro tratamento."}), 400
+        if origem["Situacao"] != "ativo" or destino["Situacao"] != "ativo":
+            return jsonify({"error": "Os dois tratamentos precisam estar ativos."}), 400
+        if quimio.chave_tela(origem) != quimio.chave_tela(destino):
+            return jsonify({"error": "Só dá para juntar tratamentos do mesmo paciente."}), 400
+        if origem["Olho"] and destino["Olho"] and origem["Olho"] != destino["Olho"]:
+            return jsonify({"error": f"Olhos diferentes ({origem['Olho']} × {destino['Olho']}): "
+                                     "cada olho é um tratamento."}), 400
+        movidas, descartadas = quimio.juntar_tratamentos(cur, origem, destino, usuario=_quem())
+        conn.commit()
+        _auditar("TRATAMENTO_UNIFICADO",
+                 f"{codigo} juntado em {destino['Codigo']}: {movidas} sessão(ões) levada(s)"
+                 + (f", {descartadas} baixa(s) repetida(s) cancelada(s)." if descartadas else "."),
+                 {"Origem": codigo, "Destino": destino["Codigo"], "Movidas": movidas,
+                  "BaixasDescartadas": descartadas})
+        return jsonify({"ok": True, "destino": destino["Codigo"], "movidas": movidas,
+                        "descartadas": descartadas})
+    except Exception as e:
+        conn.rollback()
+        print(f"[QUIMIO] falha ao juntar {codigo} em {destino_codigo}: {e}")
+        return jsonify({"error": "Não foi possível juntar os tratamentos."}), 500
+    finally:
+        cur.close(); conn.close()
+
+
+@bp.route("/quimio/<codigo>/excluir", methods=["POST"])
+@login_required
+@perfil_required("QuimioOcular")
+def excluir_tratamento(codigo):
+    """Apaga o tratamento que nunca teve guia (cadastrado por engano).
+
+    Com guia não se apaga: a ligação é o que impede a detecção de recriá-lo, e
+    é histórico. Para esses, Cancelar ou Juntar.
+    """
+    conn, cur = _conexao()
+    try:
+        t = _tratamento_por_codigo(cur, codigo)
+        if not t:
+            return jsonify({"error": "Tratamento não encontrado."}), 404
+        if not quimio.pode_excluir(cur, t["TratamentoID"]):
+            return jsonify({"error": "Este tratamento tem guia; use Cancelar ou Juntar."}), 400
+        quimio.excluir_tratamento(cur, t["TratamentoID"])
+        conn.commit()
+        _auditar("TRATAMENTO_EXCLUIDO", f"{codigo} excluído (sem guia). Paciente {t['PacienteID']}.",
+                 {"Codigo": codigo, "PacienteID": t["PacienteID"]})
+        return jsonify({"ok": True})
+    except Exception as e:
+        conn.rollback()
+        print(f"[QUIMIO] falha ao excluir {codigo}: {e}")
+        return jsonify({"error": "Não foi possível excluir o tratamento."}), 500
+    finally:
+        cur.close(); conn.close()
+
+
 @bp.route("/quimio/novo", methods=["POST"])
 @login_required
 @perfil_required("QuimioOcular")
@@ -924,12 +1190,28 @@ def novo():
                              or info.get("rotulo"))
         # O ciclo do paciente para este olho/procedimento: cadastrar de novo
         # depois de um bloco fechado é o retorno da consulta, não um duplicado.
-        cur.execute("""SELECT COALESCE(MAX(Ciclo), 0) + 1 FROM tratamento_ocular
-                        WHERE PacienteID = %s AND (Olho <=> %s)
-                          AND (ProcedimentoID <=> %s) AND Situacao = 'ativo'""",
-                    (paciente_id, _txt(d.get("olho"), 4).upper() or None,
-                     procedimento))
-        ciclo = quimio._primeiro(cur.fetchone()) or 1
+        olho_novo = _txt(d.get("olho"), 4).upper() or None
+        # Prontuário com e sem zero à esquerda é o mesmo paciente (MV × manual).
+        cur.execute("""SELECT * FROM tratamento_ocular
+                        WHERE TRIM(LEADING '0' FROM PacienteID) = %s AND (Olho <=> %s)
+                          AND (ProcedimentoID <=> %s) AND Situacao = 'ativo'
+                        ORDER BY Ciclo DESC""",
+                    (quimio.chave_paciente(paciente_id) or "-", olho_novo, procedimento))
+        existentes = cur.fetchall()
+        ciclo = max([e["Ciclo"] or 1 for e in existentes] or [0]) + 1
+        # Já há um bloco ABERTO deste paciente, olho e procedimento: o mais
+        # provável é duplicidade. Pergunta antes; "forcar" cria mesmo assim.
+        if existentes and not d.get("forcar"):
+            itens_ex = quimio.aplicacoes(cur, [e["TratamentoID"] for e in existentes])
+            for e in existentes:
+                r = quimio.resumir(e, itens_ex.get(e["TratamentoID"], []))
+                if r["realizadas"] < r["previstas"]:
+                    return jsonify({"duplicado": e["Codigo"],
+                                    "error": (f"{e['PacienteNome'] or 'O paciente'} já tem o tratamento "
+                                              f"{e['Codigo']} (ciclo {e['Ciclo'] or 1}"
+                                              + (f", {e['Olho']}" if e["Olho"] else "")
+                                              + f") em andamento: {r['realizadas']} de {r['previstas']} "
+                                              "sessões realizadas.")}), 409
         codigo = quimio.proximo_codigo(cur)
         # Unidade e marca não se perguntam: a quimio ocular é feita no hospital,
         # e o padrão sai das guias de quimio que já existem (ver

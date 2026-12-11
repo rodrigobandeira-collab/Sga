@@ -460,6 +460,9 @@ def _valida(dados):
     return {
         "cd_paciente": int(cd_paciente) if cd_paciente and cd_paciente.isdigit() else None,
         "nm_paciente": (dados.get("pacienteNome") or "").strip().upper() or None,
+        # Paciente sem cadastro no MV (cirurgia geral): a idade do aviso sai do nascimento.
+        "sem_cadastro": bool(dados.get("semCadastro")),
+        "nascimento": dados.get("nascimento") if dados.get("semCadastro") else None,
         "telefone": fone,
         "ddd": int(ddd),
         "sexo": sexo,
@@ -557,6 +560,9 @@ def _complementos(cur, limpos):
                          FROM DBAMV.PACIENTE WHERE CD_PACIENTE = :p""", {"p": limpos["cd_paciente"]})
         r = cur.fetchone()
         fora["idade"] = int(r[0]) if r and r[0] is not None else None
+    elif limpos.get("nascimento"):
+        from app.utils.paciente_sem_cadastro import idade
+        fora["idade"] = idade(limpos["nascimento"])
     cur.execute("""SELECT MIN(CD_ESPECIALID) FROM DBAMV.ESP_MED
                     WHERE CD_PRESTADOR = :p AND SN_ESPECIAL_PRINCIPAL = 'S'""",
                 {"p": limpos["cd_cirurgiao"]})
@@ -594,14 +600,22 @@ def criar_aviso(dados):
     if not gravacao_habilitada():
         aviso = ("Aviso validado, mas a gravação no MV está desligada "
                  "(SGC_AVISO_CIRURGIA_MV=0). Nada foi gravado.")
-        if not paciente_ok:
+        if limpos["sem_cadastro"]:
+            aviso += " Paciente sem cadastro: o aviso iria só com nome, sexo, idade e telefone."
+        elif not paciente_ok:
             aviso += (" Obs.: o paciente ainda não existe no MV; ao ligar a gravação "
                       "ele será cadastrado automaticamente (se os dados bastarem).")
         return {"cd_aviso": None, "gravado": False, "resolvido": limpos, "aviso": aviso}, None
 
     # Gravação ligada: se o paciente não existe, tenta cadastrar (decisão do produto)
     # com os dados disponíveis; se faltarem campos, o mv_cadastro devolve a validação.
-    if not paciente_ok:
+    if limpos["sem_cadastro"]:
+        # Como o NEOH: o aviso vai sem CD_PACIENTE (o FNC_INSERE_AVISO_CIRURGIA aceita) e
+        # a recepção liga o cadastro na admissão. Nada é cadastrado no MV aqui.
+        limpos["cd_paciente"] = None
+        if not limpos["nm_paciente"] or len(limpos["nm_paciente"].split()) < 2:
+            return None, "Paciente sem cadastro: informe o nome completo."
+    elif not paciente_ok:
         from app.utils import mv_cadastro
         pac, erro_pac = mv_cadastro.registrar({
             "nome": limpos["nm_paciente"] or "",
@@ -862,7 +876,7 @@ def cancelar_aviso(cd_aviso, cd_motivo, observacao=None):
                          "PCD_AVISO_CIRURGIA": int(cd_aviso),
                          "PCD_MOTIVO_CANCELAMENTO": int(cd_motivo),
                          "PDELETA_MOVIMENTACOES_RPA": "S",
-                         "POBSERVAO_CANCELAMENTO": (observacao or "")[:255] or None,
+                         "POBSERVAO_CANCELAMENTO": (observacao or "")[:80] or None,  # DS_MOTIVO_CANCELAMENTO tem 80
                          "PO_MENSAGEM_ERRO": v_e,
                      })
         msg = (v_e.getvalue() or "").strip()
@@ -877,6 +891,77 @@ def cancelar_aviso(cd_aviso, cd_motivo, observacao=None):
         except Exception:
             pass
         return False, str(e).splitlines()[0]
+    finally:
+        try:
+            cur.close(); con.close()
+        except Exception:
+            pass
+
+
+def alterar_convenio(cd_aviso, cd_convenio, cd_paciente=None, cd_con_pla=None):
+    """Troca o convênio de um aviso ainda AGENDADO (o convênio da guia foi editado no SGA).
+
+    O MV não tem rotina de alteração no pacote do aviso (só insere, transfere e
+    cancela), então a troca é feita nas mesmas colunas que a tela do MV grava:
+
+      CIRURGIA_AVISO   CD_CONVENIO, CD_CON_PLA e DS_CON_PLA de cada procedimento
+                       que estava no convênio antigo — item lançado como
+                       Particular continua Particular;
+      GUIA             CD_CONVENIO das guias de procedimento do aviso.
+
+    Os gatilhos do MV (guia do aviso, log) rodam como numa edição pela tela.
+    Só aviso com situação 'G' (agendado): realizado ou cancelado não muda.
+    Devolve (alterou: bool, erro: str|None).
+    """
+    if not gravacao_habilitada():
+        return False, "Gravação no MV desligada (SGC_AVISO_CIRURGIA_MV=0)."
+    try:
+        cd_aviso, cd_convenio = int(cd_aviso), int(cd_convenio)
+    except (TypeError, ValueError):
+        return False, "Aviso ou convênio inválido."
+    atual = _fetch("""SELECT a.TP_SITUACAO, a.CD_PACIENTE,
+                             (SELECT MAX(ca.CD_CONVENIO) FROM DBAMV.CIRURGIA_AVISO ca
+                               WHERE ca.CD_AVISO_CIRURGIA = a.CD_AVISO_CIRURGIA AND ca.SN_PRINCIPAL = 'S') CONV
+                        FROM DBAMV.AVISO_CIRURGIA a WHERE a.CD_AVISO_CIRURGIA = :a""", {"a": cd_aviso})
+    if not atual:
+        return False, f"Aviso {cd_aviso} não encontrado no MV."
+    atual = atual[0]
+    if atual["TP_SITUACAO"] != "G":
+        return False, f"O aviso {cd_aviso} não está agendado no MV (situação {atual['TP_SITUACAO']}); o convênio não foi trocado lá."
+    antigo = atual["CONV"]
+    if antigo == cd_convenio:
+        return False, None
+    plano = _plano(cd_convenio, cd_paciente or atual["CD_PACIENTE"], cd_con_pla)
+    if plano is None:
+        return False, f"O convênio {cd_convenio} não tem plano no MV."
+    ds = _fetch("SELECT DS_CON_PLA FROM DBAMV.CON_PLA WHERE CD_CONVENIO = :c AND CD_CON_PLA = :p",
+                {"c": cd_convenio, "p": plano})
+    ds_plano = ds[0]["DS_CON_PLA"] if ds else None
+    try:
+        from conexao_mv import get_mv_connection
+        con = get_mv_connection()
+    except Exception as e:
+        return False, f"Sem conexão com o MV: {e}"
+    cur = con.cursor()
+    try:
+        cur.callproc("DBAMV.PKG_MV2000.ATRIBUI_EMPRESA", [1])
+        cur.execute("""UPDATE DBAMV.CIRURGIA_AVISO
+                          SET CD_CONVENIO = :c, CD_CON_PLA = :p, DS_CON_PLA = :ds
+                        WHERE CD_AVISO_CIRURGIA = :a AND (CD_CONVENIO = :antigo OR :antigo IS NULL)""",
+                    {"c": cd_convenio, "p": plano, "ds": ds_plano, "a": cd_aviso, "antigo": antigo})
+        itens = cur.rowcount
+        cur.execute("""UPDATE DBAMV.GUIA SET CD_CONVENIO = :c
+                        WHERE CD_AVISO_CIRURGIA = :a AND TP_GUIA = 'P'
+                          AND (CD_CONVENIO = :antigo OR :antigo IS NULL)""",
+                    {"c": cd_convenio, "a": cd_aviso, "antigo": antigo})
+        con.commit()
+        return itens > 0, None
+    except Exception as e:
+        try:
+            con.rollback()
+        except Exception:
+            pass
+        return False, f"O MV recusou a troca do convênio: {str(e).splitlines()[0]}"
     finally:
         try:
             cur.close(); con.close()

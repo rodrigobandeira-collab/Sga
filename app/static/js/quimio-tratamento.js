@@ -147,7 +147,7 @@
         body: JSON.stringify({ quantidade: n })
       })
         .then(function (r) {
-          if (r.status === 404) { throw new Error("O pedido pelo SGA ainda não está disponível neste servidor."); }
+          if (r.status === 404) { throw new Error("O pedido pelo SGI ainda não está disponível neste servidor."); }
           return r.json();
         })
         .then(function (res) {
@@ -167,6 +167,56 @@
           todos.forEach(function (x) { x.disabled = false; });
           bt.textContent = txt;
         });
+    });
+  });
+
+  // ------------------------------------------------------------ duplicidades
+  // Cancelar / juntar / excluir o tratamento (POST /quimio/<codigo>/...).
+  function acao(url, corpo, depois) {
+    return postar(url, corpo).then(function (res) {
+      if (res && res.ok) { depois(res); return; }
+      avisar("erro", "Não foi possível concluir", (res && res.error) || "");
+    }).catch(function () { avisar("erro", "Falha de comunicação", "Tente novamente."); });
+  }
+  document.addEventListener("click", async function (ev) {
+    var b = ev.target.closest(".js-qt-cancelar-trat, .js-qt-juntar, .js-qt-excluir");
+    if (!b) { return; }
+    ev.preventDefault();
+    if (b.classList.contains("js-qt-cancelar-trat")) {
+      var p = { titulo: "Cancelar o tratamento " + b.dataset.codigo + "?",
+                texto: "Ele sai da lista da Quimio. As sessões que não aconteceram são canceladas e a guia que ficar sem sessão vai para Cirurgia Cancelada. Sessão já realizada continua como está. Se é uma duplicidade e a guia é válida, use \"Trazer para este\" / \"Levar para\" no quadro de outros tratamentos. Motivo:",
+                placeholder: "Ex.: tratamento duplicado, aberto por engano, médico suspendeu…",
+                ok: "Cancelar tratamento", perigo: true };
+      var motivo = window.perguntar ? await window.perguntar(p) : window.prompt(p.titulo + "\n\n" + p.texto);
+      if (motivo === null) { return; }
+      if (!String(motivo).trim()) { avisar("erro", "Informe o motivo", ""); return; }
+      acao("/quimio/" + encodeURIComponent(b.dataset.codigo) + "/cancelar", { motivo: motivo }, function (res) {
+        avisar("ok", "Tratamento cancelado", res.guias && res.guias.length ? "Guia(s) encerrada(s): " + res.guias.join(", ") : "");
+        setTimeout(function () { window.location.reload(); }, 500);
+      });
+      return;
+    }
+    if (b.classList.contains("js-qt-juntar")) {
+      var o = b.dataset.origem, d = b.dataset.destino;
+      var ok = window.confirmar ? await window.confirmar({
+        titulo: "Juntar " + o + " em " + d + "?",
+        texto: "As guias de " + o + " passam a contar em " + d + " e a numeração das sessões é refeita. " + o + " sai da lista da Quimio. Baixas (feitas antes do sistema) repetidas ficam canceladas.",
+        ok: "Juntar", perigo: false }) : window.confirm("Juntar " + o + " em " + d + "?");
+      if (!ok) { return; }
+      acao("/quimio/" + encodeURIComponent(o) + "/juntar", { destino: d }, function (res) {
+        avisar("ok", "Tratamentos juntados", res.movidas + " sessão(ões) agora em " + res.destino + ".");
+        setTimeout(function () { window.location.href = (window.SGA_URL||String)("/quimio/" + encodeURIComponent(res.destino)); }, 500);
+      });
+      return;
+    }
+    var ok2 = window.confirmar ? await window.confirmar({
+      titulo: "Excluir o tratamento " + b.dataset.codigo + "?",
+      texto: "Ele não tem guia nenhuma e será apagado (fica registrado na auditoria).", ok: "Excluir" })
+      : window.confirm("Excluir o tratamento " + b.dataset.codigo + "?");
+    if (!ok2) { return; }
+    acao("/quimio/" + encodeURIComponent(b.dataset.codigo) + "/excluir", {}, function () {
+      avisar("ok", "Tratamento excluído", "");
+      setTimeout(function () { window.location.href = (window.SGA_URL||String)("/quimio"); }, 500);
     });
   });
 })();

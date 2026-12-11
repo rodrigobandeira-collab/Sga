@@ -1,5 +1,5 @@
 /* =============================================================================
-   SGA — Todas as solicitações: convênios de cada exame
+   SGI — Todas as solicitações: convênios de cada exame
    -----------------------------------------------------------------------------
    Clicar na linha abre, logo abaixo dela, os convênios que pediram aquele exame
    no período — com quanto cada um pediu e se aquele par (exame, convênio) já é

@@ -50,7 +50,6 @@
 .item__proc .field{flex:1;min-width:0}
 /* Segundo campo: busca no MV, em linha própria abaixo da busca na tabela do SGA. */
 .item__proc .js-busca-mv{flex:1 1 100%;font-size:12px;background:#fafbfc;border-style:dashed}
-.item[data-tipo="opme"] .js-busca-mv{display:none}
 .item .field{padding:7px 10px;font-size:12.5px;border-radius:7px}
 .item__subtotal{font-size:13px;font-weight:600}
 .icon-btn--danger:hover{border-color:oklch(0.55 0.17 30 / .4);color:var(--alert-ink);background:oklch(0.98 0.02 30)}

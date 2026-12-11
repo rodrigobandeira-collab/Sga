@@ -1,7 +1,7 @@
 {% extends "base_sga.html" %}
 {% set active = 'configuracoes' %}
 {% set cf_ativa = 'tempos' %}
-{% block title %}Tempos e alertas · SGA Max Day{% endblock %}
+{% block title %}Tempos e alertas · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-tempos.css', v='20260929b') }}">
@@ -148,6 +148,42 @@
 
 <section class="tm-bloco tm-conv" id="tmConv" style="margin-top:16px;max-width:980px">
   <h2 class="tm-titulo">Tempos por convênio</h2>
+  {# Em Análise: prazo automático pela média de cada convênio (app/utils/tempos.py). #}
+  <div class="tm-auto">
+    <p class="tm-ajuda">
+      <strong>Em Análise · automático:</strong> o prazo de cada convênio é o <strong>tempo médio</strong>
+      que as guias dele passaram em Em Análise nos últimos {{ dias_media }} dias (só convênios com
+      {{ minimo_media }} ou mais guias). Recalculado todo dia. Se você ajustar o valor de um convênio
+      abaixo, o ajuste manual vale e a média deixa de sobrescrever.
+      <button type="button" class="link-btn" id="tmMediaRecalc">Recalcular agora</button>
+    </p>
+    {% if em_analise %}
+    <table class="tm-auto__tab">
+      <thead><tr><th>Convênio</th><th>Prazo em Em Análise</th><th>Média ({{ dias_media }} dias)</th><th>Origem</th></tr></thead>
+      <tbody>
+      {% for e in em_analise %}
+      <tr><td>{{ e.nome }}</td>
+          <td><strong>{{ e.horas }} h</strong> <span class="tm-auto__sub">≈ {{ (e.horas / 24)|round(1) }} dias</span></td>
+          <td>{% if e.media %}{{ e.media }} h <span class="tm-auto__sub">{{ e.n }} guias</span>{% else %}—{% endif %}</td>
+          <td>{{ 'automático' if e.auto else 'ajuste manual' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+  <style>
+    .tm-auto__tab { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0 14px; }
+    .tm-auto__tab th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--label); padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    .tm-auto__tab td { padding: 6px 8px; border-bottom: 1px solid var(--divider, #eef0f3); }
+    .tm-auto__sub { color: var(--label); font-size: 11.5px; }
+  </style>
+  <script>
+  document.getElementById('tmMediaRecalc')?.addEventListener('click', async function () {
+    this.disabled = true;
+    const r = await fetch('/configuracoes/tempos/media', { method: 'POST' }).then(x => x.json()).catch(() => null);
+    if (r && r.ok) location.reload(); else { this.disabled = false; alert('Não foi possível recalcular.'); }
+  });
+  </script>
   <p class="tm-ajuda">
     Para convênios que andam em outro ritmo — a autorização de um responde em dias, a de
     outro em horas. O ajuste do convênio <strong>vence</strong> o da etapa acima só nas

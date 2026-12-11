@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Histórico · SGA Max Day{% endblock %}
+{% block title %}Histórico · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
   {{ super() }}
@@ -118,7 +118,7 @@
             <h2>🧍 {{ s.PacienteNome }}</h2>
             <p class="subtitulo">
                 <b>Solicitação:</b> {{ s.SolicitacaoID }} &nbsp; | &nbsp;
-                <b>Prontuário:</b> {{ s.PacienteID }}
+                <b>Prontuário:</b> {{ s.PacienteID or 'sem cadastro' }}
             </p>
         </div>
         <div class="card-actions">
@@ -181,7 +181,7 @@
             <h2>🧍 {{ info.PacienteNome }}</h2>
             <p class="subtitulo">
                 <b>Solicitação:</b> {{ info.SolicitacaoID }} &nbsp; | &nbsp;
-                <b>Prontuário:</b> {{ info.PacienteID }}
+                <b>Prontuário:</b> {{ info.PacienteID or 'sem cadastro' }}
             </p>
         </div>
         <div class="card-actions">

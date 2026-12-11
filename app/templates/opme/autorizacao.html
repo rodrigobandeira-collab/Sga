@@ -1,0 +1,274 @@
+{% extends "base_sga.html" %}
+{% set active = 'opme_autorizacao' %}
+{% block title %}Autorização de OPME · SGI Saúde Integrada{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-opme.css', v='20261204c') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/modal-status.css', v='20260929b') }}">
+{% endblock %}
+
+{# Mesmo desenho do Fluxo de Autorização (autorizacao/_etapas_lateral.html):
+   coluna "Caminho do OPME" com as etapas da autorização no convênio, barra por
+   situação, faixa da etapa aberta e os cards. A cor de cada etapa segue a
+   situação do Fluxo (preparando, na operadora, precisa de ação, autorizada,
+   encerrada). #}
+{% set _sit = {'aguardando': 'prep', 'a_pedir': 'prep', 'em_analise': 'op', 'exigencia': 'acao',
+               'autorizada': 'aut', 'parcial': 'aut', 'negada': 'fim', 'nao_precisa': 'fim'} %}
+{% set _sit_nome = {'prep': 'Preparando', 'op': 'No convênio', 'acao': 'Precisa de ação', 'aut': 'Autorizada', 'fim': 'Encerrada'} %}
+{% set _ajuda = {
+  'aguardando': 'O convênio só aceita o pedido de OPME com a cirurgia autorizada. Passa sozinho para "A pedir" quando a cirurgia for autorizada.',
+  'a_pedir': 'Junte os documentos para o convênio e peça a guia de OPME.',
+  'em_analise': 'Guia de OPME enviada; o convênio está analisando.',
+  'exigencia': 'O convênio pediu algo para seguir. Atenda e devolva.',
+  'autorizada': 'O convênio autorizou o OPME.',
+  'parcial': 'O convênio autorizou só parte dos itens.',
+  'negada': 'O convênio negou o OPME.',
+  'nao_precisa': 'OPME que não passa por autorização (particular, da casa).'
+} %}
+{% set _variante = {'prep': 'muted', 'op': 'info', 'acao': 'warn', 'aut': 'ok', 'fim': 'muted'} %}
+{% set _fq = [] %}
+{% if q %}{% set _ = _fq.append('q=' ~ (q|urlencode)) %}{% endif %}
+{% if convenio %}{% set _ = _fq.append('convenio=' ~ (convenio|urlencode)) %}{% endif %}
+{% set filtros_qs = ('&' ~ _fq|join('&')) if _fq else '' %}
+{% set base = url_for('opme.autorizacao') ~ '?' %}
+
+{% block header %}
+<header class="page-header page-header--fluxo">
+  <div class="page-header__top">
+    <div>
+      <h1 class="page-title">Autorização de OPME</h1>
+      <div class="page-counters">
+        <span><strong>{{ em_aberto }}</strong> OPME em andamento</span>
+        {% if contagem.get('exigencia') %}<span class="sep"></span><span><strong>{{ contagem.exigencia }}</strong> com exigência</span>{% endif %}
+        {% if contagem.get('aguardando') %}<span class="sep"></span><span><strong>{{ contagem.aguardando }}</strong> esperando a cirurgia ser autorizada</span>{% endif %}
+      </div>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn--primary" href="{{ url_for('opme.novo', voltar='/opme/autorizacao') }}">+ Marcar OPME</a>
+      <div class="viewtoggle">
+        <a class="viewtoggle__btn {% if view == 'cards' %}is-active{% endif %}" href="{{ base }}aut={{ aba }}&view=cards{{ filtros_qs }}">Cards</a>
+        <a class="viewtoggle__btn {% if view == 'table' %}is-active{% endif %}" href="{{ base }}aut={{ aba }}&view=table{{ filtros_qs }}">Tabela densa</a>
+      </div>
+    </div>
+  </div>
+  <form class="filters" method="get">
+    <input type="hidden" name="aut" value="{{ aba }}">
+    <input type="hidden" name="view" value="{{ view }}">
+    <input type="text" name="q" class="field field--grow" value="{{ q }}" placeholder="Buscar paciente, prontuário, nº do pedido, guia ou guia de OPME">
+    <select name="convenio" class="field" aria-label="Convênio" onchange="this.form.submit()">
+      <option value="">Todos os convênios</option>
+      {% for cv in convenios %}<option value="{{ cv }}" {{ 'selected' if cv == convenio }}>{{ cv }}</option>{% endfor %}
+    </select>
+    {% if q or convenio %}<a class="link-btn" href="{{ url_for('opme.autorizacao', aut=aba, view=view) }}">Limpar filtros</a>{% endif %}
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{% set _vivas = ['aguardando', 'a_pedir', 'em_analise', 'exigencia', 'autorizada', 'parcial'] %}
+{% set _fim = ['negada', 'nao_precisa'] %}
+{% set _n = namespace(fim=0) %}
+{% for k in _fim %}{% set _n.fim = _n.fim + contagem.get(k, 0) %}{% endfor %}
+
+{% macro _etapa(k, sit) %}
+  {% set _c = contagem.get(k, 0) %}
+  <a class="tab etapa etapa--{{ sit }} {% if k == aba %}is-active{% endif %} {% if not _c %}is-vazia{% endif %}"
+     href="{{ base }}aut={{ k }}&view={{ view }}{{ filtros_qs }}" title="{{ _sit_nome[sit] }} — {{ _ajuda[k] }}"
+     {% if k == aba %}aria-current="page"{% endif %}>
+    <span class="etapa__bola" aria-hidden="true"></span>
+    <span class="etapa__nome">{{ nome_aut[k] }}</span>
+    <span class="tab__n etapa__n">{{ _c }}</span>
+  </a>
+{% endmacro %}
+
+<div class="fluxo">
+<aside class="etapas-lado mostra-zeradas" aria-label="Etapas da autorização do OPME">
+  <p class="etapas-lado__cap">Caminho do OPME</p>
+  <nav class="etapas-lado__trilha">
+    {% for k in _vivas %}{{ _etapa(k, _sit[k]) }}{% endfor %}
+  </nav>
+  <details class="etapas-lado__fim" {% if aba in _fim %}open{% endif %}>
+    <summary>Encerradas <span class="etapa__n">{{ _n.fim }}</span></summary>
+    <nav class="etapas-lado__trilha">
+      {% for k in _fim %}{{ _etapa(k, 'fim') }}{% endfor %}
+    </nav>
+  </details>
+</aside>
+
+<div>
+{% set _t = namespace(prep=0, op=0, acao=0, aut=0, fim=0) %}
+{% for k, sit in _sit.items() %}
+  {% set _c = contagem.get(k, 0) %}
+  {% if sit == 'prep' %}{% set _t.prep = _t.prep + _c %}{% elif sit == 'op' %}{% set _t.op = _t.op + _c %}{% elif sit == 'acao' %}{% set _t.acao = _t.acao + _c %}{% elif sit == 'aut' %}{% set _t.aut = _t.aut + _c %}{% else %}{% set _t.fim = _t.fim + _c %}{% endif %}
+{% endfor %}
+{% set _por_sit = [('prep', _t.prep), ('op', _t.op), ('acao', _t.acao), ('aut', _t.aut), ('fim', _t.fim)] %}
+<section class="fluxo-resumo" aria-label="OPME por situação">
+  <div class="fluxo-resumo__cab">
+    <span class="fluxo-resumo__tit">OPME por situação</span>
+    <span><strong>{{ total }}</strong> pedido{{ 's' if total != 1 }}</span>
+  </div>
+  {% if total %}
+  <div class="fluxo-barra" role="img" aria-label="{% for k, n in _por_sit %}{{ n }} {{ _sit_nome[k]|lower }}{{ ', ' if not loop.last }}{% endfor %}">
+    {% for k, n in _por_sit %}{% if n %}<span class="fluxo-barra__seg sit--{{ k }}" style="flex-grow: {{ n }}" title="{{ _sit_nome[k] }}: {{ n }}"></span>{% endif %}{% endfor %}
+  </div>
+  {% endif %}
+  <div class="fluxo-legenda">
+    {% for k, n in _por_sit %}
+    <span class="fluxo-legenda__item{% if not n %} is-zero{% endif %}"><i class="sit-bola sit--{{ k }}" aria-hidden="true"></i><strong>{{ n }}</strong> <span>{{ _sit_nome[k]|lower }}</span></span>
+    {% endfor %}
+  </div>
+</section>
+<div class="fluxo-etapa sit-borda--{{ _sit[aba] }}">
+  <span class="fluxo-etapa__nome">{{ nome_aut[aba] }} <span class="fluxo-etapa__n">· {{ contagem.get(aba, 0) }} OPME</span></span>
+  <span class="fluxo-etapa__sit"><i class="sit-bola sit--{{ _sit[aba] }}" aria-hidden="true"></i>{{ _sit_nome[_sit[aba]] }}</span>
+  <span class="fluxo-etapa__ajuda">{{ _ajuda[aba] }}</span>
+</div>
+
+{% if not pedidos %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">Nenhum OPME nesta etapa</div>
+  <p class="empty__text">Ajuste a busca ou escolha outra etapa ao lado.</p>
+</div>
+{% elif view == 'cards' %}
+<div id="lista" class="cards-grid">
+  {% for p in pedidos %}
+  {% set _sv = _sit[p.aut] %}
+  <article class="card">
+    <div class="card__head">
+      <div class="card__id">
+        <div class="card__name">{{ p.PacienteNome }}</div>
+        <div class="card__meta">OPME #{{ p.PedidoID }} · guia {{ p.SolicitacaoID }} · pront. {{ p.CdPaciente }}</div>
+      </div>
+      <div class="card__icons">
+        <a class="icon-btn" href="{{ url_for('opme.pedido', pedido_id=p.PedidoID) }}#opAut" title="Abrir o pedido de OPME" aria-label="Abrir o pedido de OPME"><i class="fa-solid fa-up-right-from-square"></i></a>
+      </div>
+    </div>
+    <div class="chips">
+      <span class="chip chip--{{ _variante[_sv] }}">{{ nome_aut[p.aut] }}</span>
+      {% if p.parado is not none %}<span class="chip {{ 'chip--alert' if p.parado >= 5 and p.aut in ('a_pedir', 'em_analise', 'exigencia') else 'chip--muted' }}">espera {{ p.parado }} dia{{ 's' if p.parado != 1 }}</span>{% endif %}
+      <span class="chip chip--muted" title="Etapa no setor de OPME">setor: {{ nome_etapa[p.Etapa] }}</span>
+    </div>
+    <div class="card__proc">
+      <div class="card__proc-label">Itens do OPME</div>
+      <div>{{ p.Itens or 'Itens a definir' }}</div>
+    </div>
+    <dl class="card__fields">
+      <dt>Convênio</dt><dd>{{ p.ConvenioNome or '—' }}</dd>
+      <dt>Cirurgia</dt><dd><span class="chip {{ 'chip--ok' if p.cirurgia_ok else 'chip--muted' }}">{{ p.cirurgia or '—' }}</span></dd>
+      <dt>Data</dt><dd>{% if p.DataCirurgia %}{{ p.DataCirurgia.strftime('%d/%m/%Y') }}{% if p.dias is not none %} · {% if p.dias == 0 %}hoje{% elif p.dias == 1 %}amanhã{% elif p.dias < 0 %}há {{ -p.dias }} dia{{ 's' if p.dias != -1 }}{% else %}em {{ p.dias }} dias{% endif %}{% endif %}{% else %}sem data{% endif %}</dd>
+      <dt>Procedimento</dt><dd>{{ p.Procedimento or '—' }}</dd>
+      <dt>Médico</dt><dd>{{ p.MedicoNome or '—' }}</dd>
+      <dt>Docs p/ convênio</dt><dd>{% if p.DocsConvenio %}{{ p.DocsConvenio }}{% else %}<span class="chip chip--warn">nenhum</span>{% endif %}</dd>
+      {% if p.AutGuia %}<dt>Guia de OPME</dt><dd class="mono">{{ p.AutGuia }}</dd>{% endif %}
+      {% if p.AutNumero and p.AutNumero != p.AutGuia %}<dt>Nº autorização</dt><dd class="mono">{{ p.AutNumero }}</dd>{% endif %}
+      {% if p.AutMotivo and p.aut in ('exigencia', 'negada', 'parcial') %}<dt>Motivo</dt><dd>{{ p.AutMotivo }}</dd>{% endif %}
+    </dl>
+    <div class="card__actions">
+      <button type="button" class="btn btn--primary btn--grid js-aut-enviar" data-pedido="{{ p.PedidoID }}" data-paciente="{{ p.PacienteNome }}"
+              data-aut="{{ p.AutEtapa or 'a_pedir' }}" data-guia="{{ p.AutGuia or '' }}" data-numero="{{ p.AutNumero or '' }}"
+              data-bloqueio="{{ p.bloqueio or '' }}">Enviar para</button>
+      <a class="btn btn--grid" href="{{ url_for('opme.pedido', pedido_id=p.PedidoID) }}#opAnexos">Anexos <span class="badge-anexo">{{ p.DocsConvenio or 0 }}</span></a>
+      <a class="btn btn--grid" href="{{ url_for('opme.pedido', pedido_id=p.PedidoID) }}">Abrir pedido</a>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="op-tabela-wrap">
+<table class="op-tabela">
+  <thead><tr><th>Pedido</th><th>Paciente</th><th>Convênio</th><th>Cirurgia (SGI)</th><th>Itens</th><th>Guia de OPME</th><th>Espera</th><th></th></tr></thead>
+  <tbody>
+  {% for p in pedidos %}
+    <tr>
+      <td><a href="{{ url_for('opme.pedido', pedido_id=p.PedidoID) }}"><strong>#{{ p.PedidoID }}</strong></a><small>Guia {{ p.SolicitacaoID }}</small></td>
+      <td><strong>{{ p.PacienteNome }}</strong><small>Pront. {{ p.CdPaciente }} · {{ p.MedicoNome or '' }}</small></td>
+      <td>{{ p.ConvenioNome or '—' }}</td>
+      <td>{{ p.cirurgia or '—' }}<small>{{ p.DataCirurgia.strftime('%d/%m/%Y') if p.DataCirurgia else 'sem data' }}</small></td>
+      <td class="op-itens">{{ p.Itens or 'itens a definir' }}<small>{{ p.DocsConvenio or 0 }} doc. para o convênio</small></td>
+      <td>{{ p.AutGuia or '—' }}{% if p.AutMotivo and p.aut in ('exigencia', 'negada', 'parcial') %}<small>{{ p.AutMotivo }}</small>{% endif %}</td>
+      <td>{{ p.parado if p.parado is not none else '—' }} d</td>
+      <td><button type="button" class="btn btn-sm js-aut-enviar" data-pedido="{{ p.PedidoID }}" data-paciente="{{ p.PacienteNome }}"
+              data-aut="{{ p.AutEtapa or 'a_pedir' }}" data-guia="{{ p.AutGuia or '' }}" data-numero="{{ p.AutNumero or '' }}"
+              data-bloqueio="{{ p.bloqueio or '' }}">Enviar para</button></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+</div>
+</div>
+
+{# "Enviar para": mesma moldura do Fluxo (modal-status.css). #}
+<div id="modalAutOpme" class="modal-status" role="dialog" aria-modal="true" aria-labelledby="tituloAutOpme">
+  <div class="modal-content">
+    <header class="mst-topo">
+      <div><h3 id="tituloAutOpme">Enviar o OPME para outra etapa</h3><p class="mst-sub" id="autOpmeSub"></p></div>
+      <button type="button" class="mst-fechar js-aut-fechar" title="Fechar" aria-label="Fechar">&times;</button>
+    </header>
+    <div class="mst-corpo">
+      <label class="mst-rotulo" for="autOpmeEtapa">Próxima etapa</label>
+      <select id="autOpmeEtapa" class="mst-select">
+        {% for k, nome, ic in aut_etapas %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}
+      </select>
+      <p class="op-aviso" id="autOpmeTrava" hidden></p>
+      <label class="mst-rotulo" for="autOpmeGuia">Nº da guia de OPME</label>
+      <input type="text" id="autOpmeGuia" class="mst-select" maxlength="40">
+      <label class="mst-rotulo" for="autOpmeNumero">Nº da autorização</label>
+      <input type="text" id="autOpmeNumero" class="mst-select" maxlength="40">
+      <label class="mst-rotulo" for="autOpmeMotivo">Motivo / observação do convênio</label>
+      <textarea id="autOpmeMotivo" class="mst-select" rows="2" placeholder="Obrigatório em exigência, negada e parcial"></textarea>
+      <p class="op-erro" id="autOpmeErro" role="alert"></p>
+    </div>
+    <footer class="mst-rodape">
+      <button type="button" class="mst-btn js-aut-fechar">Cancelar</button>
+      <button type="button" class="mst-btn mst-btn--ok" id="autOpmeOk">Confirmar</button>
+    </footer>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  "use strict";
+  var modal = document.getElementById("modalAutOpme"), atual = null;
+  var $ = function (id) { return document.getElementById(id); };
+  var PEDIR = ["em_analise", "exigencia", "autorizada", "parcial", "negada"];
+  function trava() {
+    var b = atual && atual.dataset.bloqueio, de = atual && atual.dataset.aut;
+    var travado = b && PEDIR.indexOf($("autOpmeEtapa").value) >= 0 && (de === "a_pedir" || de === "nao_precisa");
+    $("autOpmeTrava").hidden = !travado; $("autOpmeTrava").textContent = travado ? b : "";
+    $("autOpmeOk").disabled = !!travado;
+  }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest(".js-aut-enviar");
+    if (b) {
+      atual = b;
+      $("autOpmeSub").textContent = b.dataset.paciente + " · OPME #" + b.dataset.pedido;
+      var sel = $("autOpmeEtapa");
+      Array.prototype.forEach.call(sel.options, function (o) { o.hidden = o.value === b.dataset.aut; });
+      sel.value = Array.prototype.find.call(sel.options, function (o) { return !o.hidden; }).value;
+      $("autOpmeGuia").value = b.dataset.guia; $("autOpmeNumero").value = b.dataset.numero;
+      $("autOpmeMotivo").value = ""; $("autOpmeErro").textContent = "";
+      trava(); modal.style.display = "flex"; sel.focus();
+      return;
+    }
+    if (ev.target.closest(".js-aut-fechar") || ev.target === modal) { modal.style.display = "none"; }
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { modal.style.display = "none"; } });
+  $("autOpmeEtapa").addEventListener("change", trava);
+  $("autOpmeOk").addEventListener("click", function () {
+    var ok = this; ok.disabled = true; $("autOpmeErro").textContent = "";
+    fetch("/opme/" + atual.dataset.pedido + "/autorizacao", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ etapa: $("autOpmeEtapa").value, guia: $("autOpmeGuia").value.trim(),
+                             numero: $("autOpmeNumero").value.trim(), motivo: $("autOpmeMotivo").value.trim() })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok) { throw new Error(j.erro || "Não foi possível mudar a etapa."); }
+      location.reload();
+    }).catch(function (e) { $("autOpmeErro").textContent = e.message; ok.disabled = false; });
+  });
+})();
+</script>
+{% endblock %}

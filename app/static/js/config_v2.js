@@ -55,7 +55,7 @@
     $("cfGrupo").textContent = sec.dataset.grupo || "";
     $("cfTitulo").textContent = sec.dataset.titulo || "";
     $("cfDesc").textContent = sec.dataset.desc || "";
-    document.title = (sec.dataset.titulo || "Configurações") + " · Configurações · SGA";
+    document.title = (sec.dataset.titulo || "Configurações") + " · Configurações · SGI";
     if (!carregado[id]) {
       carregado[id] = true;
       if (id === "fluxo") { carregarFluxo(); clicar("tab-fluxo-status"); }
@@ -331,8 +331,8 @@
   // ============================================================ status e transições
   // Grupos pelo mesmo tom do Histórico (a categoria no banco está vazia).
   var TOM = {
-    ok: [9, 12, 15, 19, 20, 21, 27, 32], espera: [4, 6, 7, 13, 22, 23, 25, 26, 28, 30, 31, 33, 34, 35, 38],
-    alerta: [8, 10, 11, 18, 36], encerrada: [16, 17, 24, 37]
+    ok: [9, 12, 15, 19, 20, 21, 27, 32], espera: [4, 6, 7, 13, 22, 23, 25, 26, 28, 30, 31, 33, 34, 35, 38, 39],
+    alerta: [8, 10, 11, 18, 36, 40], encerrada: [16, 17, 24, 37]
   };
   var GRUPO = [["andamento", "Em andamento"], ["espera", "Em espera"], ["ok", "Concluídas"], ["alerta", "Problema"], ["encerrada", "Encerradas"]];
   var NOME_GRUPO = {}; GRUPO.forEach(function (g) { NOME_GRUPO[g[0]] = g[1]; });

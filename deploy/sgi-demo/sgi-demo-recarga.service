@@ -1,0 +1,12 @@
+[Unit]
+Description=SGI Demo - recarrega os dados fictícios (datas de hoje) e reinicia a demo
+After=sgi-demo-db.service
+Requires=sgi-demo-db.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/administrador/www/Cirurgia
+ExecStart=/home/administrador/www/Cirurgia/.venv/bin/python scripts/demo/criar_base_demo.py --so-dados
+ExecStartPost=/usr/bin/systemctl --user restart sgi-demo.service
+StandardOutput=append:/home/administrador/sgi-demo/run/recarga.log
+StandardError=append:/home/administrador/sgi-demo/run/recarga.log

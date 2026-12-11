@@ -308,3 +308,9 @@
 /* Com o seletor de módulo aberto, o menu fica acima da página: recolhido, a
    lista sai para a direita, por cima do conteúdo. */
 .sidebar:has(.nav-modulo[open]) { z-index: 90; }
+
+/* Rodapé do menu: nome + avatar abrem "Minha conta" (dados, senha, acesso). */
+.sidebar__user .sidebar__conta { display: flex; align-items: center; gap: inherit; flex: 1 1 auto; min-width: 0;
+  color: inherit; text-decoration: none; border-radius: 8px; }
+.sidebar__user .sidebar__conta:hover .grow { text-decoration: underline; }
+.sidebar.is-mini .sidebar__user .sidebar__conta { flex-direction: column; flex: none; }

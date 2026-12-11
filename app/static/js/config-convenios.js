@@ -1,5 +1,5 @@
 /* =============================================================================
-   SGA — Configuração de convênios
+   SGI — Configuração de convênios
    -----------------------------------------------------------------------------
    A chave grava sozinha, sem botão de salvar: é uma escolha por linha, e um
    "Salvar" no fim da tela obrigaria a lembrar 54 decisões antes de confirmar.

@@ -1,0 +1,37 @@
+{# Barra e legenda por situação (Histórico de cirurgias e de exames).
+   Clicar na barra ou no item filtra pela situação; o "?" abre as etapas que
+   ela soma (como no Fluxo de Autorização) e cada etapa filtra por ela.
+   Precisa de: kpis, filtros, hs_url e `itens` ("solicitação"/"pedido"). #}
+{% set k = kpis %}
+{% set _g = filtros.grupo %}
+{% set _soma = k.grupos | sum(attribute=2) %}
+<section class="hs-situacao" id="hsSituacao" aria-label="{{ itens|capitalize }}s por situação">
+  {% if _soma %}
+  <div class="fluxo-barra" role="img" aria-label="{% for c, nome, n in k.grupos if n %}{{ n }} {{ nome|lower }}{{ ', ' if not loop.last }}{% endfor %}">
+    {% for c, nome, n in k.grupos if n %}<a class="fluxo-barra__seg hs-sit--{{ c }} js-hs-nav" style="flex-grow: {{ n }}" title="{{ nome }}: {{ n }}"
+       href="{{ hs_url(limpar=('grupo',)) if _g == [c] else hs_url(com={'grupo': c}, limpar=('parada', 'etapa')) }}"></a>{% endfor %}
+  </div>
+  {% endif %}
+  <div class="fluxo-legenda">
+    {% for c, nome, n in k.grupos if n or c != 'outro' %}
+    <span class="fluxo-legenda__item {% if not n %}is-zero{% endif %} {% if c in _g %}is-on{% endif %}">
+      <a class="hs-leg__alvo js-hs-nav" href="{{ hs_url(limpar=('grupo',)) if _g == [c] else hs_url(com={'grupo': c}, limpar=('parada', 'etapa')) }}"
+         title="{{ 'Tirar o filtro' if _g == [c] else 'Filtrar' }}: {{ nome|lower }}">
+        <i class="sit-bola hs-sit--{{ c }}" aria-hidden="true"></i><strong>{{ n }}</strong> <span>{{ nome|lower }}</span>
+        {% if _soma %}<span class="hs-pct">{{ (100 * n / _soma)|round|int }}%</span>{% endif %}</a>
+      <button type="button" class="fluxo-ajuda" aria-expanded="false" aria-controls="hsDet-{{ c }}"
+              title="O que entra em {{ nome|lower }}" aria-label="O que entra em {{ nome|lower }}">?</button>
+      <span class="fluxo-det" id="hsDet-{{ c }}" role="dialog" aria-label="{{ nome }}: etapas somadas" hidden>
+        <span class="fluxo-det__tit">{{ nome }} soma {{ n }} {{ (itens[:-2] ~ 'ões' if itens.endswith('ão') else itens ~ 's') if n != 1 else itens }}{% if n %} destas etapas — clique para filtrar:{% else %}.{% endif %}</span>
+        {% for etapa, q in k.grupo_etapas.get(c, []) %}
+        <a class="fluxo-det__linha js-hs-nav {% if etapa in filtros.etapa %}is-on{% endif %}"
+           href="{{ hs_url(com={'etapa': etapa}, limpar=('grupo', 'parada', 'etapa')) }}">
+          <span>{{ etapa }}</span><strong>{{ q }}</strong></a>
+        {% else %}
+        <span class="fluxo-det__vazio">Nenhuma {{ itens }} nesta situação no recorte.</span>
+        {% endfor %}
+      </span>
+    </span>
+    {% endfor %}
+  </div>
+</section>
