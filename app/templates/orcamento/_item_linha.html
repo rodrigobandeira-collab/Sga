@@ -13,12 +13,15 @@
        (planilhas carregadas); o de baixo no catálogo do MV, para o que ainda
        não entrou nelas. Escolher em qualquer um preenche o item. #}
     <input class="field" type="text" name="item_pro_fat[]" required
-           value="{{ it.descricao if it else '' }}" placeholder="Tabela do SGI: código ou nome"
-           title="Busca nas tabelas de preço do SGI">
+           value="{{ it.descricao if it else '' }}" placeholder="{{ 'Catálogo do MV: código ou nome' if orcamento_geral else 'Tabela do SGI: código ou nome' }}"
+           title="{{ 'Busca no catálogo do MV' if orcamento_geral else 'Busca nas tabelas de preço do SGI' }}">
     <input type="hidden" name="item_cd_pro_fat[]" value="{{ it.cd_pro_fat if it else '' }}">
-    <button class="icon-btn js-buscar-proc" type="button" title="Buscar na tabela do SGI">&#8981;</button>
+    <button class="icon-btn js-buscar-proc" type="button" title="{{ 'Buscar no catálogo do MV' if orcamento_geral else 'Buscar na tabela do SGI' }}">&#8981;</button>
+    {# Geral particular: o campo de cima já busca no MV — o segundo seria repetido. #}
+    {% if not orcamento_geral %}
     <input class="field js-busca-mv" type="text" placeholder="Buscar no MV: código ou nome"
            title="Busca no catálogo do MV (inclui o que não está nas tabelas do SGI)">
+    {% endif %}
   </div>
   <input class="field field--mono num" type="number" name="item_qtde[]" min="1" step="1"
          value="{{ it.qtde if it else 1 }}" required>

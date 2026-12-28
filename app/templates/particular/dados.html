@@ -1,0 +1,172 @@
+{% extends "base_sga.html" %}
+{% set active = 'fluxo_particular' %}
+{% block title %}Dados do paciente {{ sid }} · SGI Saúde Integrada{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento.css', v='20261222d') }}">
+<style>
+  .part { max-width: 960px; display: flex; flex-direction: column; gap: 16px; }
+  .part-acoes { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  .cpf-mv:empty { display: none; }
+  .cpf-mv__caixa { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; background: var(--surface-2, #f7f9fc); font-size: 13px; }
+  .cpf-mv__caixa--novo { background: #fff8e6; border-color: #f0d48a; }
+  .cpf-mv__caixa--ok { background: #eefaf2; border-color: #a7dcb9; }
+  .cpf-mv__op { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
+  .cpf-mv__op input { margin-top: 3px; }
+  .cpf-mv__sub { display: block; color: var(--ink-3); font-size: 12px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<form class="part" method="post" autocomplete="off">
+  <input type="hidden" name="proximo" value="{{ proximo }}">
+  <header>
+    <nav class="orc__crumbs"><a href="{{ url_for('autorizacao.fluxo_particular') }}">Fluxo Particular</a><span>/</span><span>{{ sid }}</span></nav>
+    <h1 class="page-title">Dados do paciente</h1>
+    <div class="page-counters">
+      <span>Guia <strong class="mono">{{ sid }}</strong></span><span class="sep"></span>
+      <span>Prontuário <strong class="mono">{{ guia.PacienteID or 'sem cadastro' }}</strong></span><span class="sep"></span>
+      <span>Médico <strong>{{ guia.MedicoNome or '—' }}</strong></span>
+    </div>
+    {% if proximo == 'orcamento' %}<p class="orc__aviso-edicao">Complete os dados para criar o orçamento.</p>{% endif %}
+  </header>
+
+  {% if erros %}<div class="alerta"><strong>Confira os dados.</strong> {{ erros|join(' ') }}</div>{% endif %}
+
+  {# Os dois contatos da guia. Formulário à parte (form="form-contatos"): salva só os contatos. #}
+  <section class="bloco">
+    <header class="bloco__head"><span class="bloco__n">☎</span><h2 class="bloco__titulo">Contatos</h2>
+      <span class="bloco__nota">Do paciente e do médico (consultório ou secretária)</span></header>
+    <div class="bloco__grid">
+      <label class="campo"><span class="campo__label">Telefone do paciente <b class="req">*</b></span>
+        <input class="field field--mono" form="form-contatos" type="text" name="telefone_paciente" inputmode="tel"
+               value="{{ guia.PacienteTelefone or '' }}" placeholder="(81) 99999-9999"></label>
+      <label class="campo"><span class="campo__label">Telefone de contato do médico <b class="req">*</b></span>
+        <input class="field field--mono" form="form-contatos" type="text" name="contato_medico_telefone" inputmode="tel"
+               value="{{ guia.ContatoMedicoTelefone or '' }}" placeholder="(81) 99999-9999"></label>
+      <label class="campo"><span class="campo__label">Falar com</span>
+        <input class="field" form="form-contatos" type="text" name="contato_medico_nome" maxlength="150"
+               value="{{ guia.ContatoMedicoNome or '' }}" placeholder="Ex.: secretária Ana, consultório"></label>
+      <div class="campo" style="align-self:end"><button class="btn" type="submit" form="form-contatos">Salvar contatos</button></div>
+    </div>
+  </section>
+
+  <section class="bloco">
+    <header class="bloco__head"><span class="bloco__n">1</span><h2 class="bloco__titulo">Cadastro</h2>
+      <span class="bloco__nota">Campos com * são obrigatórios para o pagamento</span></header>
+    <div class="bloco__grid">
+      <label class="campo campo--full"><span class="campo__label">Nome completo <b class="req">*</b></span>
+        <input class="field" type="text" name="NomeCompleto" value="{{ v.NomeCompleto or '' }}" required maxlength="255" data-mascara="maiusculas"></label>
+      <label class="campo"><span class="campo__label">Data de nascimento <b class="req">*</b></span>
+        <input class="field" type="date" name="Nascimento" value="{{ v.Nascimento or '' }}" required></label>
+      <label class="campo"><span class="campo__label">RG <b class="req">*</b></span>
+        <input class="field field--mono" type="text" name="RG" value="{{ v.RG or '' }}" required maxlength="30" data-mascara="maiusculas"></label>
+      <label class="campo"><span class="campo__label">CPF <b class="req">*</b></span>
+        <input class="field field--mono" type="text" name="CPF" value="{{ v.CPF or '' }}" required inputmode="numeric"
+               maxlength="14" placeholder="000.000.000-00" data-mascara="cpf"></label>
+      <label class="campo"><span class="campo__label">Sexo <b class="req" id="sexo-req" hidden>*</b></span>
+        <select class="field" name="Sexo" id="campo-sexo">
+          <option value="">—</option>
+          <option value="M" {% if (v.Sexo or '') == 'M' %}selected{% endif %}>Masculino</option>
+          <option value="F" {% if (v.Sexo or '') == 'F' %}selected{% endif %}>Feminino</option>
+        </select></label>
+      {% if not guia.PacienteID %}
+      {# Guia sem prontuário: o CPF procura o paciente no MV. Achou, liga o
+         prontuário; não achou, o paciente é cadastrado no MV ao salvar. #}
+      <div class="campo campo--full cpf-mv" id="cpf-mv" data-url="{{ url_for('particular.cpf_mv', sid=sid) }}"
+           data-escolha="{{ v.paciente_mv or '' }}" aria-live="polite"></div>
+      {% endif %}
+      <input type="hidden" name="cep_logradouro" value="{{ v.cep_logradouro or '' }}">
+      <input type="hidden" name="cep_bairro" value="{{ v.cep_bairro or '' }}">
+      <input type="hidden" name="cep_ibge" value="{{ v.cep_ibge or '' }}">
+      <label class="campo campo--full"><span class="campo__label">Nome da mãe <b class="req">*</b></span>
+        <input class="field" type="text" name="NomeMae" value="{{ v.NomeMae or '' }}" required maxlength="255" data-mascara="maiusculas"></label>
+      <label class="campo"><span class="campo__label">CEP <b class="req">*</b> <small data-cep-estado style="font-weight:400"></small></span>
+        <input class="field field--mono" type="text" name="CEP" value="{{ v.CEP or '' }}" required inputmode="numeric"
+               maxlength="9" placeholder="00000-000" data-cep-para="Endereco" data-mascara="cep"></label>
+      <label class="campo campo--full"><span class="campo__label">Endereço (rua, número, complemento, bairro, cidade) <b class="req">*</b></span>
+        <input class="field" type="text" name="Endereco" value="{{ v.Endereco or '' }}" required maxlength="400"></label>
+      <label class="campo"><span class="campo__label">E-mail <b class="req" id="email-req" hidden>*</b></span>
+        <input class="field" type="email" name="Email" value="{{ v.Email or '' }}" maxlength="200"
+               placeholder="se o paciente não tiver, deixe vazio"></label>
+    </div>
+  </section>
+
+  <div class="part-acoes">
+    <a class="btn" href="{{ url_for('autorizacao.fluxo_particular') }}">Voltar</a>
+    {% if proximo == 'orcamento' %}
+      <button class="btn btn--primary" type="submit">Salvar e criar orçamento</button>
+    {% else %}
+      <button class="btn btn--primary" type="submit">Salvar dados</button>
+    {% endif %}
+  </div>
+</form>
+<form id="form-contatos" method="post" action="{{ url_for('particular.contatos', sid=sid) }}"></form>
+<script src="{{ url_for('static', filename='js/cep-endereco.js', v='20261223a') }}"></script>
+<script>
+/* CPF → paciente no MV (guia sem prontuário). */
+(function () {
+  var box = document.getElementById('cpf-mv');
+  if (!box) { return; }
+  var form = box.closest('form'), cpf = form.querySelector('[name="CPF"]');
+  var ultimo = null, achados = [];
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+  function exigir(novo) {
+    form.querySelector('#campo-sexo').required = novo;
+    form.querySelector('[name="Email"]').required = novo;
+    document.getElementById('sexo-req').hidden = !novo;
+    document.getElementById('email-req').hidden = !novo;
+  }
+  function preencher(p) {   // só o que está vazio
+    [['NomeCompleto', p.Nome], ['Nascimento', p.Nascimento], ['NomeMae', p.Mae], ['CEP', p.CEP],
+     ['Endereco', p.Endereco], ['Email', p.Email], ['Sexo', p.Sexo]].forEach(function (x) {
+      var el = form.querySelector('[name="' + x[0] + '"]');
+      if (el && !String(el.value || '').trim() && x[1]) { el.value = x[1]; el.dispatchEvent(new Event('input')); }
+    });
+  }
+  function escolher() {
+    var sel = form.querySelector('[name="paciente_mv"]:checked');
+    var v = sel ? sel.value : 'novo';
+    exigir(v === 'novo');
+    var p = achados.find(function (a) { return a.PacienteID === v; });
+    if (p) { preencher(p); }
+  }
+  function mostrar(lista) {
+    achados = lista;
+    if (!lista.length) {
+      box.innerHTML = '<div class="cpf-mv__caixa cpf-mv__caixa--novo"><b>CPF não encontrado no MV.</b> Ao salvar, o paciente será <b>cadastrado no MV</b> e o prontuário ligado à guia. Para isso, informe também sexo, e-mail, nome da mãe e o endereço com número.'
+        + '<input type="hidden" name="paciente_mv" value="novo"></div>';
+      exigir(true);
+      return;
+    }
+    var pre = box.dataset.escolha;
+    var ops = lista.map(function (p, i) {
+      var marcado = pre ? pre === p.PacienteID : i === 0;
+      return '<label class="cpf-mv__op"><input type="radio" name="paciente_mv" value="' + esc(p.PacienteID) + '"' + (marcado ? ' checked' : '') + '>'
+        + '<span>Ligar o prontuário <b class="mono">' + esc(p.PacienteID) + '</b> · ' + esc(p.Nome)
+        + '<span class="cpf-mv__sub">' + [p.NascimentoBR ? 'nasc. ' + p.NascimentoBR : '', p.Mae ? 'mãe ' + p.Mae : '', p.Ativo ? '' : 'inativo no MV'].filter(Boolean).map(esc).join(' · ') + '</span></span></label>';
+    }).join('');
+    box.innerHTML = '<div class="cpf-mv__caixa cpf-mv__caixa--ok"><b>Paciente encontrado no MV pelo CPF.</b> Ao salvar, o prontuário escolhido é ligado à guia (os campos vazios vêm do cadastro do MV).'
+      + ops + '<label class="cpf-mv__op"><input type="radio" name="paciente_mv" value="novo"' + (pre === 'novo' ? ' checked' : '') + '><span>Não é esta pessoa: cadastrar um paciente novo no MV</span></label></div>';
+    box.querySelectorAll('[name="paciente_mv"]').forEach(function (r) { r.addEventListener('change', escolher); });
+    escolher();
+  }
+  function buscar() {
+    var d = String(cpf.value || '').replace(/\D/g, '');
+    if (d.length !== 11) { if (ultimo !== null) { box.innerHTML = ''; exigir(false); ultimo = null; } return; }
+    if (d === ultimo) { return; }
+    ultimo = d;
+    box.innerHTML = '<div class="cpf-mv__caixa">Procurando o CPF no MV…</div>';
+    fetch(box.dataset.url + '?cpf=' + d, { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.ok) { box.innerHTML = '<div class="cpf-mv__caixa cpf-mv__caixa--novo">' + esc(j.erro || 'Não foi possível consultar o MV.') + '</div>'; return; }
+        mostrar(j.achados || []);
+      })
+      .catch(function () { box.innerHTML = '<div class="cpf-mv__caixa cpf-mv__caixa--novo">Não foi possível consultar o MV agora.</div>'; });
+  }
+  cpf.addEventListener('input', buscar);
+  cpf.addEventListener('blur', buscar);
+  buscar();
+})();
+</script>
+{% endblock %}

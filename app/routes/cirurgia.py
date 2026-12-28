@@ -589,6 +589,25 @@ def inserir_cirurgia():
         reagendando = bool(row) and row["StatusID"] == 40
         pode_agendar = bool(row) and (row["StatusID"] in (12, 40) or (
             row["StatusID"] in fluxo_geral.AGENDA_DE and fluxo_geral.eh_geral(cur, solicitacao_id)))
+        # Fluxo Particular: agendamento rápido também direto de Solicitações.
+        if bool(row) and not pode_agendar:
+            from app.utils import fluxo_particular
+            pode_agendar = (fluxo_particular.eh_particular(cur, solicitacao_id)
+                            and fluxo_particular.pode_agendar_rapido(cur, solicitacao_id, row["StatusID"]))
+        # Guia do Fluxo Particular: depois de agendar, volta ao quadro dele. Com o
+        # orçamento pago (ou sem orçamento) vai para Cirurgia Agendada (14); ainda
+        # aguardando pagamento, para Cirurgia Agendada (Aguardando Pagamento) (44),
+        # que passa sozinha para a 14 quando o pagamento fecha (23/12/2026).
+        destino_id, destino_nome, destino_pgto = 14, "Cirurgia Agendada", ""
+        try:
+            from app.utils import fluxo_particular as _fpr
+            if _fpr.eh_particular(cur, solicitacao_id):
+                if pode_agendar:
+                    destino_id, destino_nome, destino_pgto = _fpr.destino_agendamento(cur, solicitacao_id)
+                from urllib.parse import quote
+                redirect_url = f"/fluxo_particular?status_id={destino_id}&busca={quote(str(solicitacao_id))}"
+        except Exception as e:
+            print(f"[CIRURGIA] destino do particular: {e}")
         if pode_agendar:
             cur.execute("UPDATE solicitacoes SET CirurgiaISN=%s WHERE SolicitacaoID=%s",
                         (cd_aviso, solicitacao_id))
@@ -598,21 +617,28 @@ def inserir_cirurgia():
             nova_pos = cur.fetchone()["NovaPos"]
             coment = (f"Cirurgia reagendada: novo aviso de cirurgia nº {cd_aviso} criado no MV"
                       if reagendando else f"Aviso de cirurgia nº {cd_aviso} criado no MV")
-            coment += " — Status: Cirurgia Agendada"
+            coment += f" — Status: {destino_nome}"
+            if destino_pgto:
+                coment += f" ({destino_pgto})"
             if dados.get("semCadastro"):
                 coment += (" (paciente sem cadastro no MV: a recepção vincula o cadastro ao aviso"
                            " na admissão)")
             cur.execute("""INSERT INTO autorizacaostatushistorico
                              (SolicitacaoID, StatusID, Comentario, DataRegistro, Posicao)
-                           VALUES (%s, 14, %s, NOW(), %s)""",
-                        (solicitacao_id, coment, nova_pos))
+                           VALUES (%s, %s, %s, NOW(), %s)""",
+                        (solicitacao_id, destino_id, coment[:255], nova_pos))
             hist_id = cur.lastrowid
-            cur.execute("""UPDATE autorizacao SET StatusHistoricoID=%s, StatusID=14,
+            cur.execute("""UPDATE autorizacao SET StatusHistoricoID=%s, StatusID=%s,
                              DataRegistro=NOW(), Comentario=%s WHERE SolicitacaoID=%s""",
-                        (hist_id, coment, solicitacao_id))
+                        (hist_id, destino_id, coment[:255], solicitacao_id))
             cur.execute("""UPDATE agendamentos SET StatusAgendamento='Cirurgia Agendada'
                             WHERE SolicitacaoID=%s""", (solicitacao_id,))
             conn.commit()
+            try:
+                from app.routes.autorizacao import limpar_contadores
+                limpar_contadores()
+            except Exception:
+                pass
         else:
             # Aviso gravado, mas a solicitação não estava em 12: não força o status,
             # só registra o número do aviso.

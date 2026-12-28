@@ -141,7 +141,8 @@ def create_app(config_class=Config):
     # anexar, mover etapa, lembrete, pendência — em tela nenhuma. Esconder os
     # botões não basta, porque botão escondido não impede um POST.
     LIVRES_MEDICO = {"auth.login", "auth.logout", "auth.trocar_senha", "auth.preencher_dados",
-                     "relatorios.executar", "static", "treinamento.assistido"}
+                     "relatorios.executar", "static", "treinamento.assistido",
+                     "particular_publico.cadastro"}
     # Médico e secretária abrem solicitação no nome do(s) médico(s) do vínculo
     # (inserir_externa trava o médico; pedido_completo.salvar grava por ela).
     LIVRES_SECRETARIA = {"solicitacao.inserir_solicitacao_externa", "lookups.cadastrar_paciente_mv",
@@ -154,7 +155,7 @@ def create_app(config_class=Config):
                    "pendencia.confirmar_pendencia", "pendencia.devolver_pendencia"}
     LISTAS_QUE_MOVEM = {"autorizacao.autorizacao", "autorizacao.autorizacao_orientador",
                         "autorizacao.autorizacao_sus", "autorizacao.autorizacao_sus_orientador",
-                        "autorizacao.fluxo_autorizacao", "autorizacao.fluxo_geral",
+                        "autorizacao.fluxo_autorizacao", "autorizacao.fluxo_geral", "autorizacao.fluxo_particular",
                         "autorizacao.alterar_status"}
 
     @app.before_request
@@ -302,6 +303,9 @@ def create_app(config_class=Config):
     app.register_blueprint(central.bp)
     from app.routes import pedido_completo
     app.register_blueprint(pedido_completo.bp)
+    from app.routes import particular
+    app.register_blueprint(particular.bp)
+    app.register_blueprint(particular.publico)   # link do paciente, sem login
     
     # Registra blueprints - Módulos individuais
     from app.routes import anexos, auditoria, cirurgia, configuracoes

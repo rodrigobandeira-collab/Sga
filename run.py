@@ -36,6 +36,12 @@ if not _demo.ativo():
     from app.utils import paciente_sem_cadastro as _psc
     _psc.iniciar()
 
+    # Fluxo Particular do Geral: orçamento criado/pago leva a guia à etapa seguinte.
+    from app.utils import fluxo_particular as _fpart
+    from app.utils import orcamento_anexo as _orc_anexo
+    _orc_anexo.configurar(app)   # orçamento pago vira anexo da guia (no laço do caixa)
+    _fpart.iniciar()
+
 else:
     print("[DEMO] régua e automações dos portais não iniciadas (modo demonstração)")
 

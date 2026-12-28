@@ -64,6 +64,34 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_vincular.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/filtro-multi.css', v='20261204a') }}">
+{% if rota_atual == 'autorizacao.fluxo_particular' %}
+<style>
+  .part-btn { display:inline-block; margin: 4px 6px 0 0; padding: 2px 9px; border-radius: 6px; border: 1px solid #bfd3f5;
+              background: #eef4ff; color: #1d4ed8; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .part-btn:hover { background: #dfeaff; }
+  .part-box { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc;
+              display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+  .part-box__linha { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .part-box__rot { color: var(--label, #64748b); min-width: 74px; }
+  .part-box__acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .part-box__acoes .part-btn { margin: 0; text-align: center; padding: 5px 8px; }
+  .part-box__aviso { margin: 0; color: #92400e; background: #fef3c7; border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+  .part-box__orc { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .part-box__vazio { color: var(--label, #64748b); }
+  .part-link { border: 0; border-radius: 12px; padding: 20px; width: min(560px, 94vw); box-shadow: 0 18px 50px rgba(15,23,42,.25); }
+  .part-link::backdrop { background: rgba(15,23,42,.45); }
+  .part-link h3 { margin: 0 0 6px; font-size: 1.05rem; }
+  .part-link p { margin: 0 0 12px; color: #475569; font-size: 13px; }
+  .part-link textarea { width: 100%; min-height: 96px; font: inherit; font-size: 13px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; }
+  .part-lib__guia { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; font-size: 13px; }
+  .part-lib__guia b { display: block; font-size: 14px; color: #0f172a; }
+  .part-lib__guia span { color: #475569; }
+  .part-lib__alerta { background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412 !important; border-radius: 10px; padding: 8px 12px; }
+  .part-link label { display: block; font-size: 13px; font-weight: 600; margin: 4px 0 6px; color: #0f172a; }
+  .part-lib__erro { color: #b91c1c !important; min-height: 1em; margin: 6px 0 0 !important; }
+  .part-link__acoes { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: 12px; }
+</style>
+{% endif %}
 {% if pode_inserir is defined and pode_inserir %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal-inserir-externo.css', v='20261125a') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/cadastro-paciente-mv.css') }}">
@@ -117,6 +145,10 @@
       {% elif nova_solicitacao_url and (not modulos or 'Solicitacao' in modulos) %}
       <a class="btn btn--primary" href="{{ nova_solicitacao_url }}">+ Nova solicitação</a>
       {% endif %}
+{% if "sus" not in (request.endpoint or "") and "particular" not in (request.endpoint or "") and pode_atualizar_medsenior() %}
+      <button type="button" class="btn btn--sm itg-ms-atualizar" data-confirmar="1"
+              title="Abre o portal da MedSênior para marcar o captcha e atualiza as guias da MedSênior">Atualizar MedSênior</button>
+      {% endif %}
 <span class="exportar" role="group" aria-label="Exportar a lista">
         <a class="btn btn--sm js-exportar" data-formato="xlsx" href="?exportar=xlsx" title="Baixar em Excel as guias da etapa aberta, com os filtros aplicados">Excel</a>
         <a class="btn btn--sm js-exportar" data-formato="pdf" href="?exportar=pdf" title="Baixar em PDF as guias da etapa aberta, com os filtros aplicados">PDF</a>
@@ -137,7 +169,7 @@
     <input type="hidden" name="auto" value="1">
     <input type="hidden" name="view" value="{{ view }}">
     <input type="text" id="buscaInput" name="busca" class="field field--grow" value="{{ busca }}"
-           placeholder="Buscar paciente, código ou nº da guia">
+           placeholder="Buscar paciente, CPF, código ou nº da guia">
     {# Os filtros vão para o servidor (name=...): a lista é paginada e filtrar só
        o que já estava na tela escondia 20 cards e deixava os outros de fora.
        As opções chegam como texto (_buscar_filtros_distintos); o template lia
@@ -152,7 +184,7 @@
     </select>
     {# Fluxo Geral: só busca, médico e convênio — o Geral não tem orientador
        vinculado, e empresa/marca são sempre MAX DAY HOSPITAL. #}
-    {% set _fluxo_geral = rota_atual == 'autorizacao.fluxo_geral' %}
+    {% set _fluxo_geral = rota_atual in ('autorizacao.fluxo_geral', 'autorizacao.fluxo_particular') %}
     {% if not _fluxo_geral %}
     {# Orientador responsável pela guia (solicitacao_vinculos). #}
     <select id="orientadorFiltro" name="orientador" class="field js-filtro js-multi" multiple data-todos="Todos os orientadores" data-rotulo="Orientadores" aria-label="Orientadores">
@@ -171,6 +203,16 @@
       {% for m in marcas %}<option value="{{ m }}" {% if m in _sel.marca %}selected{% endif %}>{{ m }}</option>{% endfor %}
     </select>
     {% endif %}
+    {% endif %}
+    {# Fluxo Particular, Liberado para agendamento: pago em parte, por inteiro ou sem pagamento. #}
+    {% if rota_atual == 'autorizacao.fluxo_particular' and status_id == 43 %}
+    {% set _pg = request.args.get('pagamento', '') %}
+    <select id="pagamentoFiltro" name="pagamento" class="field js-filtro" aria-label="Pagamento">
+      <option value="">Todos os pagamentos</option>
+      <option value="parcial" {% if _pg == 'parcial' %}selected{% endif %}>Pago em parte</option>
+      <option value="integral" {% if _pg == 'integral' %}selected{% endif %}>Pago por inteiro</option>
+      <option value="sem" {% if _pg == 'sem' %}selected{% endif %}>Sem pagamento (cortesia ou à mão)</option>
+    </select>
     {% endif %}
     <a class="link-btn" id="btnLimparFiltros" href="{{ url_for(rota_atual, status_id=status_id, view=view) }}">Limpar filtros</a>
   </form>
@@ -277,6 +319,7 @@
 {% endblock %}
 
 {% block scripts %}
+{% if "sus" not in (request.endpoint or "") and "particular" not in (request.endpoint or "") and pode_atualizar_medsenior() %}{% include "partials/medsenior_atualizar.html" %}{% endif %}
 {% if pode_inserir is defined and pode_inserir %}
 {% include 'modal-inserir-externo.html' %}
 <script>window.SGA_MEDICOS_FIXOS = {{ (medicos_insercao or [])|tojson }};</script>
@@ -287,8 +330,8 @@
     window.SERVER_TABS = true;
     window.ORIENTADOR_BASE_URL = "{{ url_for(rota_atual) }}";
     window.ORIENTADOR_CONTADORES_URL = "{{ url_for(rota_contadores) }}";
-    {% if rota_atual in ('painel.etapas_fila', 'autorizacao.fluxo_autorizacao', 'autorizacao.fluxo_geral') %}window.AUTORIZACAO_POST_URL = "{{ url_for(rota_atual) }}";{% endif %}
-    {% if rota_atual == 'autorizacao.fluxo_geral' %}window.SGC_FLUXO = "geral";{% endif %}
+    {% if rota_atual in ('painel.etapas_fila', 'autorizacao.fluxo_autorizacao', 'autorizacao.fluxo_geral', 'autorizacao.fluxo_particular') %}window.AUTORIZACAO_POST_URL = "{{ url_for(rota_atual) }}";{% endif %}
+    {% if rota_atual == 'autorizacao.fluxo_geral' %}window.SGC_FLUXO = "geral";{% elif rota_atual == 'autorizacao.fluxo_particular' %}window.SGC_FLUXO = "particular";{% endif %}
 </script>
 {# autorizacao.js traz abrirModalStatus (botão "Enviar para") e o tratamento do
    Desfazer. Ele já respeita window.SERVER_TABS, definido acima, e por isso não
@@ -297,7 +340,7 @@
 <script src="{{ url_for('static', filename='js/modal-edicao.js', v='20261116a') }}"></script>
 <script src="{{ url_for('static', filename='js/comentarios.js') }}"></script>
 <script src="{{ url_for('static', filename='js/modal_anexos.js', v='20261210g') }}"></script>
-<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261209g') }}"></script>
+<script src="{{ url_for('static', filename='js/modal-status-orientacao.js', v='20261222a') }}"></script>
 <script src="{{ url_for('static', filename='js/auditoria.js') }}"></script>
 <script src="{{ url_for('static', filename='js/lembretes.js', v='20261210a') }}"></script>
 <script src="{{ url_for('static', filename='js/infinite-scroll.js', v='20261204a') }}"></script>
@@ -402,4 +445,116 @@
     aplicar();
 })();
 </script>
+{% if rota_atual == 'autorizacao.fluxo_particular' %}
+<script>
+/* Fluxo Particular: link para o paciente preencher os próprios dados. */
+(function () {
+    let dlg = null;
+    function dialogo() {
+        if (dlg) { return dlg; }
+        dlg = document.createElement('dialog');
+        dlg.className = 'part-link';
+        dlg.innerHTML = '<h3>Link para o paciente</h3>'
+            + '<p class="part-link__sub"></p>'
+            + '<textarea readonly></textarea>'
+            + '<div class="part-link__acoes">'
+            + '<button type="button" class="btn" data-acao="fechar">Fechar</button>'
+            + '<button type="button" class="btn" data-acao="copiar-link">Copiar só o link</button>'
+            + '<button type="button" class="btn" data-acao="copiar">Copiar mensagem</button>'
+            + '<a class="btn btn--primary" data-acao="whatsapp" target="_blank" rel="noopener">Abrir no WhatsApp</a>'
+            + '</div>';
+        document.body.appendChild(dlg);
+        dlg.addEventListener('click', function (ev) {
+            const b = ev.target.closest('[data-acao]');
+            if (!b) { return; }
+            const acao = b.dataset.acao;
+            if (acao === 'fechar') { dlg.close(); }
+            if (acao === 'copiar' || acao === 'copiar-link') {
+                const texto = acao === 'copiar' ? dlg.querySelector('textarea').value : dlg.dataset.url;
+                navigator.clipboard.writeText(texto).then(function () {
+                    b.textContent = 'Copiado!';
+                    setTimeout(function () { b.textContent = acao === 'copiar' ? 'Copiar mensagem' : 'Copiar só o link'; }, 1500);
+                }, function () { dlg.querySelector('textarea').select(); });
+            }
+        });
+        return dlg;
+    }
+    /* Administrador: liberar um card para agendamento sem o pagamento. */
+    let dlgLib = null;
+    function abrirLiberar(btn) {
+        if (!dlgLib) {
+            dlgLib = document.createElement('dialog');
+            dlgLib.className = 'part-link';
+            dlgLib.innerHTML = '<h3>Liberar para agendamento sem pagamento</h3>'
+                + '<p>A guia vai para <b>Liberado para Agendamento</b> e já pode ser agendada, mesmo sem o orçamento pago.</p>'
+                + '<div class="part-lib__guia"><b data-c="nome"></b><span data-c="info"></span></div>'
+                + '<p class="part-lib__alerta">O pagamento continua pendente: cobre o paciente antes da cirurgia. Fica registrado no histórico da guia quem liberou e por quê.</p>'
+                + '<label for="part-lib-motivo">Motivo da liberação</label>'
+                + '<textarea id="part-lib-motivo" maxlength="400" placeholder="Ex.: paciente paga no dia da cirurgia, autorizado pela diretoria"></textarea>'
+                + '<p class="part-lib__erro" data-c="erro"></p>'
+                + '<div class="part-link__acoes">'
+                + '<button type="button" class="btn" data-l="cancelar">Cancelar</button>'
+                + '<button type="button" class="btn btn--primary" data-l="ok">Liberar para agendar</button>'
+                + '</div>';
+            document.body.appendChild(dlgLib);
+            dlgLib.addEventListener('click', function (ev) {
+                const b = ev.target.closest('[data-l]');
+                if (!b) { return; }
+                if (b.dataset.l === 'cancelar') { dlgLib.close(); return; }
+                const sid = dlgLib.dataset.sid;
+                const motivo = dlgLib.querySelector('textarea').value.trim();
+                const erro = dlgLib.querySelector('[data-c="erro"]');
+                if (motivo.length < 5) { erro.textContent = 'Escreva o motivo da liberação.'; dlgLib.querySelector('textarea').focus(); return; }
+                b.disabled = true; b.textContent = 'Liberando…'; erro.textContent = '';
+                fetch('{{ url_for("particular.liberar", sid="__SID__") }}'.replace('__SID__', encodeURIComponent(sid)),
+                      {method: 'POST', headers: {'X-Requested-With': 'fetch', 'Content-Type': 'application/json'}, body: JSON.stringify({motivo: motivo})})
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (!d.ok) { erro.textContent = d.erro || 'Não foi possível liberar.'; return; }
+                        window.location.href = '{{ url_for("autorizacao.fluxo_particular") }}?status_id=43&busca=' + encodeURIComponent(sid);
+                    })
+                    .catch(function () { erro.textContent = 'Não foi possível liberar agora.'; })
+                    .finally(function () { b.disabled = false; b.textContent = 'Liberar para agendar'; });
+            });
+        }
+        dlgLib.dataset.sid = btn.dataset.partLiberar;
+        dlgLib.querySelector('[data-c="nome"]').textContent = btn.dataset.nome || ('Guia ' + btn.dataset.partLiberar);
+        dlgLib.querySelector('[data-c="info"]').textContent = 'Guia ' + btn.dataset.partLiberar
+            + (btn.dataset.etapa ? ' · ' + btn.dataset.etapa : '') + (btn.dataset.orc ? ' · orçamento ' + btn.dataset.orc : ' · sem orçamento');
+        dlgLib.querySelector('textarea').value = '';
+        dlgLib.querySelector('[data-c="erro"]').textContent = '';
+        dlgLib.showModal();
+        dlgLib.querySelector('textarea').focus();
+    }
+    document.addEventListener('click', function (ev) {
+        const lib = ev.target.closest('[data-part-liberar]');
+        if (lib) {
+            ev.preventDefault();
+            abrirLiberar(lib);
+            return;
+        }
+        const btn = ev.target.closest('[data-part-link]');
+        if (!btn) { return; }
+        ev.preventDefault();
+        const sid = btn.dataset.partLink;
+        if (!confirm('Gerar um link para o paciente da guia ' + sid + ' preencher os dados?\nO link vale uma vez, por 7 dias; um link anterior desta guia deixa de valer.')) { return; }
+        btn.disabled = true;
+        fetch('{{ url_for("particular.gerar_link", sid="__SID__") }}'.replace('__SID__', encodeURIComponent(sid)),
+              {method: 'POST', headers: {'X-Requested-With': 'fetch'}})
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) { alert(d.erro || 'Não foi possível gerar o link.'); return; }
+                const el = dialogo();
+                el.dataset.url = d.url;
+                el.querySelector('.part-link__sub').textContent = 'Guia ' + sid + ' · vale uma vez, até ' + d.expira + '. Envie ao paciente pelo WhatsApp ou copie a mensagem.';
+                el.querySelector('textarea').value = d.mensagem;
+                el.querySelector('[data-acao="whatsapp"]').href = d.whatsapp + '?text=' + encodeURIComponent(d.mensagem);
+                el.showModal();
+            })
+            .catch(function () { alert('Não foi possível gerar o link.'); })
+            .finally(function () { btn.disabled = false; });
+    });
+})();
+</script>
+{% endif %}
 {% endblock %}

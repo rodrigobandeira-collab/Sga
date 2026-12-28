@@ -271,6 +271,10 @@ async function salvarUsuario(e) {
 
         const data = await resp.json();
         if (data.success) {
+            // Usuário novo: grava os vínculos (médico, orientador, autorizador) marcados no mesmo formulário.
+            if (!id && data.usuario_id && window.__vinculosDoNovoUsuario) {
+                await window.__vinculosDoNovoUsuario(data.usuario_id);
+            }
             alert("✅ Usuário salvo!");
             fecharModalUsuario();
             location.reload();

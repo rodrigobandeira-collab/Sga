@@ -1,0 +1,31 @@
+{
+  "fluxoPadrao": "consultar",
+  "fluxos": {
+    "consultar": {
+      "descricao": "Só leitura: pesquisa o pedido em Autorização › Histórico de Pedido e lê a situação",
+      "grava": false,
+      "preparar": [
+        { "acao": "navegar", "url": "@areaUrl" },
+        { "acao": "executar", "arquivo": "scripts/abrir-historico.js" },
+        { "acao": "esperar", "quadro": "atd0021a.asp", "seletor": "@numeroPedido", "tempoMs": 40000 }
+      ],
+      "passos": [
+        { "acao": "executar", "quadro": "atd0021a.asp", "arquivo": "scripts/pesquisar-pedido.js" },
+        { "acao": "ler", "quadro": "atd0021a.asp", "arquivo": "scripts/ler-pedido.js", "tempoMs": 45000 }
+      ]
+    },
+    "atualizarStatus": {
+      "descricao": "MODELO, ainda sem os seletores: descubra com npm run inspect e preencha config/portal.json",
+      "grava": true,
+      "preparar": [{ "acao": "navegar", "url": "@areaUrl" }],
+      "passos": [
+        { "acao": "preencher", "seletor": "@numeroPedido", "valor": "{{numero}}" },
+        { "acao": "clicar", "seletor": "@buscarPedido" },
+        { "acao": "conferirTexto", "seletor": "@resultadoPedido", "contem": "{{numero}}" },
+        { "acao": "selecionar", "seletor": "@campoStatus", "valor": "{{novoStatus}}" },
+        { "acao": "clicar", "seletor": "@salvarStatus", "confirma": true },
+        { "acao": "esperar", "seletor": "@mensagemSucesso" }
+      ]
+    }
+  }
+}

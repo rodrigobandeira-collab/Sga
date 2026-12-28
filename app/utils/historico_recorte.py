@@ -25,7 +25,7 @@ GRUPOS = [
     ("op", "Na operadora", (6, 13, 19, 21, 22, 31, 39)),
     ("acao", "Precisa de ação", (7, 8)),
     ("aut", "Autorizada", (9, 10, 12, 23, 32)),
-    ("agen", "Agendada", (14, 20, 26)),
+    ("agen", "Agendada", (14, 20, 26, 44)),
     ("realizada", "Realizada", (15, 27)),
     ("perdida", "Perdida", (11, 16, 17, 18, 24, 36)),
     ("outro", "Outro sistema", (37,)),

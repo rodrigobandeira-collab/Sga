@@ -155,7 +155,7 @@
           {% if solicitacao.SemCadastro %}
           <div class="sca-note sca-note--semcad">
             <strong>Paciente sem cadastro no MV.</strong> O aviso vai só com nome, sexo, idade
-            ({{ solicitacao.SemCadastro.Idade }} anos, nasc. {{ solicitacao.SemCadastro.Nascimento.strftime('%d/%m/%Y') }}) e telefone,
+            {% if solicitacao.SemCadastro.Nascimento %}({{ solicitacao.SemCadastro.Idade }} anos, nasc. {{ solicitacao.SemCadastro.Nascimento.strftime('%d/%m/%Y') }}){% else %}(pelo nascimento, se informado abaixo){% endif %} e telefone,
             e nada é cadastrado no MV. A recepção cadastra o paciente na admissão e vincula ao aviso;
             o prontuário entra na guia sozinho.
           </div>
@@ -357,5 +357,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/agendar_cirurgia.js', v='20261029b') }}"></script>
+<script src="{{ url_for('static', filename='js/agendar_cirurgia.js', v='20261223a') }}"></script>
 {% endblock %}

@@ -209,7 +209,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Fluxo Geral: passagens e nomes do workflow do NEOH (app/utils/fluxo_geral.py).
-    fetch("/configuracoes/fluxo_status/regras" + (window.SGC_FLUXO === 'geral' ? "?fluxo=geral" : "")).then(r => r.json()).then(data => {
+    fetch("/configuracoes/fluxo_status/regras" + (['geral', 'particular'].includes(window.SGC_FLUXO) ? "?fluxo=" + window.SGC_FLUXO : "")).then(r => r.json()).then(data => {
         if (data.success && data.regras && Object.keys(data.regras).length > 0) {
             regrasTransicao = data.regras;
             console.log("[MODAL-ORIENTACAO] Regras carregadas da API");

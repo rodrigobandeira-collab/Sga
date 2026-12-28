@@ -70,6 +70,32 @@
 {% endif %}
 
 <div class="itg-lista">
+{% if aprovacao_desconto %}{% set ad = aprovacao_desconto %}
+  <section class="itg-card" id="orcamento" data-convenio="">
+    <header class="itg-topo">
+      <div>
+        <h2>Orçamentos</h2>
+        <div class="itg-sub">Fluxo de aprovação de desconto do orçamento</div>
+      </div>
+      <span class="itg-selo {{ 'itg-selo--tela' if ad.ativa else 'itg-selo--env' }}">{{ 'Aprovação ligada' if ad.ativa else 'Aprovação desligada' }}</span>
+    </header>
+    <div class="itg-bloco">
+      <div class="itg-op">
+        <div class="itg-op__txt">
+          <div class="itg-op__rot">Desconto precisa de aprovação</div>
+          <div class="itg-op__desc">Ligada: todo orçamento com desconto passa pelos aprovadores (Aprovação de descontos) e, até aprovar, o caixa cobra o valor sem desconto.
+            Desligada: o desconto do orçamento novo já vale no caixa, direto para o pagamento. Os que já estavam aguardando continuam lá para aprovar ou recusar.</div>
+          <div class="itg-op__meta">{% if ad.origem == 'tela' %}Alterado em {{ ad.quando.strftime('%d/%m/%Y %H:%M') if ad.quando else '—' }} por {{ ad.por or '—' }}{% elif ad.origem == '.env' %}Vindo do .env do servidor{% else %}Padrão: desligada{% endif %}</div>
+        </div>
+        <label class="switch" title="{{ 'Ligada' if ad.ativa else 'Desligada' }}">
+          <input type="checkbox" id="itg-aprov-desc" {{ 'checked' if ad.ativa }}>
+          <span class="switch__trilho"><span class="switch__bola"></span></span>
+        </label>
+      </div>
+      <div class="itg-msg" hidden></div>
+    </div>
+  </section>
+{% endif %}
 {% for i in itens %}
   <section class="itg-card" data-convenio="{{ i.convenio }}">
     <header class="itg-topo">
@@ -101,8 +127,11 @@
         <div class="itg-acoes">
           <button type="button" class="btn btn--primary btn--sm itg-salvar">Salvar acesso</button>
           {% if i.automacao %}<button type="button" class="btn btn--sm itg-testar">Testar login</button>{% endif %}
+          {% if i.convenio == 61 %}<button type="button" class="btn btn--primary btn--sm itg-ms-atualizar">Atualizar MedSênior</button>{% endif %}
           {% if i.origem == 'tela' or i.login %}<button type="button" class="btn btn--sm itg-remover">Apagar da tela</button>{% endif %}
         </div>
+        {% if i.convenio == 61 %}<div class="itg-op__meta">O portal pede o captcha "Não sou um robô": o Atualizar MedSênior abre o portal aqui para você marcar e já lê as guias.
+          {% if medsenior_sessao_em %}Último login guardado em {{ medsenior_sessao_em.strftime('%d/%m/%Y %H:%M') }} — as voltas automáticas usam esse login enquanto o portal aceitar.{% else %}Nenhum login guardado ainda.{% endif %}</div>{% endif %}
         {% if i.atualizado_em %}<div class="itg-op__meta">Alterado em {{ i.atualizado_em.strftime('%d/%m/%Y %H:%M') }} por {{ i.atualizado_por or '—' }}</div>{% endif %}
         <div class="itg-msg" hidden></div>
       </div>
@@ -134,6 +163,7 @@
 </div>
 </div>
 </div>
+{% include "partials/medsenior_atualizar.html" %}
 {% endblock %}
 
 {% block scripts %}
@@ -210,6 +240,22 @@
       aviso(card, '"' + chk.dataset.rotulo + '" ' + (ligar ? 'ativada' : 'desativada') + '.', true);
       setTimeout(function () { location.reload(); }, 900);
     }).catch(function () { chk.disabled = false; chk.checked = !ligar; aviso(card, 'Não gravou.', false); });
+  });
+
+  // Aprovação de desconto do orçamento: chave própria (auditoria no orcamento_credito).
+  var ad = document.getElementById('itg-aprov-desc');
+  if (ad) ad.addEventListener('change', function () {
+    var card = ad.closest('.itg-card'), ligar = ad.checked;
+    var texto = ligar ? 'LIGAR a aprovação de desconto? Os descontos novos voltam a precisar dos aprovadores.'
+                      : 'DESLIGAR a aprovação de desconto? Os descontos novos passam a valer direto no caixa, sem aprovação.';
+    if (!confirm(texto)) { ad.checked = !ligar; return; }
+    ad.disabled = true;
+    post('/configuracoes/integracoes/aprovacao_desconto', { ligada: ligar }).then(function (d) {
+      ad.disabled = false;
+      if (!d.ok) { ad.checked = !ligar; aviso(card, d.erro || 'Não gravou.', false); return; }
+      aviso(card, 'Aprovação de desconto ' + (ligar ? 'ligada' : 'desligada') + '.', true);
+      setTimeout(function () { location.reload(); }, 900);
+    }).catch(function () { ad.disabled = false; ad.checked = !ligar; aviso(card, 'Não gravou.', false); });
   });
 
   var nb = document.getElementById('itg-novo-btn');

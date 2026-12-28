@@ -1,5 +1,5 @@
 {% for a in autorizacoes %}
-{% set bloqueado = a.StatusID in [14, 15, 20] %}
+{% set bloqueado = a.StatusID in [14, 15, 20, 44] %}
 {% set sem_convenio = not (a.ConvenioCod and a.ConvenioCod != 0) %}
 <div class="card {% if bloqueado %}bloqueado{% endif %} {% if sem_convenio %}sem-convenio{% endif %}" data-status="{{ a.StatusID }}"
     data-duracao="{{ a.DuracaoAtualSegundos or 0 }}"

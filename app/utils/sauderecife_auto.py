@@ -73,7 +73,7 @@ SEMENTE = [("30306027", "99000224", "PACOTE DE FACECTOMIA COM FACOEMULSIFICACAO 
 
 ETAPAS_CARD = {  # Etapa em sr_portal -> rótulo curto do card
     "pendente": "falta dado", "pronta": "pronta (simulação)", "solicitada": "solicitada", "acompanhando": "no portal",
-    "erro": "erro no portal", "concluida": "respondida",
+    "erro": "erro no portal", "concluida": "respondida", "ligar": "ligar no portal", "aguardando": "aguardando 1º olho",
 }
 
 
@@ -127,7 +127,7 @@ def estados(cur, ids):
     out = {}
     for r in linhas:
         h = atuais.get(r["SolicitacaoID"])
-        if h and r["AtualizadoEm"] and h["DataRegistro"] > r["AtualizadoEm"] and r["Etapa"] in ("pendente", "erro", "pronta"):
+        if h and r["AtualizadoEm"] and h["DataRegistro"] > r["AtualizadoEm"] and r["Etapa"] in ("pendente", "erro", "pronta", "ligar", "aguardando"):
             if h["StatusID"] not in ACOMPANHADAS:
                 continue  # aviso de uma etapa que já passou: o card não mostra
             r = dict(r, Etapa="acompanhando", Situacao=None,
@@ -164,7 +164,7 @@ def bloqueio(status_id, convenio_cod, etapa_portal):
         return None
     if st == PRE_AUTORIZACAO:
         # sem o pedido automático ligado, quem pede no portal é a equipe: a etapa fica livre
-        if not chave("SR_PORTAL_SOLICITAR") or etapa_portal in ("pendente", "erro", "pronta"):
+        if not chave("SR_PORTAL_SOLICITAR") or etapa_portal in ("pendente", "erro", "pronta", "aguardando"):
             return None
         return MSG_BLOQUEIO.format(acao="confere a documentação, pede no portal")
     if etapa_portal in ("acompanhando", "solicitada", "enviando"):
@@ -538,8 +538,15 @@ def analisar(cur, sid, portal=None):
     procs = []
     cur.execute("SELECT CodigoTUSS, CodigoSR, Anestesia FROM sr_procedimento WHERE Ativo = 1")
     mapa = {r["CodigoTUSS"]: r for r in cur.fetchall()}
+    vistos = set()
     for l in linhas:
         tuss = (l["CodigoTUSS"] or "").strip()
+        # a mesma linha repetida (o MV traz o procedimento duas vezes, um por olho, e as duas ficam com o mesmo
+        # olho no card — M106338 OD/OD e a cópia M106338B OE/OE): é um item só no portal
+        chave_linha = (tuss, (l["Lateralidade"] or "").strip().upper())
+        if tuss and chave_linha in vistos:
+            continue
+        vistos.add(chave_linha)
         m = mapa.get(tuss)
         if tuss and not m:
             # já pedido antes no portal (pela automação ou à mão): usa o mesmo código
@@ -940,6 +947,17 @@ ABERTAS_NO_PORTAL = ("solicitad", "autoriz", "em análise", "em analise", "audit
 # (E00072, FACO OD de 24/11) a guia 3870261, já "Realizado(a)".
 CONSUMIDAS_NO_PORTAL = ("realizad", "fechad", "confirmad")
 ETAPAS_VIVAS = (EM_ANALISE, EXIGENCIA, AUTORIZADA, AUTORIZADA_PARCIAL, 12, 13, 14, 19, 20)  # já pedida / em andamento no SGA
+# 2º olho: o portal recusa o mesmo procedimento para o beneficiário enquanto a guia do 1º olho está em análise
+# ("Existe uma guia solicitada para esse segurado com o procedimento ..."; a equipe pede o 2º quando o 1º sai
+# autorizado: E00064B, I00071B). Nestas etapas do 1º olho o 2º já pode ser pedido.
+PRIMEIRO_OLHO_LIBERA = (AUTORIZADA, AUTORIZADA_PARCIAL, 12, 13, 14, 19, 20)
+OLHOS = ("OD", "OE")
+RECUSA_SEGUNDO_OLHO = "existe uma guia solicitada para esse segurado"
+
+
+def _outro_olho(lado, outro):
+    lado, outro = (lado or "").strip().upper(), (outro or "").strip().upper()
+    return lado in OLHOS and outro in OLHOS and lado != outro
 
 
 def _ja_pedida(cur, p, sid, pedido):
@@ -947,7 +965,10 @@ def _ja_pedida(cur, p, sid, pedido):
 
     1. a automação já pediu (ou ficou no meio do envio) esta guia;
     2. outra guia do SGA do mesmo paciente e do mesmo procedimento já está no portal ou andando no fluxo;
+       se ela é do OUTRO olho (OD × OE), não é duplicidade: é o 2º olho, que espera a do 1º sair autorizada
+       (tipo "aguardar": fica em Pré Autorização e é pedida sozinha numa rodada seguinte);
     3. o portal já tem guia viva do beneficiário com o mesmo procedimento (pedida à mão ou por outro caminho).
+       A guia do portal que é do outro olho não conta.
     No caso 3, se o número não é de outra guia do SGA, a guia é vinculada a ele (tipo "vincular")."""
     from app.utils.sauderecife_portal import consultar_guia, guias_do_beneficiario
     cur.execute("SELECT Etapa, Autorizacao FROM sr_portal WHERE SolicitacaoID = %s", (sid,))
@@ -957,6 +978,7 @@ def _ja_pedida(cur, p, sid, pedido):
                                                  else "Ficou no meio de um envio ao portal: confira no portal e informe o número à mão.")
     cur.execute("SELECT PacienteID, CodigoTUSS, Lateralidade, DataSolicitacao FROM solicitacoes WHERE SolicitacaoID = %s LIMIT 1", (sid,))
     me = cur.fetchone() or {}
+    outro_olho = set()  # nº do portal das guias do SGI do outro olho
     try:
         pac = int(str(me.get("PacienteID") or "").strip())
     except ValueError:
@@ -973,9 +995,16 @@ def _ja_pedida(cur, p, sid, pedido):
              WHERE s.SolicitacaoID <> %s AND s.ConvenioCod = %s AND CAST(s.PacienteID AS UNSIGNED) = %s AND s.CodigoTUSS = %s
                AND (h.StatusID IN ({ph}) OR (h.StatusID = %s AND COALESCE(o.NumeroPedido, '') <> ''))""",
                     [sid, CONVENIO, pac, me.get("CodigoTUSS"), *ETAPAS_VIVAS, PRE_AUTORIZACAO])
-        outra = cur.fetchone()
-        if outra:
+        for outra in cur.fetchall():
             n = _numero_portal(outra.get("NumeroPedido"))
+            if _outro_olho(me.get("Lateralidade"), outra.get("Lateralidade")):
+                if n:
+                    outro_olho.add(n)
+                if outra["StatusID"] in PRIMEIRO_OLHO_LIBERA:
+                    continue  # 1º olho já autorizado: o 2º pode ser pedido
+                return "aguardar", None, (f"2º olho: o portal só aceita depois que a guia do 1º olho ({outra['SolicitacaoID']}, "
+                                          f"{outra['Lateralidade']}{f', portal {n}' if n else ''}) for autorizada. Fica em Pré Autorização "
+                                          f"e o SGI pede sozinho quando ela sair.")
             return "travar", n, (f"Possível duplicidade: a guia {outra['SolicitacaoID']} do mesmo paciente e do mesmo procedimento "
                                  f"({outra.get('Lateralidade') or '?'}) já está no fluxo{f' (portal {n})' if n else ''}. Não pedida; confira à mão.")
     codigos = {str(x["codigo"]) for x in pedido.get("procedimentos") or [pedido["procedimento"]]}
@@ -984,12 +1013,18 @@ def _ja_pedida(cur, p, sid, pedido):
         if (g.get("tipo") or "").lower() != "exame" or sit.startswith(CONSUMIDAS_NO_PORTAL) \
                 or not sit.startswith(ABERTAS_NO_PORTAL) or sit.startswith("não") or sit.startswith("nao"):
             continue
+        if g["autorizacao"] in outro_olho:
+            continue  # é a guia do outro olho (já conferida no passo 2)
         det = consultar_guia(g["autorizacao"], portal=p)
         if not det or not any(str(x.get("codigo")) in codigos for x in det.get("procedimentos", [])):
             continue
-        cur.execute("SELECT SolicitacaoID FROM solicitacao_operadora WHERE SolicitacaoID <> %s AND NumeroPedido LIKE %s LIMIT 1",
+        cur.execute("""SELECT o.SolicitacaoID, MAX(s.Lateralidade) AS Lateralidade FROM solicitacao_operadora o
+                         JOIN solicitacoes s ON s.SolicitacaoID = o.SolicitacaoID
+                        WHERE o.SolicitacaoID <> %s AND o.NumeroPedido LIKE %s GROUP BY o.SolicitacaoID LIMIT 1""",
                     (sid, f"%{g['autorizacao']}%"))
         dona = cur.fetchone()
+        if dona and _outro_olho(me.get("Lateralidade"), dona.get("Lateralidade")):
+            continue  # guia do outro olho, pedida para a outra guia do SGI
         if dona:
             return "travar", g["autorizacao"], (f"O portal já tem a guia {g['autorizacao']} ({det.get('situacao')}) deste procedimento, "
                                                 f"ligada à guia {dona['SolicitacaoID']} do SGI. Não pedida; confira à mão.")
@@ -1043,6 +1078,11 @@ def _solicitar(conn, cur, p, sid, resumo):
     dup = _ja_pedida(cur, p, sid, pedido)
     if dup:
         tipo, aut, texto = dup
+        if tipo == "aguardar":  # 2º olho: tenta de novo nas próximas rodadas, sem pendência
+            _registrar(cur, sid, "aguardando", texto)
+            conn.commit()
+            resumo["aguardando"] = resumo.get("aguardando", 0) + 1
+            return
         if tipo == "vincular" and chave("SR_PORTAL_MOVER"):  # já está no portal e nenhuma outra guia do SGA usa o número
             operadora.salvar(cur, sid, aut, None, USUARIO)
             erro = _mover(cur, sid, PRE_AUTORIZACAO, EM_ANALISE, f"{texto} ({USUARIO})", automacao=True)
@@ -1065,6 +1105,12 @@ def _solicitar(conn, cur, p, sid, resumo):
     except PortalErro as e:
         cur.execute("SELECT Etapa FROM sr_portal WHERE SolicitacaoID = %s", (sid,))
         enviou = ((cur.fetchone() or {}).get("Etapa") == "enviando")
+        if not enviou and RECUSA_SEGUNDO_OLHO in str(e).lower():
+            _registrar(cur, sid, "aguardando", f"O portal ainda não aceita: {e} (outra guia do mesmo procedimento em análise). "
+                                               f"Fica em Pré Autorização e o SGI tenta de novo nas próximas rodadas.")
+            conn.commit()
+            resumo["aguardando"] = resumo.get("aguardando", 0) + 1
+            return
         _registrar(cur, sid, "enviando" if enviou else "erro",
                    (f"O clique de gravar foi dado e o portal não confirmou: {e} Confira no portal; o SGI não pede de novo." if enviou
                     else f"O portal recusou: {e}"))
@@ -1152,6 +1198,16 @@ def _acompanhar(conn, cur, p, sid, status, resumo):
     aut = _numero_portal(op.get("NumeroPedido"))
     if not aut:
         return
+    # Cada olho tem a sua guia no portal. O mesmo nº digitado nos dois cards (M105765 OE com a guia 3930942,
+    # que é do OD da M105765B) deixava o olho que nunca foi pedido como Autorizada.
+    outro = operadora.outro_olho_com_mesmo_numero(cur, sid)
+    if outro:
+        _registrar(cur, sid, "erro", f"A guia {aut} do portal é da {outro[0]} ({outro[1]}): cada olho tem a sua guia "
+                                     f"no portal. Corrija o Nº do pedido desta guia (ou devolva para Pré Autorização "
+                                     f"sem número para o SGI pedir este olho).", autorizacao=aut)
+        conn.commit()
+        resumo["nao_movidas"] += 1
+        return
     try:
         g = consultar_guia(aut, portal=p)
     except PortalErro as e:
@@ -1167,6 +1223,8 @@ def _acompanhar(conn, cur, p, sid, status, resumo):
     if chave("SR_PORTAL_MOVER") and (op.get("NumeroPedido") or "").strip() != aut:
         operadora.salvar(cur, sid, aut, op.get("NumeroAutorizacao"), USUARIO)
         op["NumeroPedido"] = aut
+    cur.execute("SELECT Marca FROM solicitacoes WHERE SolicitacaoID = %s LIMIT 1", (sid,))
+    geral = ((cur.fetchone() or {}).get("Marca") or "").strip().upper() == MARCA_GERAL
     para, texto = _destino(g)
     motivo = _motivo_portal(g)[:200]
     if texto == "cancelada":
@@ -1202,6 +1260,8 @@ def _acompanhar(conn, cur, p, sid, status, resumo):
                         f"Esta solicitação parece duplicada; confira e encerre a repetida."))
             motivo = aviso[:200]
             texto = "cancelada (há outra guia viva)"
+    if geral and para == AUTORIZADA_PARCIAL:
+        para = AUTORIZADA  # o Geral não tem Autorizada Parcial: vai para Autorizada e os cortes ficam no comentário
     if not para or para == status:
         _registrar(cur, sid, "acompanhando", f"Portal: {g['situacao']} em {g['data_situacao']:%d/%m/%Y}." if g.get("data_situacao") else f"Portal: {g['situacao']}.",
                    autorizacao=aut, guia=g)
@@ -1216,8 +1276,8 @@ def _acompanhar(conn, cur, p, sid, status, resumo):
         return
     if para in (AUTORIZADA, AUTORIZADA_PARCIAL) and (op.get("NumeroAutorizacao") or "").strip() != aut:
         operadora.salvar(cur, sid, aut, aut, USUARIO)  # no Saúde Recife o nº da autorização é o próprio nº da guia
-    erro = _mover(cur, sid, status, para, comentario, automacao=True)
-    if not erro and para in (NEGADA, AUTORIZADA_PARCIAL, PENDENTE, EXIGENCIA):  # o motivo aparece no card, nos comentários
+    erro = _mover(cur, sid, status, para, comentario, automacao=True, geral=geral)
+    if not erro and (para in (NEGADA, AUTORIZADA_PARCIAL, PENDENTE, EXIGENCIA) or texto == "autorizada parcialmente"):  # o motivo aparece no card, nos comentários
         _comentar(cur, sid, f"Portal Saúde Recife — guia {aut} {texto}"
                             + (f" em {g['data_situacao']:%d/%m/%Y}" if g.get("data_situacao") else "")
                             + f". Motivo: {(motivo if texto.startswith('cancelada (') else _motivo_portal(g)) or 'o portal não informou'}.")
@@ -1226,6 +1286,144 @@ def _acompanhar(conn, cur, p, sid, status, resumo):
                + (f" Não movida: {erro}." if erro else f" Movida para {_nome_status(cur, para)}."), autorizacao=aut, guia=g)
     conn.commit()
     resumo["movidas" if not erro else "nao_movidas"] += 1
+
+
+# --------------------------------------------------------------------------- ligar pela carteira
+
+MARCA_GERAL = "MAX DAY HOSPITAL"
+STAND_BY = "NEOH STAND BY"
+LIGAR_ETAPAS = (EM_ANALISE, EXIGENCIA)
+LIGAR_POR_RODADA = 30
+LIGAR_INTERVALO = 6 * 3600  # a mesma guia sem número é procurada de novo no portal a cada 6 horas
+_LIGAR_TENTADA = {}  # SolicitacaoID -> quando foi procurada
+
+
+def _sem_numero(cur):
+    """Guias do Saúde Recife em Em Análise/Exigência sem o nº da guia do portal (pedidas à mão sem informar o número
+    ou migradas do NEOH). Fora o stand by do oftalmo do NEOH."""
+    ph = ",".join(["%s"] * len(LIGAR_ETAPAS))
+    cur.execute(f"""
+        SELECT s.SolicitacaoID, h.StatusID, MIN(s.DataSolicitacao) AS Data, MAX(s.PacienteID) AS PacienteID,
+               MAX(s.Marca) AS Marca, GROUP_CONCAT(DISTINCT s.CodigoTUSS) AS TUSS, MAX(o.NumeroPedido) AS NumeroPedido
+          FROM solicitacoes s
+          JOIN (SELECT SolicitacaoID, MAX(StatusHistoricoID) m FROM autorizacaostatushistorico GROUP BY SolicitacaoID) u
+            ON u.SolicitacaoID = s.SolicitacaoID
+          JOIN autorizacaostatushistorico h ON h.StatusHistoricoID = u.m
+          LEFT JOIN solicitacao_operadora o ON o.SolicitacaoID = s.SolicitacaoID
+         WHERE s.ConvenioCod = %s AND h.StatusID IN ({ph}) AND COALESCE(s.Marca, '') <> %s
+         GROUP BY s.SolicitacaoID, h.StatusID
+         ORDER BY MIN(s.DataSolicitacao) DESC""", [CONVENIO, *LIGAR_ETAPAS, STAND_BY])
+    return [r for r in cur.fetchall() if not _numero_portal(r["NumeroPedido"])]
+
+
+def _carteira_neoh(cur, sid):
+    """Carteirinha anotada na migração do NEOH ("… Carteirinha: X"), no formato do portal; None se não houver."""
+    from app.utils.sauderecife_portal import cartao_formatado
+    cur.execute("""SELECT sc.ComentarioTexto AS t FROM statuscomentario sc
+                     JOIN autorizacaostatushistorico h ON h.StatusHistoricoID = sc.StatusHistoricoID
+                    WHERE h.SolicitacaoID = %s AND sc.ComentarioTexto LIKE %s LIMIT 1""", (sid, "%Carteirinha:%"))
+    r = cur.fetchone()
+    m = re.search(r"Carteirinha:\s*([^·]+)", r["t"]) if r else None
+    return cartao_formatado(m.group(1)) if m else None
+
+
+def _candidatas_portal(cur, p, r, alvo, donas, cache):
+    """Guias do portal do mesmo beneficiário (pela carteira) que podem ser desta solicitação: não canceladas nem já
+    usadas (realizada, fechada, confirmada, paga), com a situação a partir de 15 dias antes da solicitação, sem dono
+    no SGI e com algum procedimento igual ao TUSS (ou ao código do de-para). None se o paciente não tem carteira
+    (a do MV ou a já achada no portal; sem elas, a carteirinha anotada na migração do NEOH)."""
+    from datetime import timedelta
+    from app.utils.sauderecife_portal import consultar_guia, guias_do_beneficiario
+    cartao = (_carteira(r["PacienteID"]) if str(r.get("PacienteID") or "").strip().isdigit() else None) \
+        or _carteira_neoh(cur, r["SolicitacaoID"])
+    if not cartao:
+        return None
+    if ("benef", cartao) not in cache:
+        cache[("benef", cartao)] = guias_do_beneficiario(cartao, dias=400, portal=p)
+    desde = (r["Data"] - timedelta(days=15)).date() if r.get("Data") else None
+    out = []
+    for g in cache[("benef", cartao)]:
+        sit, tipo = (g.get("situacao") or "").lower(), (g.get("tipo") or "").lower()
+        if tipo.startswith("consulta") or sit.startswith(("cancelad", "pag") + CONSUMIDAS_NO_PORTAL):
+            continue
+        dg = g["data"].date() if hasattr(g.get("data"), "date") else g.get("data")
+        if desde and (not dg or dg < desde):
+            continue
+        if g["autorizacao"] in donas:
+            continue
+        if ("guia", g["autorizacao"]) not in cache:
+            cache[("guia", g["autorizacao"])] = consultar_guia(g["autorizacao"], portal=p)
+        det = cache[("guia", g["autorizacao"])]
+        if det and alvo & {str(x.get("codigo")) for x in det.get("procedimentos", [])}:
+            out.append(dict(g, det=det))
+    return out
+
+
+def _ligar(conn, cur, p, resumo):
+    """Liga a guia sem número à guia do portal, como no IRH: uma candidata só (e que não seja a única de outra
+    guia do SGI) grava o Nº do pedido e a guia passa a ser acompanhada na mesma rodada. Várias candidatas, ou a
+    mesma para duas guias (os dois olhos), ficam para a equipe com as opções no card."""
+    from app.utils import operadora
+    from app.utils.sauderecife_portal import PortalErro
+    agora = time.time()
+    fila = [r for r in _sem_numero(cur) if agora - _LIGAR_TENTADA.get(r["SolicitacaoID"], 0) > LIGAR_INTERVALO][:LIGAR_POR_RODADA]
+    if not fila:
+        return
+    cur.execute("SELECT NumeroPedido, NumeroAutorizacao FROM solicitacao_operadora")
+    donas = set()
+    for x in cur.fetchall():
+        donas |= set(re.findall(r"\b\d{7}\b", f"{x['NumeroPedido'] or ''} {x['NumeroAutorizacao'] or ''}"))
+    cur.execute("SELECT CodigoTUSS, CodigoSR FROM sr_procedimento")
+    de_para_sr = {str(x["CodigoTUSS"]): str(x["CodigoSR"]) for x in cur.fetchall()}
+    cache, achadas = {}, []
+    for r in fila:
+        _LIGAR_TENTADA[r["SolicitacaoID"]] = agora
+        tuss = {t.strip() for t in (r.get("TUSS") or "").split(",") if t.strip()}
+        if not tuss:
+            continue
+        alvo = tuss | {de_para_sr[t] for t in tuss if de_para_sr.get(t)}
+        try:
+            cands = _candidatas_portal(cur, p, r, alvo, donas, cache)
+        except PortalErro as e:
+            print(f"[SR_PORTAL] ligar {r['SolicitacaoID']}: {e}")
+            continue
+        except Exception as e:  # MV fora do ar, guia estranha: segue com as outras
+            print(f"[SR_PORTAL] ligar {r['SolicitacaoID']}: {str(e).splitlines()[0][:200]}")
+            continue
+        if cands is not None:
+            achadas.append((r, cands))
+    unicas = {}
+    for r, cands in achadas:
+        if len(cands) == 1:
+            unicas.setdefault(cands[0]["autorizacao"], []).append(r["SolicitacaoID"])
+    mover = chave("SR_PORTAL_MOVER")
+    if mover:
+        cur.execute("SET @usuario_id = %s", (_usuario_automacao(cur),))
+    for r, cands in achadas:
+        sid = r["SolicitacaoID"]
+        if not cands:
+            continue
+        if len(cands) == 1 and len(unicas[cands[0]["autorizacao"]]) > 1:
+            outras = ", ".join(x for x in unicas[cands[0]["autorizacao"]] if x != sid)
+            _registrar(cur, sid, "ligar", f"A guia {cands[0]['autorizacao']} do portal ({cands[0]['situacao']}) serve para esta "
+                                          f"guia e para {outras}. Informe o Nº do pedido no card da certa.")
+            resumo["ligar_manual"] += 1
+        elif len(cands) == 1:
+            x = cands[0]
+            txt = (f"Guia {x['autorizacao']} do portal ({x.get('tipo')}, {x['situacao']}) ligada a esta guia pela carteira "
+                   f"(mesmo beneficiário e procedimento).")
+            if mover:
+                operadora.salvar(cur, sid, x["autorizacao"], None, USUARIO)
+                _comentar(cur, sid, f"Portal Saúde Recife — {txt} O SGI passou a acompanhá-la.")
+                _registrar(cur, sid, "acompanhando", txt, autorizacao=x["autorizacao"])
+            else:
+                _registrar(cur, sid, "ligar", txt + " (SR_PORTAL_MOVER desligado: não gravado.)", autorizacao=x["autorizacao"])
+            resumo["ligadas"].append(f"{sid}: {x['autorizacao']}")
+        else:
+            lista = ", ".join(f"{x['autorizacao']} ({x.get('tipo')}, {x['situacao']})" for x in cands)
+            _registrar(cur, sid, "ligar", f"Mais de uma guia do portal pode ser desta: {lista}. Informe o Nº do pedido no card.")
+            resumo["ligar_manual"] += 1
+        conn.commit()
 
 
 _CICLO = threading.Lock()
@@ -1382,18 +1580,28 @@ def vigiar_entradas():
 def _rodar(limite):
     from app.utils.sauderecife_portal import PortalErro, sessao
     resumo = {"pre_autorizacao": 0, "pendentes": 0, "prontas": 0, "solicitadas": 0, "erros": 0, "acompanhadas": 0, "consultadas": 0,
-              "movidas": 0, "moveria": 0, "nao_movidas": 0, "inicio": datetime.now()}
+              "movidas": 0, "moveria": 0, "nao_movidas": 0, "ligadas": [], "ligar_manual": 0, "inicio": datetime.now()}
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True, buffered=True)
     try:
         garantir(cur)
         conn.commit()
         pre = _guias(cur, (PRE_AUTORIZACAO,))[:limite]
-        acomp = _guias(cur, ACOMPANHADAS)[:limite * 2]
-        resumo["pre_autorizacao"], resumo["acompanhadas"] = len(pre), len(acomp)
+        acomp = _guias(cur, ACOMPANHADAS)
+        resumo["pre_autorizacao"] = len(pre)
         if not pre and not acomp:
             return resumo
         with sessao() as p:
+            try:
+                _ligar(conn, cur, p, resumo)
+            except Exception:
+                conn.rollback()
+                traceback.print_exc()
+            # só as que têm o nº da guia do portal (as sem número não têm o que consultar e tomavam o limite)
+            cur.execute("SELECT SolicitacaoID, NumeroPedido FROM solicitacao_operadora")
+            com_numero = {x["SolicitacaoID"] for x in cur.fetchall() if _numero_portal(x["NumeroPedido"])}
+            acomp = [g for g in acomp if g["SolicitacaoID"] in com_numero][:limite * 2]
+            resumo["acompanhadas"] = len(acomp)
             for g in pre:
                 try:
                     _solicitar(conn, cur, p, g["SolicitacaoID"], resumo)

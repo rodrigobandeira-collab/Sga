@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Seus dados · Max Day Hospital</title>
+<style>
+  :root { --tinta:#0f172a; --suave:#475569; --linha:#cbd5e1; --azul:#1d4ed8; --erro:#b91c1c; --ok:#166534; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--tinta);
+         background:#f1f5f9; line-height:1.45; }
+  main { max-width: 560px; margin: 0 auto; padding: 24px 16px 48px; }
+  .logo { display:block; height:44px; margin: 4px 0 20px; }
+  .cartao { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:20px; }
+  h1 { font-size: 1.3rem; margin: 0 0 6px; }
+  p { margin: 0 0 14px; color: var(--suave); }
+  label { display:block; margin: 0 0 14px; font-weight: 600; font-size: .95rem; }
+  label small { font-weight: 400; color: var(--suave); }
+  input { display:block; width:100%; margin-top:6px; padding: 12px; font-size: 1rem; border:1px solid var(--linha);
+          border-radius:8px; background:#fff; color:var(--tinta); }
+  input:focus { outline: 2px solid var(--azul); outline-offset: 1px; border-color: var(--azul); }
+  .dupla { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 420px) { .dupla { grid-template-columns: 1fr; } }
+  button { width:100%; padding: 14px; font-size:1rem; font-weight:700; color:#fff; background:var(--azul);
+           border:0; border-radius:8px; cursor:pointer; margin-top: 6px; }
+  .erros { border:1px solid #fecaca; background:#fef2f2; color:var(--erro); border-radius:8px; padding:12px; margin-bottom:16px; }
+  .erros ul { margin: 6px 0 0 18px; padding:0; }
+  .ok { color: var(--ok); }
+  .rodape { font-size:.8rem; color: var(--suave); margin-top: 16px; text-align:center; }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="{{ url_for('static', filename='img/maxday-logo-horizontal.png') }}" alt="Max Day Hospital">
+  <div class="cartao">
+  {% if estado == 'invalido' %}
+    <h1>Link indisponível</h1>
+    <p>Este link já foi usado ou expirou. Se precisar enviar ou corrigir seus dados, fale com a equipe do Max Day Hospital, que envia um novo link.</p>
+  {% elif estado == 'ok' %}
+    <h1 class="ok">Dados recebidos</h1>
+    <p>Obrigado{{ (', ' ~ primeiro) if primeiro else '' }}! Seus dados foram enviados para a equipe do Max Day Hospital. Pode fechar esta página.</p>
+  {% else %}
+    <h1>Olá{{ (' ' ~ primeiro) if primeiro else '' }}!</h1>
+    <p>Para seguirmos com o seu atendimento particular, confira os dados abaixo e complete o que faltar. Os campos com * são obrigatórios.</p>
+    {% if erros %}<div class="erros" role="alert"><strong>Confira os dados:</strong><ul>{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+    <form method="post" autocomplete="on" novalidate>
+      <label>Nome completo *
+        <input type="text" name="NomeCompleto" value="{{ v.NomeCompleto or '' }}" required maxlength="255" autocomplete="name" data-mascara="maiusculas"></label>
+      <div class="dupla">
+        <label>Data de nascimento *
+          <input type="date" name="Nascimento" value="{{ v.Nascimento or '' }}" required autocomplete="bday"></label>
+        <label>CPF *
+          <input type="text" name="CPF" value="{{ v.CPF or '' }}" required inputmode="numeric" maxlength="14" placeholder="000.000.000-00" data-mascara="cpf"></label>
+      </div>
+      <label>RG *
+        <input type="text" name="RG" value="{{ v.RG or '' }}" required maxlength="30" data-mascara="maiusculas"></label>
+      <label>Nome da mãe *
+        <input type="text" name="NomeMae" value="{{ v.NomeMae or '' }}" required maxlength="255" data-mascara="maiusculas"></label>
+      <div class="dupla">
+        <label>CEP * <small data-cep-estado></small>
+          <input type="text" name="CEP" value="{{ v.CEP or '' }}" required inputmode="numeric" maxlength="9" placeholder="00000-000"
+                 autocomplete="postal-code" data-cep-para="Endereco" data-cep-foco="nao" data-mascara="cep"></label>
+        <label>E-mail <small>(opcional)</small>
+          <input type="email" name="Email" value="{{ v.Email or '' }}" maxlength="200" autocomplete="email"></label>
+      </div>
+      <label>Endereço * <small>(preenchido pelo CEP: complete o número)</small>
+        <input type="text" name="Endereco" value="{{ v.Endereco or '' }}" required maxlength="400" autocomplete="street-address"></label>
+      <button type="submit">Enviar meus dados</button>
+    </form>
+    <script src="{{ url_for('static', filename='js/cep-endereco.js', v='20261223a') }}"></script>
+  {% endif %}
+  </div>
+  <p class="rodape">Max Day Hospital · seus dados são usados só para o seu atendimento.</p>
+</main>
+</body>
+</html>

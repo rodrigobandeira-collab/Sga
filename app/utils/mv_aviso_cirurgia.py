@@ -268,6 +268,30 @@ def _plano(cd_convenio, cd_paciente=None, informado=None):
     return None
 
 
+def _sn_ambulatorial(regime, solicitacao_id):
+    """'S'/'N' do aviso. Internação → 'N'; Ambulatorial → 'S'. Hospital dia ou
+    sem regime: 'N' no Geral (MAX DAY HOSPITAL, como o NEOH) e 'S' nos outros
+    (Oftalmo: a recepção liga o atendimento externo ao aviso, caso ABIDENEGO)."""
+    regime = (regime or "").strip().upper()
+    if regime == "INTERNACAO":
+        return "N"
+    if regime == "AMBULATORIAL" or not solicitacao_id:
+        return "S"
+    try:
+        from app.utils import fluxo_geral
+        from app.utils.database import get_mysql_connection
+        conn = get_mysql_connection()
+        cur = conn.cursor()
+        try:
+            return "N" if fluxo_geral.eh_geral(cur, solicitacao_id) else "S"
+        finally:
+            cur.close()
+            conn.close()
+    except Exception as e:
+        print(f"[MV_AVISO] regime do Geral não conferido ({type(e).__name__}); aviso ambulatorial")
+        return "S"
+
+
 def _tipo_internacao(regime):
     """CD_TIPO_INTERNACAO (obrigatório no aviso). Ambulatorial -> 8 (AC ||
     AMBULATORIO CIRURGICO); o resto -> 2 (IC || INTERNACAO CIRURGICO), que é o
@@ -456,6 +480,21 @@ def _valida(dados):
         except ValueError:
             duracao = None
 
+    # Previsão de alta (DT_PREV_ALTA) = hora fim. Sem hora fim, o _dt dava a
+    # meia-noite do dia, ANTES da entrada: 51 dos 385 avisos do SGI até 23/12/2026
+    # saíram assim. Vale a hora fim só se for depois do início; sem ela, início +
+    # duração (60 min sem duração), como a tela do MV (alta = fim da agenda + 1 min).
+    # Só a hora fim informada (sem duração): ela dá a duração da agenda da sala.
+    fim = _dt(dados.get("dataCirurgia"), dados.get("horaFim")) if (dados.get("horaFim") or "").strip() else None
+    if fim and fim <= inicio:
+        fim = None
+    if fim and duracao is None:
+        minutos_fim = int((fim - inicio).total_seconds() // 60)
+        if 15 <= minutos_fim < 24 * 60:
+            duracao = datetime(1900, 1, 1, minutos_fim // 60, minutos_fim % 60)
+    if not fim:
+        fim = inicio + timedelta(minutes=(duracao.hour * 60 + duracao.minute) if duracao else 60)
+
     solicitacao = str(dados.get("solicitacaoId") or dados.get("SolicitacaoID") or "").strip()
     return {
         "cd_paciente": int(cd_paciente) if cd_paciente and cd_paciente.isdigit() else None,
@@ -468,7 +507,7 @@ def _valida(dados):
         "sexo": sexo,
         "email": email[:300],
         "inicio": inicio,
-        "fim": _dt(dados.get("dataCirurgia"), dados.get("horaFim")),
+        "fim": fim,
         "sala": sala,
         "cd_convenio": cd_convenio,
         "cd_cirurgiao": cd_cirurgiao,
@@ -489,7 +528,12 @@ def _valida(dados):
         # aviso de hospital-dia/regime vazio saía como internação: a recepção não
         # achava o aviso para ligar o atendimento externo (caso ABIDENEGO). O NEOH
         # marca 'S' em 363 de 399 avisos de oftalmologia.
-        "sn_ambulatorial": "N" if (dados.get("regime") or "").strip().upper() == "INTERNACAO" else "S",
+        # Geral (MAX DAY HOSPITAL), pedido de 23/12/2026: como o NEOH (397 de 397
+        # avisos do Geral em 30 dias com 'N'), internação salvo regime Ambulatorial.
+        # Com 'N' a agenda da sala cria a pré-internação (RES_LEI) e o paciente
+        # aparece no Painel da Internação › Previsão de Entrada; o aviso 27195
+        # (E00129) saiu 'S' e não aparecia lá.
+        "sn_ambulatorial": _sn_ambulatorial(dados.get("regime"), solicitacao),
         "sn_congelacao": _sn(dados.get("congelacao")),
         "sn_sangue": _sn(dados.get("reservaSangue")),
         "procedimentos": procedimentos,
@@ -706,8 +750,11 @@ def criar_aviso(dados):
                          "PSN_CONFIRMADO": "N",
                          "PSN_ANESTESISTA_CC": "N",
                          "PTP_CIRURGIAS": "E" if limpos["carater"] == "L" else "U",
-                         "PVL_IDADE": compl["idade"],
-                         "PDS_IDADE": str(compl["idade"]) if compl["idade"] is not None else None,
+                         # Sem idade (paciente sem cadastro e sem nascimento) vai 0, como o
+                         # NEOH grava: o aviso 27195 (E00129) saiu com a idade vazia, o único
+                         # assim em 120 dias, e não aparecia no painel do centro cirúrgico.
+                         "PVL_IDADE": compl["idade"] if compl["idade"] is not None else 0,
+                         "PDS_IDADE": str(compl["idade"]) if compl["idade"] is not None else "0",
                          "PTP_IDADE": "A" if compl["idade"] is not None else None,
                          "PO_MENSAGEM_ERRO": v_erro,
                      })

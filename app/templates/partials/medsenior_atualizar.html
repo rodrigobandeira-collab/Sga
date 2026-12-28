@@ -1,0 +1,105 @@
+{# Atualizar MedSênior: login assistido no portal (reCAPTCHA) e leitura das guias.
+   Usado em Configurações › Integrações e no Fluxo de Autorização (equipe de autorização).
+   O botão é qualquer elemento com a classe itg-ms-atualizar. #}
+<style>
+  .ms-fundo { position: fixed; inset: 0; background: rgba(20,24,30,.55); z-index: 2000; display: flex; align-items: center; justify-content: center; }
+  .ms-fundo[hidden] { display: none; }
+  .ms-modal { background: #fff; border-radius: 12px; width: min(1100px, 96vw); max-height: 94vh; display: flex; flex-direction: column; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+  .ms-modal header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid #e3e6ea; }
+  .ms-modal header h2 { margin: 0; font-size: 15px; }
+  .ms-corpo { padding: 12px 16px; overflow: auto; }
+  .ms-msg { font-size: 13px; margin-bottom: 8px; }
+  .ms-msg--erro { color: #af2c1f; } .ms-msg--ok { color: #1f6b3a; }
+  .ms-tela { width: 100%; height: auto; display: block; border: 1px solid #d6dae0; border-radius: 6px; cursor: pointer; }
+  .ms-tela[hidden] { display: none; }
+  .ms-res { font-size: 12.5px; }
+  .ms-res ul { margin: 4px 0 8px 18px; padding: 0; }
+  .ms-rodape { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid #e3e6ea; }
+</style>
+<div class="ms-fundo" id="ms-fundo" hidden>
+  <div class="ms-modal" role="dialog" aria-modal="true" aria-labelledby="ms-titulo">
+    <header><h2 id="ms-titulo">Atualizar MedSênior</h2><span class="itg-op__meta" id="ms-tempo"></span></header>
+    <div class="ms-corpo">
+      <div class="ms-msg" id="ms-msg">Abrindo o portal da MedSênior…</div>
+      <img class="ms-tela" id="ms-tela" alt="Tela do portal da MedSênior: clique nela como no próprio portal" hidden>
+      <div class="ms-res" id="ms-res" hidden></div>
+    </div>
+    <div class="ms-rodape">
+      <button type="button" class="btn btn--sm" id="ms-fechar">Cancelar</button>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  if (window.__msAtualizar) return; window.__msAtualizar = 1;
+  function url(p) { return window.SGA_URL ? window.SGA_URL(p) : p; }
+  function post(p, dados) {
+    return fetch(url(p), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+                           body: JSON.stringify(dados) }).then(function (r) { return r.json(); });
+  }
+  function msAviso(card, texto) {
+    var m = card && card.querySelector('.itg-msg');
+    if (!m) { alert(texto); return; }
+    m.textContent = texto; m.hidden = false; m.className = 'itg-msg itg-msg--erro';
+  }
+  // MedSênior: login assistido. A tela do portal chega como imagem; o clique vai para o mesmo ponto no portal.
+  var msF = document.getElementById('ms-fundo'), msImg = document.getElementById('ms-tela'),
+      msMsg = document.getElementById('ms-msg'), msRes = document.getElementById('ms-res'),
+      msTempo = document.getElementById('ms-tempo'), msBtn = document.getElementById('ms-fechar'),
+      msTimer = null, msW = 1400, msH = 900, msFim = false;
+  function msEsc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+  function msLista(rot, l) { return l && l.length ? '<b>' + rot + ' (' + l.length + ')</b><ul>' + l.map(function (x) { return '<li>' + msEsc(x) + '</li>'; }).join('') + '</ul>' : ''; }
+  function msResumo(r) {
+    if (!r) return '';
+    if (r.ignorado) return '<p>' + msEsc(r.ignorado === true ? 'Outra volta estava em andamento.' : r.ignorado) + '</p>';
+    if (r.erro_portal) return '<p class="ms-msg--erro">' + msEsc(r.erro_portal) + '</p>';
+    return '<p>' + (r.acompanhadas || 0) + ' guia(s) conferida(s) no portal' + (r.erros ? ', ' + r.erros + ' com erro' : '') + '.</p>'
+      + msLista('Movidas', r.movidas) + msLista('Moveria (Atualizar o SGI desligado)', r.moveria) + msLista('Não movidas', r.nao_movidas)
+      + ((r.movidas || []).length + (r.moveria || []).length + (r.nao_movidas || []).length ? '' : '<p>Nenhuma mudança: o portal está igual ao SGI.</p>');
+  }
+  function msPoll() {
+    fetch(url('/configuracoes/integracoes/medsenior/estado'), { headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        msMsg.textContent = d.mensagem || '';
+        msMsg.className = 'ms-msg' + (d.estado === 'erro' ? ' ms-msg--erro' : d.estado === 'pronto' ? ' ms-msg--ok' : '');
+        if (d.estado === 'lendo' && d.progresso) msMsg.textContent += ' (' + d.progresso + ')';
+        msTempo.textContent = d.restam != null ? 'fecha em ' + Math.floor(d.restam / 60) + ':' + ('0' + d.restam % 60).slice(-2) : '';
+        if (d.tela) { msW = d.largura || msW; msH = d.altura || msH; msImg.src = 'data:image/jpeg;base64,' + d.tela; msImg.hidden = false; }
+        else msImg.hidden = true;
+        var fim = ['pronto', 'erro', 'cancelado', 'nenhum'].indexOf(d.estado) >= 0;
+        if (fim) {
+          msFim = true; msBtn.textContent = 'Fechar';
+          msRes.innerHTML = msResumo(d.resumo); msRes.hidden = !d.resumo;
+          return;
+        }
+        msBtn.textContent = d.estado === 'lendo' ? 'Fechar (a leitura continua)' : 'Cancelar';
+        msTimer = setTimeout(msPoll, 900);
+      }).catch(function () { msTimer = setTimeout(msPoll, 2000); });
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest('.itg-ms-atualizar');
+    if (!b) return;
+    var card = b.closest('.itg-card');
+    if (b.dataset.confirmar && !confirm('Abrir o portal da MedSênior para marcar o captcha? Logado, o SGI lê as guias da MedSênior e atualiza as etapas.')) return;
+    b.disabled = true;
+    post('/configuracoes/integracoes/medsenior/iniciar', {}).then(function (d) {
+      b.disabled = false;
+      if (!d.ok) { msAviso(card, d.erro || 'Não abriu o portal.'); return; }
+      msFim = false; msRes.hidden = true; msImg.hidden = true; msImg.removeAttribute('src');
+      msMsg.className = 'ms-msg'; msMsg.textContent = 'Abrindo o portal da MedSênior…';
+      msF.hidden = false; clearTimeout(msTimer); msPoll();
+    }).catch(function () { b.disabled = false; msAviso(card, 'Não abriu o portal.'); });
+  });
+  msImg.addEventListener('click', function (ev) {
+    var r = msImg.getBoundingClientRect();
+    var x = (ev.clientX - r.left) * msW / r.width, y = (ev.clientY - r.top) * msH / r.height;
+    post('/configuracoes/integracoes/medsenior/clicar', { x: x, y: y });
+  });
+  msBtn.addEventListener('click', function () {
+    if (!msFim && msBtn.textContent === 'Cancelar') post('/configuracoes/integracoes/medsenior/cancelar', {});
+    clearTimeout(msTimer); msF.hidden = true;
+    if (msFim) location.reload();
+  });
+
+})();
+</script>

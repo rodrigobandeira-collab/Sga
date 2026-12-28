@@ -71,6 +71,11 @@ DEPENDENTES = [
     ("lembretes_autorizacao", "SolicitacaoID", "sid"),
     ("agenda_contatos", "SolicitacaoID", "sid"),
     ("regua_disparos", "SolicitacaoID", "sid"),
+    # Fluxo Particular do Geral e paciente sem cadastro: sem apagar, a próxima
+    # guia com o mesmo número esbarrava na chave (E00045 no Demo).
+    ("particular_geral", "SolicitacaoID", "sid"),
+    ("particular_link", "SolicitacaoID", "sid"),
+    ("paciente_sem_cadastro", "SolicitacaoID", "sid"),
     ("anexossolicitacao", "AnexoSolicitacaoID", "anexo"),
     ("solicitacoes", "SolicitacaoID", "sid"),
 ]

@@ -919,7 +919,7 @@ def _agenda_hoje(cur, escopo):
 
 # Etapas em que a guia espera uma data marcada (cirurgia agendada/confirmada):
 # o tempo nelas é o da fila do centro cirúrgico, não atraso de quem orienta.
-_ETAPAS_COM_DATA = (14, 20)
+_ETAPAS_COM_DATA = (14, 20, 44)
 
 
 # Status de agendamento que ainda estão na agenda do orientador: marcado e sem

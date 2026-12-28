@@ -209,6 +209,12 @@ function initAgendarCirurgia() {
       e.preventDefault();
       // Voltar sem agendar: a solicitação continua em Liberada (12) — o status só
       // muda ao Finalizar. Retorna à visão Liberada, não à de Agendada.
+      // Veio de um quadro próprio (Fluxo Particular, Fluxo Geral): volta para ele.
+      const origem = (document.getElementById('origemInput')?.value || '').trim();
+      if (origem.charAt(0) === '/' && /^(\/[\w-]+)?\/(fluxo_particular|fluxo_geral)(\/|\?|$)/.test(origem)) {
+        window.location.href = SGA_URL(origem);
+        return;
+      }
       window.location.href = SGA_URL('/autorizacao_orientador?status_id=12');
     });
   }

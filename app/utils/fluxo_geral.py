@@ -53,7 +53,10 @@ ETAPAS = [
 ]
 NOME = {sid: nome for sid, nome, _o in ETAPAS}
 ENCERRADAS = (15, 16)
-AGENDA_DE = (9, 40)       # de onde o Geral agenda (cria o aviso no MV); 40 = reagendar a suspensa
+AGENDA_DE = (9, 40, 43)   # de onde o Geral agenda (cria o aviso no MV); 40 = reagendar a suspensa;
+                          # 43 = Liberado para Agendamento do Fluxo Particular (app/utils/fluxo_particular.py)
+# Etapas do Fluxo Particular: têm tela própria e não entram nas "Outras" daqui.
+ETAPAS_PARTICULAR = (41, 42, 43, 44)
 
 
 def eh_geral(cur, solicitacao_id):
@@ -93,7 +96,7 @@ def etapas_tela(cur, marcas):
     fases = [{"slug": "geral", "nome": "Fluxo Geral", "etapas": vivas}]
     outras = []
     if MARCA in (marcas or []):
-        conhecidas = {s for s, _n, _o in ETAPAS}
+        conhecidas = {s for s, _n, _o in ETAPAS} | set(ETAPAS_PARTICULAR)
         cur.execute("""SELECT a.StatusID, st.StatusNome FROM autorizacao a
                          JOIN solicitacoes s ON s.SolicitacaoID = a.SolicitacaoID
                          JOIN statusautorizacao st ON st.StatusID = a.StatusID

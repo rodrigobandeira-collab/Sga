@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+# Sessão autenticada: vale como a senha
+.browser-profile/
+storage-state.json
+storage-state.json.tmp
+# Dados de pedidos
+data/*
+!data/input.example.json

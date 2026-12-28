@@ -287,6 +287,9 @@ def cancelar(cd_contrato, usuario=None, motivo=None):
                        "tem de ser feito no MV, por quem responde pelo caixa.")
     if estado["cancelado"]:
         return True, None          # já estava cancelado lá: nada a fazer
+    if estado["parcial"] or (estado.get("recebido") or 0) > 0.009:
+        return False, ("Este crédito já tem recebimento em parte. O estorno "
+                       "tem de ser feito no MV, por quem responde pelo caixa.")
 
     try:
         from conexao_mv import get_mv_connection

@@ -1,0 +1,179 @@
+{% extends "base_sga.html" %}
+{% set active = 'fluxo_particular' %}
+{% block title %}Nova solicitação particular · SGI Saúde Integrada{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento.css', v='20261222d') }}">
+<style>
+  .part { max-width: 860px; display: flex; flex-direction: column; gap: 16px; }
+  /* A busca ocupa a largura do campo (era inline e encolhia no tamanho do texto). */
+  .part-ac { position: relative; display: block; width: 100%; }
+  .part-ac .field { width: 100%; box-sizing: border-box; }
+  .part-paciente { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .part-paciente .field { width: 100%; box-sizing: border-box; }
+  .part-ac__lista li { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+  .part-ac__lista { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 4px 0;
+                    list-style: none; background: #fff; border: 1px solid var(--border, #d3d8de); border-radius: 8px;
+                    box-shadow: 0 8px 24px rgb(0 0 0 / .12); max-height: 280px; overflow: auto; }
+  .part-ac__lista li { padding: 7px 10px; cursor: pointer; font-size: 13px; }
+  .part-ac__lista li small { display: block; color: var(--label, #5b6570); }
+  .part-ac__lista li:hover, .part-ac__lista li.is-ativo { background: #eef5fb; }
+  .part-escolhido { font-size: 12.5px; color: #0f6e84; }
+  .part-acoes { display: flex; gap: 8px; justify-content: flex-end; }
+</style>
+{% endblock %}
+
+{% block content %}
+<form class="part" method="post" id="form-particular" autocomplete="off">
+  <header>
+    <nav class="orc__crumbs"><a href="{{ url_for('autorizacao.fluxo_particular') }}">Fluxo Particular</a><span>/</span><span>Nova solicitação</span></nav>
+    <h1 class="page-title">Nova solicitação particular (Geral)</h1>
+    <p class="muted">A guia entra em <strong>Solicitações</strong>. Os dados completos do paciente são exigidos só para liberar o agendamento (no pagamento): a equipe completa no card ou envia um link para o próprio paciente preencher.</p>
+  </header>
+
+  {% if erro %}<div class="alerta"><strong>Não foi possível lançar.</strong> {{ erro }}</div>{% endif %}
+
+  <section class="bloco">
+    <header class="bloco__head"><span class="bloco__n">1</span><h2 class="bloco__titulo">Paciente</h2></header>
+    <div class="bloco__grid part-paciente">
+      <div class="campo campo--full">
+        <div class="segmentado">
+          <label><input type="radio" name="modo_paciente" value="mv" {% if form.modo_paciente != 'livre' %}checked{% endif %}><span>Buscar paciente no MV</span></label>
+          <label><input type="radio" name="modo_paciente" value="livre" {% if form.modo_paciente == 'livre' %}checked{% endif %}><span>Inserir sem cadastro</span></label>
+        </div>
+      </div>
+      <label class="campo campo--full" id="bloco-busca-paciente">
+        <span class="campo__label">Buscar no MV (nome, CPF ou código)</span>
+        <span class="part-ac">
+          <input class="field" type="text" id="busca_paciente" placeholder="Digite ao menos 3 letras ou o CPF">
+          <ul class="part-ac__lista" id="lista_paciente" hidden></ul>
+        </span>
+        <span class="part-escolhido" id="paciente_escolhido">{% if form.paciente_id %}Prontuário {{ form.paciente_id }}{% endif %}</span>
+      </label>
+      <input type="hidden" name="paciente_id" id="paciente_id" value="{{ form.paciente_id or '' }}">
+      <label class="campo">
+        <span class="campo__label">Nome do paciente <b class="req">*</b></span>
+        <input class="field" type="text" name="nome" id="nome" required value="{{ form.nome or '' }}">
+      </label>
+      <label class="campo">
+        <span class="campo__label">Telefone do paciente <b class="req">*</b></span>
+        <input class="field field--mono" type="text" name="telefone" id="telefone" required inputmode="tel"
+               value="{{ form.telefone or '' }}" placeholder="(81) 99999-9999">
+      </label>
+    </div>
+  </section>
+
+  <section class="bloco">
+    <header class="bloco__head"><span class="bloco__n">2</span><h2 class="bloco__titulo">Médico</h2>
+      <span class="bloco__nota">Escolha da lista (MV) ou digite o nome do médico que não está no MV</span></header>
+    <div class="bloco__grid">
+      <label class="campo campo--full">
+        <span class="campo__label">Médico <b class="req">*</b></span>
+        <span class="part-ac">
+          <input class="field" type="text" name="medico_nome" id="medico_nome" required value="{{ form.medico_nome or '' }}"
+                 placeholder="Nome, código ou CRM do médico">
+          <ul class="part-ac__lista" id="lista_medico" hidden></ul>
+        </span>
+        <input type="hidden" name="medico_cod" id="medico_cod" value="{{ form.medico_cod or '' }}">
+        <span class="part-escolhido" id="medico_escolhido">{% if form.medico_cod %}Médico do MV (código {{ form.medico_cod }}){% else %}Médico digitado (fora do MV){% endif %}</span>
+      </label>
+      <label class="campo">
+        <span class="campo__label">Telefone de contato do médico <b class="req">*</b></span>
+        <input class="field field--mono" type="text" name="contato_medico_telefone" required inputmode="tel"
+               value="{{ form.contato_medico_telefone or '' }}" placeholder="(81) 99999-9999">
+      </label>
+      <label class="campo">
+        <span class="campo__label">Falar com</span>
+        <input class="field" type="text" name="contato_medico_nome" maxlength="150"
+               value="{{ form.contato_medico_nome or '' }}" placeholder="Ex.: secretária Ana, consultório">
+      </label>
+    </div>
+  </section>
+
+  <div class="part-acoes">
+    <a class="btn" href="{{ url_for('autorizacao.fluxo_particular') }}">Cancelar</a>
+    <button class="btn btn--primary" type="submit">Lançar solicitação</button>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  'use strict';
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  function typeahead(input, lista, url, mapa, onPick, onType) {
+    var timer = null, itens = [];
+    input.addEventListener('input', function () {
+      if (onType) onType();
+      clearTimeout(timer);
+      var q = input.value.trim();
+      if (q.length < 2) { lista.hidden = true; return; }
+      timer = setTimeout(function () {
+        fetch(url + '?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            itens = (Array.isArray(d) ? d : (d.itens || [])).map(mapa);
+            lista.innerHTML = itens.length ? itens.map(function (it, i) {
+              return '<li data-i="' + i + '">' + esc(it.titulo) + (it.sub ? '<small>' + esc(it.sub) + '</small>' : '') + '</li>';
+            }).join('') : '<li class="muted">Nada encontrado</li>';
+            lista.hidden = false;
+          }).catch(function () { lista.hidden = true; });
+      }, 250);
+    });
+    lista.addEventListener('mousedown', function (ev) {
+      var li = ev.target.closest('li[data-i]');
+      if (!li) return;
+      ev.preventDefault();
+      onPick(itens[+li.getAttribute('data-i')]);
+      lista.hidden = true;
+    });
+    input.addEventListener('blur', function () { setTimeout(function () { lista.hidden = true; }, 150); });
+  }
+
+  // Paciente: do MV ou sem cadastro.
+  var pacId = document.getElementById('paciente_id');
+  var nome = document.getElementById('nome');
+  var fone = document.getElementById('telefone');
+  var escolhido = document.getElementById('paciente_escolhido');
+  var blocoBusca = document.getElementById('bloco-busca-paciente');
+  function modo() { var r = document.querySelector('[name="modo_paciente"]:checked'); return r ? r.value : 'mv'; }
+  function aplicarModo() {
+    var mv = modo() === 'mv';
+    blocoBusca.hidden = !mv;
+    if (!mv) { pacId.value = ''; escolhido.textContent = ''; }
+  }
+  document.querySelectorAll('[name="modo_paciente"]').forEach(function (r) { r.addEventListener('change', aplicarModo); });
+  aplicarModo();
+  typeahead(document.getElementById('busca_paciente'), document.getElementById('lista_paciente'), '/buscar_paciente',
+    function (p) { return { titulo: p.PacienteNome, sub: 'pront. ' + p.PacienteID + (p.PacienteCPF ? ' · CPF ' + p.PacienteCPF : '') + (p.PacienteNascimento ? ' · nasc. ' + p.PacienteNascimento : ''), p: p }; },
+    function (it) {
+      pacId.value = it.p.PacienteID;
+      nome.value = it.p.PacienteNome || '';
+      if (it.p.PacienteTelefone && !fone.value) fone.value = it.p.PacienteTelefone;
+      escolhido.textContent = 'Prontuário ' + it.p.PacienteID + ' · ' + (it.p.PacienteNome || '');
+    });
+
+  // Médico: do MV (código) ou só o nome digitado.
+  var medCod = document.getElementById('medico_cod');
+  var medEsc = document.getElementById('medico_escolhido');
+  typeahead(document.getElementById('medico_nome'), document.getElementById('lista_medico'), '/buscar_medico',
+    function (m) { return { titulo: (m.MedicoNome || '').trim(), sub: 'cód. ' + m.MedicoCod + (m.MedicoConselho ? ' · CRM ' + String(m.MedicoConselho).trim() : ''), m: { codigo: m.MedicoCod, nome: (m.MedicoNome || '').trim() } }; },
+    function (it) {
+      medCod.value = it.m.codigo;
+      document.getElementById('medico_nome').value = it.m.nome;
+      medEsc.textContent = 'Médico do MV (código ' + it.m.codigo + ')';
+    },
+    function () { medCod.value = ''; medEsc.textContent = 'Médico digitado (fora do MV)'; });
+
+  document.getElementById('form-particular').addEventListener('submit', function (ev) {
+    if (modo() === 'mv' && !pacId.value) {
+      ev.preventDefault();
+      escolhido.textContent = 'Escolha um paciente da lista ou marque "Inserir sem cadastro".';
+      escolhido.style.color = '#b42318';
+    }
+  });
+})();
+</script>
+{% endblock %}

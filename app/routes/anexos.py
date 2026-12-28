@@ -806,6 +806,25 @@ def _sanitize_p_legacy(raw: str) -> PureWindowsPath:
     s = re.sub(r'(\\anexos_sgc)(?!\\)', r'\1\\', s, flags=re.IGNORECASE)
     return PureWindowsPath(s)
 
+def _caminho_gravado(solicitacao_id, nome):
+    """Caminho gravado no anexo da guia com este nome de arquivo, ou None."""
+    try:
+        conn = get_mysql_connection()
+        cur = conn.cursor(buffered=True)
+        try:
+            cur.execute("""SELECT CaminhoAnexo FROM anexossolicitacao
+                            WHERE AnexoSolicitacaoID LIKE %s""", (str(solicitacao_id).strip() + "-%",))
+            for (caminho,) in cur.fetchall():
+                if caminho and PureWindowsPath(caminho).name == nome:
+                    return resolve_storage_path(caminho)
+        finally:
+            cur.close()
+            conn.close()
+    except Exception as e:
+        print(f"[ANEXOS] caminho gravado de {solicitacao_id}: {e}")
+    return None
+
+
 @bp.route("/anexos/ver_anexo")
 @login_required
 def ver_anexo():
@@ -820,6 +839,15 @@ def ver_anexo():
             destino = _abs_unc(paciente_id, solicitacao_id, nome)
             print(f"  modo   : IDs+nome")
             print(f"  destino: {destino}")
+        elif solicitacao_id and nome:
+            if any(x in nome + solicitacao_id for x in ("/", "\\", "..")):
+                abort(400, description="Nome de arquivo inválido.")
+            # Guia sem prontuário (paciente sem cadastro, Fluxo Particular): a
+            # tela manda paciente_id vazio. Vale o caminho gravado no anexo
+            # (pasta SEM_CADASTRO). Antes caía no modo legado e dava 400.
+            destino = _caminho_gravado(solicitacao_id, nome) or _abs_unc("SEM_CADASTRO", solicitacao_id, nome)
+            print(f"  modo   : guia+nome (sem paciente)")
+            print(f"  destino: {destino}")
         else:
             # Fallback legado
             p = request.args.get("p", "").strip()
@@ -832,6 +860,14 @@ def ver_anexo():
             print(f"  destino: {destino}")
 
         path_str = caminho_local(destino)
+        # O caminho é gravado em cada anexo: guia sem prontuário (pasta
+        # SEM_CADASTRO) ou que ganhou prontuário depois do anexo não está na
+        # pasta que paciente_id+guia montam. Vale o caminho do banco.
+        if solicitacao_id and nome and not os.path.exists(path_str):
+            gravado = _caminho_gravado(solicitacao_id, nome)
+            if gravado:
+                destino = gravado
+                path_str = caminho_local(destino)
 
         # 🔒 Verifica existência com timeout e tratamento de permissão
         try:
@@ -914,6 +950,11 @@ def baixar_anexo(anexo_id):
 
         print(f"[DOWNLOAD] Baixando: {destino} → {nome_download}")
 
+        # ?inline=1: abre no navegador (ex.: modal do comprovante do desconto).
+        if request.args.get("inline") == "1":
+            mime_type, _ = mimetypes.guess_type(caminho_local(destino))
+            return send_file(caminho_local(destino), mimetype=mime_type or "application/octet-stream",
+                             download_name=nome_download)
         return send_file(
             caminho_local(destino),
             as_attachment=True,

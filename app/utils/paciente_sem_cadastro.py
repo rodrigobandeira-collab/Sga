@@ -151,6 +151,45 @@ def _comentar(cur, sid, texto):
                        VALUES (%s, NULL, %s, NOW())""", (h, texto[:1000]))
 
 
+def _completar_particular(cur, sid):
+    """Guia do Fluxo Particular: com o prontuário ligado, completa os dados do
+    paciente (nome, nascimento, RG, CPF, mãe, endereço, CEP, e-mail, sexo) com
+    o cadastro do MV, sem trocar o que já foi digitado."""
+    try:
+        from app.utils import fluxo_particular as fp
+        if fp.eh_particular(cur, sid):
+            fp.completar_pelo_caixa(cur, sid, origem="recepção")
+    except Exception as e:
+        print(f"[SEM_CADASTRO] {sid}: dados do particular não completados: {e}")
+
+
+def completar_particulares_vinculados():
+    """Guias do Fluxo Particular já ligadas a um prontuário pela recepção e com
+    os dados ainda incompletos: completa com o cadastro do MV. Devolve quantas mudaram."""
+    from app.utils.database import get_mysql_connection
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    feitas = 0
+    try:
+        garantir(cur)
+        cur.execute("""SELECT p.SolicitacaoID FROM paciente_sem_cadastro p
+                         JOIN particular_geral g ON g.SolicitacaoID = p.SolicitacaoID COLLATE utf8mb4_unicode_ci
+                        WHERE p.CdPacienteMV IS NOT NULL""")
+        from app.utils import fluxo_particular as fp
+        for r in cur.fetchall():
+            if fp.completar_pelo_caixa(cur, r["SolicitacaoID"], origem="recepção"):
+                feitas += 1
+        conn.commit()
+        return feitas
+    except Exception as e:
+        conn.rollback()
+        print(f"[SEM_CADASTRO] completar particulares: {e}")
+        return 0
+    finally:
+        cur.close()
+        conn.close()
+
+
 def sincronizar(solicitacao_id=None):
     """Leva para a guia o paciente que a recepção ligou ao aviso no MV.
 
@@ -185,10 +224,14 @@ def sincronizar(solicitacao_id=None):
         cods, achados = list(pend), []
         for i in range(0, len(cods), 900):
             ph = ",".join(str(n) for n in cods[i:i + 900])
-            achados += fetch_all(f"""SELECT a.CD_AVISO_CIRURGIA, a.CD_PACIENTE, p.NM_PACIENTE
+            # Paciente do aviso; sem ele, o do atendimento ligado ao aviso (a
+            # recepção pode vincular o atendimento sem o MV levar o paciente).
+            achados += fetch_all(f"""SELECT a.CD_AVISO_CIRURGIA, p.CD_PACIENTE, p.NM_PACIENTE
                                        FROM DBAMV.AVISO_CIRURGIA a
-                                       JOIN DBAMV.PACIENTE p ON p.CD_PACIENTE = a.CD_PACIENTE
-                                      WHERE a.CD_AVISO_CIRURGIA IN ({ph}) AND a.CD_PACIENTE IS NOT NULL""") or []
+                                       LEFT JOIN DBAMV.ATENDIME t ON t.CD_ATENDIMENTO = a.CD_ATENDIMENTO
+                                       JOIN DBAMV.PACIENTE p ON p.CD_PACIENTE = NVL(a.CD_PACIENTE, t.CD_PACIENTE)
+                                      WHERE a.CD_AVISO_CIRURGIA IN ({ph})
+                                        AND NVL(a.CD_PACIENTE, t.CD_PACIENTE) IS NOT NULL""") or []
         for a in achados or []:
             r = pend.get(int(a["CD_AVISO_CIRURGIA"]))
             if not r:
@@ -211,6 +254,7 @@ def sincronizar(solicitacao_id=None):
                            VALUES (%s, NULL, 'Solicitacao', 'UPDATE', %s, 'SGC')""",
                         (sid, f"Paciente sem cadastro vinculado ao prontuário {cd_pac} "
                               f"(aviso {a['CD_AVISO_CIRURGIA']})"))
+            _completar_particular(cur, sid)
             feitas += 1
         conn.commit()
         if feitas:
@@ -239,6 +283,7 @@ def iniciar():
         time.sleep(90)
         while True:
             sincronizar()
+            completar_particulares_vinculados()
             time.sleep(INTERVALO_SEG)
 
     threading.Thread(target=laco, name="sem-cadastro-vinculo", daemon=True).start()

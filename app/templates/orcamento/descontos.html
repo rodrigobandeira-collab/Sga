@@ -1,0 +1,134 @@
+{% extends "base_sga.html" %}
+{% set active = 'descontos' %}
+{% block title %}Aprovação de descontos · SGI Saúde Integrada{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-exames.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-central.css') }}">
+<style>
+  .dsc-abas { display: flex; gap: 6px; margin: 8px 0 4px; }
+  .dsc-aba { padding: 5px 12px; border-radius: 999px; font-size: 13px; text-decoration: none; color: var(--ink-2);
+             border: 1px solid var(--border); }
+  .dsc-aba.is-on { background: var(--primary-bg, #e8f0fe); color: var(--primary-ink); border-color: currentColor; }
+  .dsc-acoes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .dsc-acoes input[type=text] { min-width: 180px; }
+  .dsc-num { font-weight: 600; }
+  .dsc-fluxo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 10px 0 2px; padding: 10px 14px;
+               border: 1px solid var(--border); border-radius: 10px; background: var(--surface, #fff); }
+  .dsc-fluxo__txt { flex: 1 1 320px; font-size: 13px; color: var(--ink-2); }
+  .dsc-fluxo__txt b { color: var(--ink-1, inherit); }
+  .dsc-fluxo form { margin: 0; }
+  .dsc-valor { white-space: nowrap; }
+  .dsc-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .dsc-modal[hidden] { display: none; }
+  .dsc-modal__fundo { position: absolute; inset: 0; background: rgba(15, 23, 42, .45); }
+  .dsc-modal__caixa { position: relative; width: min(980px, 100%); height: calc(100vh - 32px); display: flex; flex-direction: column;
+                      background: var(--surface, #fff); border-radius: 12px; box-shadow: 0 20px 50px rgba(0, 0, 0, .25); overflow: hidden; }
+  .dsc-modal__topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px;
+                     border-bottom: 1px solid var(--border); }
+  .dsc-modal__topo h2 { margin: 0; font-size: 15px; }
+  .dsc-modal__acoes { display: flex; gap: 8px; align-items: center; }
+  .dsc-modal__x { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--ink-3); }
+  .dsc-modal iframe { flex: 1; width: 100%; border: 0; background: #f3f4f6; }
+</style>
+{% endblock %}
+
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Aprovação de descontos</h1>
+      <p class="page-sub">Orçamento com desconto vale pelo valor sem desconto (no caixa, na folha e no Fluxo Particular) até ser aprovado aqui.</p>
+    </div>
+  </div>
+  <div class="dsc-fluxo">
+    <span class="chip chip--{{ 'ok' if fluxo_ativo else 'warn' }}">{{ 'Aprovação ligada' if fluxo_ativo else 'Aprovação desligada' }}</span>
+    <span class="dsc-fluxo__txt">{% if fluxo_ativo %}Todo orçamento com desconto passa pelos aprovadores; até aprovar, o caixa cobra o valor sem desconto.{% else %}O desconto do orçamento novo já vale no caixa, sem aprovação. Aqui ficam só os que já aguardavam.{% endif %}</span>
+    {% if pode_configurar %}<a class="btn" href="/configuracoes/integracoes#orcamento">Alterar em Configurações</a>{% endif %}
+  </div>
+  <nav class="dsc-abas" aria-label="Situação">
+    <a class="dsc-aba{% if aba == 'pendentes' %} is-on{% endif %}" href="{{ url_for('orcamento.descontos') }}">Aguardando aprovação ({{ pendentes }})</a>
+    <a class="dsc-aba{% if aba != 'pendentes' %} is-on{% endif %}" href="{{ url_for('orcamento.descontos', aba='avaliados') }}">Avaliados (30 dias)</a>
+  </nav>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if not linhas %}
+<div class="empty">
+  <div class="empty__mark"></div>
+  <div class="empty__title">{{ 'Nenhum desconto aguardando aprovação' if aba == 'pendentes' else 'Nenhum desconto avaliado nos últimos 30 dias' }}</div>
+</div>
+{% else %}
+<table class="dtl-tabela tabela-agendas">
+  <thead>
+    <tr><th>Nº</th><th>Paciente</th><th>Solicitação</th><th>Criado</th><th>Sem desconto</th><th>Desconto</th><th>Com desconto</th>
+        <th>Comprovante</th><th>{{ 'Decisão' if aba == 'pendentes' else 'Situação' }}</th></tr>
+  </thead>
+  <tbody>
+    {% for r in linhas %}
+    <tr>
+      <td class="mono"><a class="dsc-num" href="/orcamento/{{ r.NumeroMV }}/impressao" target="_blank" rel="noopener"
+          data-modal="/orcamento/{{ r.NumeroMV }}/impressao?embed=1" data-titulo="Orçamento {{ r.NumeroMV }} · {{ r.PacienteNome or '' }}"
+          title="Ver o orçamento">{{ r.NumeroMV }}</a></td>
+      <td>{{ r.PacienteNome or '—' }}</td>
+      <td class="mono">{{ r.SolicitacaoID or '—' }}</td>
+      <td>{{ r.criado_fmt }}{% if r.CriadoPor %}<br><span class="muted mini">por {{ r.CriadoPor }}</span>{% endif %}</td>
+      <td class="mono dsc-valor">{{ r.bruto_fmt }}</td>
+      <td class="dsc-valor">{{ 'Cortesia' if r.cortesia else r.rotulo }}<br><span class="muted mini mono">− {{ r.desconto_fmt }}</span></td>
+      <td class="mono dsc-valor"><strong>{{ r.com_fmt }}</strong></td>
+      <td>{% if r.DescontoAnexoID %}<a href="/baixar_anexo/{{ r.DescontoAnexoID }}?inline=1" target="_blank" rel="noopener"
+          data-modal="/baixar_anexo/{{ r.DescontoAnexoID }}?inline=1" data-titulo="Comprovante do desconto · orçamento {{ r.NumeroMV }}">ver</a>{% else %}<span class="muted mini">—</span>{% endif %}</td>
+      <td>
+        {% if aba == 'pendentes' %}
+        <form class="dsc-acoes" method="post" action="{{ url_for('orcamento.avaliar_desconto', numero=r.NumeroMV) }}">
+          <input class="field" type="text" name="obs" maxlength="255" placeholder="Observação (obrigatória para recusar)" aria-label="Observação">
+          <button class="btn btn--primary" type="submit" name="acao" value="aprovar">Aprovar</button>
+          <button class="btn" type="submit" name="acao" value="recusar"
+                  onclick="if(!this.form.obs.value.trim()){alert('Escreva o motivo da recusa.');this.form.obs.focus();return false;}">Recusar</button>
+        </form>
+        {% else %}
+        <span class="chip chip--{{ 'ok' if r.DescontoStatus == 'Aprovado' else 'alert' }}">{{ r.DescontoStatus|lower }}</span>
+        <br><span class="muted mini">{{ r.avaliado_fmt }}{% if r.DescontoAvaliadoPor %} · {{ r.DescontoAvaliadoPor }}{% endif %}</span>
+        {% if r.DescontoObs %}<br><span class="muted mini">{{ r.DescontoObs }}</span>{% endif %}
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<div class="dsc-modal" id="dsc-modal" hidden role="dialog" aria-modal="true" aria-labelledby="dsc-modal-titulo">
+  <div class="dsc-modal__fundo" data-fechar></div>
+  <div class="dsc-modal__caixa">
+    <div class="dsc-modal__topo">
+      <h2 id="dsc-modal-titulo"></h2>
+      <div class="dsc-modal__acoes">
+        <a class="btn" id="dsc-modal-aba" href="#" target="_blank" rel="noopener">Abrir em nova aba</a>
+        <button type="button" class="dsc-modal__x" data-fechar aria-label="Fechar">&times;</button>
+      </div>
+    </div>
+    <iframe id="dsc-modal-quadro" title="Visualização"></iframe>
+  </div>
+</div>
+<script>
+(function () {
+  var modal = document.getElementById("dsc-modal"), quadro = document.getElementById("dsc-modal-quadro");
+  function fechar() { modal.hidden = true; quadro.src = "about:blank"; }
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest("[data-modal]");
+    if (a) {
+      ev.preventDefault();
+      document.getElementById("dsc-modal-titulo").textContent = a.dataset.titulo || "";
+      document.getElementById("dsc-modal-aba").href = a.getAttribute("href");
+      quadro.src = a.dataset.modal;
+      modal.hidden = false;
+      return;
+    }
+    if (ev.target.closest("[data-fechar]")) { fechar(); }
+  });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !modal.hidden) { fechar(); } });
+})();
+</script>
+{% endblock %}

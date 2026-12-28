@@ -28,7 +28,7 @@ AGENDADA, REALIZADA, CANCELADA, PENDENTE = "G", "R", "C", "P"
 STATUS_SGC = {REALIZADA: 15, CANCELADA: 16}          # 15 Realizada · 16 Cancelada
 STATUS_AGENDAMENTO = {15: "Cirurgia Realizada", 16: "Cirurgia Cancelada", 40: "Cirurgia Suspensa"}
 # Só mexe em quem está neste status: aviso criado e ainda em andamento.
-STATUS_ACOMPANHADOS = (14,)                           # Cirurgia Agendada
+STATUS_ACOMPANHADOS = (14, 44)                        # Cirurgia Agendada · Agendada (Aguardando Pagamento, Fluxo Particular)
 # Cancelamento vale em QUALQUER etapa não encerrada: depois do aviso a guia
 # pode ter ido para OPME (Em cotação, Validação…) ou outra etapa, e o
 # cancelamento no MV ficava sem chegar ao SGA (I00003/I00004 estavam em
@@ -260,7 +260,7 @@ def cancelar_agendadas():
     cur = conn.cursor(dictionary=True, buffered=True)
     movidas = []
     try:
-        guias = _etapas_atuais(cur, "h.StatusID = %s", (14,))
+        guias = _etapas_atuais(cur, "h.StatusID IN (%s, %s)", STATUS_ACOMPANHADOS)
         if not guias:
             return movidas, None
         ids = [g["SolicitacaoID"] for g in guias]

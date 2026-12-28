@@ -147,13 +147,14 @@
       if (linhaAtiva) { linhaAtiva.classList.remove("is-sel"); linhaAtiva = null; }
       originais.abrir();
       cabecalhoPainel("Novo usuário", "Preencha os dados e salve.", "+", 0);
-      VINC.forEach(function (v) { $(v[0]).value = ""; $(v[0]).disabled = true; });
-      carregarSec([], false);
-      $("cfVincDica").textContent = "Salve o usuário primeiro; depois dá para ligá-lo a um orientador, autorizador ou médico.";
+      // Já dá para ligar ao criar: os vínculos vão logo depois que o usuário é gravado.
+      VINC.forEach(function (v) { $(v[0]).value = ""; $(v[0]).disabled = false; });
+      carregarSec([], true);
+      $("cfVincDica").textContent = "Ligado a um médico, o usuário vê só as solicitações dele no Histórico. O vínculo é gravado junto com o usuário.";
       $("cfDesativarUsu").hidden = true;
       $("hintLoginUsuario").hidden = false;
       modoSenha(true);
-      vincAoAbrir = null;
+      vincAoAbrir = { orientador: "", autorizador: "", medico: "", medicos: [] };
       mostrarPainel(true); mostrarPerfil();
       $("nomeUsuario").focus();
     };
@@ -164,7 +165,18 @@
     window.salvarUsuario = async function (ev) {
       ev.preventDefault();
       var id = $("usuarioId").value;
+      // Usuário novo: o original grava e chama isto com o ID novo, antes de recarregar.
+      window.__vinculosDoNovoUsuario = id ? null : function (novoId) { return salvarVinculos(String(novoId), true); };
       if (id && vincAoAbrir) {
+        if (!(await salvarVinculos(id, false))) { return; }
+      }
+      try { sessionStorage.setItem("cfUsuarioSel", id || ""); } catch (e) { /* sem storage */ }
+      return originais.salvar(ev);
+    };
+
+    async function salvarVinculos(id, criado) {
+      if (!vincAoAbrir) { return true; }
+      {
         try {
           for (var i = 0; i < VINC.length; i++) {
             var campo = $(VINC[i][0]), tipo = VINC[i][1], novo = campo.value;
@@ -190,13 +202,14 @@
             }
           }
         } catch (err) {
-          alert("Não foi possível salvar o vínculo. " + err.message);
-          return;
+          alert((criado ? "O usuário foi criado, mas o vínculo não foi salvo: abra o usuário e ligue de novo. "
+                      : "Não foi possível salvar o vínculo. ") + err.message);
+          return false;
         }
       }
-      try { sessionStorage.setItem("cfUsuarioSel", id || ""); } catch (e) { /* sem storage */ }
-      return originais.salvar(ev);
-    };
+      if (criado) { try { sessionStorage.setItem("cfUsuarioSel", id); } catch (e) { /* sem storage */ } }
+      return true;
+    }
 
     async function selecionar(b) {
       if (linhaAtiva) { linhaAtiva.classList.remove("is-sel"); }

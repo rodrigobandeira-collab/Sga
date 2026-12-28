@@ -294,7 +294,10 @@ def _texto_mudanca(rotulo, sit, de, para, senha, motivo, nome_status, cur):
     return txt
 
 
-def _rodar():
+def _rodar(portal=None, assistida=None):
+    """Uma volta. portal: já logado (login assistido de Integrações); sem ele, abre a sessão.
+    assistida: recebe o andamento ("12 de 26") para a tela."""
+    from contextlib import nullcontext
     from app.utils.medsenior_portal import PortalErro, sessao
     resumo = {"acompanhadas": 0, "movidas": [], "moveria": [], "nao_movidas": [], "erros": 0, "inicio": datetime.now()}
     conn = get_mysql_connection()
@@ -310,8 +313,12 @@ def _rodar():
         guias = [r for r in _guias_sgi(cur) if numeros(r["NumeroPedido"])]
         if not guias:
             return resumo
-        with sessao() as p:
-            for r in guias:
+        if assistida is not None:
+            resumo["origem"] = f"login assistido por {assistida.usuario}"
+        with (nullcontext(portal) if portal is not None else sessao()) as p:
+            for n, r in enumerate(guias, 1):
+                if assistida is not None:
+                    assistida.progresso = f"{n} de {len(guias)}"
                 try:
                     _acompanhar(conn, cur, p, r, resumo)
                 except PortalErro as e:
@@ -339,6 +346,17 @@ def rodar_uma_vez():
         return {"ignorado": True}
     try:
         return _rodar()
+    finally:
+        _CICLO.release()
+
+
+def rodar_com_portal(portal, assistida=None):
+    """Volta pedida pelo botão Atualizar MedSênior, com o portal já logado. Espera a volta automática
+    terminar (até 2 min) em vez de desistir: quem marcou o captcha quer ver o resultado."""
+    if not _CICLO.acquire(timeout=120):
+        return {"ignorado": "outra volta da MedSênior em andamento"}
+    try:
+        return _rodar(portal, assistida)
     finally:
         _CICLO.release()
 

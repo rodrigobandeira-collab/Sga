@@ -28,11 +28,19 @@ MODULOS = [
     ("CentroCirurgico", "Centro cirúrgico do dia",
      "Cirurgias do dia: admitir, vincular aviso, confirmar e realizar no MV (só recepcionistas cadastrados gravam)"),
     ("Orcamentos", "Orçamentos", "Criar, consultar e imprimir orçamentos"),
+    # Sem HERDA_DE: quem tem Autorização já vê o Fluxo Particular; este é para
+    # dar só o Fluxo Particular (ex.: recepção que cuida do particular do Geral).
+    ("FluxoParticular", "Fluxo Particular",
+     "Fluxo Particular do Geral: nova solicitação, dados do paciente, link de cadastro e agendamento, sem o Fluxo de Autorização"),
     # Sem HERDA_DE: pedido de OPME (abrem os orientadores) e o atendimento
     # pelo setor de OPME (mudar etapa, situação dos itens, enviar ao MV).
     ("Opme", "Pedidos de OPME", "Abrir e acompanhar pedidos de OPME da cirurgia"),
     ("OpmeSetor", "Setor de OPME", "Atender os pedidos de OPME: etapas, disponibilidade, compra e envio ao aviso do MV"),
     ("Creditos", "Créditos", "Créditos e tesouraria"),
+    # Sem HERDA_DE: aprovar/recusar o desconto do orçamento (até a aprovação o
+    # caixa cobra o valor sem desconto). Nasce só no Administrador.
+    ("AprovarDesconto", "Aprovação de descontos",
+     "Aprovar ou recusar o desconto dos orçamentos (até aprovar, vale o valor sem desconto)"),
     ("Exames", "Exames", "Fila, agendamento e catálogo de exames"),
     ("QuimioOcular", "Quimio Ocular", "Tratamento quimio ocular e suas aplicações"),
     ("Central", "Central de Agendamento", "Escalas e mapa de agendamento (MV)"),

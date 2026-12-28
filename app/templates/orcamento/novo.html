@@ -3,11 +3,12 @@
 {% block title %}{{ 'Editar orçamento ' ~ editando if editando else 'Novo orçamento' }} · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento.css', v='20261130a') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento.css', v='20261222e') }}">
 {% endblock %}
 
 {% block content %}
-<form class="orc" method="post" action="{{ url_for('orcamento.salvar') }}" id="form-orcamento" novalidate>
+<form class="orc" method="post" action="{{ url_for('orcamento.salvar') }}" id="form-orcamento" novalidate
+      enctype="multipart/form-data"{% if orcamento_geral %} data-geral="1"{% endif %}>
   <input type="hidden" name="cd_paciente" id="cd_paciente" value="{{ form.cd_paciente or '' }}">
   <input type="hidden" name="cd_agendamento" value="{{ form.cd_agendamento or '' }}">
   {# Guia de origem (Quimio ocular) e a tela para onde Cancelar volta. #}
@@ -20,6 +21,8 @@
      /salvar regravar em vez de criar outro — sem ele, "editar" viraria um
      segundo orçamento com o mesmo conteúdo. #}
   <input type="hidden" name="cd_orcamento" value="{{ editando or '' }}">
+  {# "1" quando a pessoa já viu o aviso de orçamento em aberto e quis seguir. #}
+  <input type="hidden" name="confirmar_pendente" id="confirmar_pendente" value="">
 
   <header class="orc__head">
     <div>
@@ -68,6 +71,26 @@
       Ao salvar, os itens são regravados no MV como estiverem abaixo.
       O tipo de cada linha volta como “Procedimento” porque o MV não o guarda;
       isso só afeta a busca, não o item já escolhido.</p>
+  {% endif %}
+
+  {% if pendentes %}
+    {# Trava do servidor: o paciente já tem orçamento em aberto. #}
+    <div class="orc-pendentes" role="alert">
+      <strong>Este paciente já tem {{ pendentes|length }} orçamento(s) em aberto (não pago).</strong>
+      <span>Deseja continuar e criar um novo mesmo assim, ou editar o anterior?</span>
+      <ul class="orc-pendentes__lista">
+        {% for p in pendentes %}
+          <li>
+            <span class="mono">Nº {{ p.numero }}</span> · {{ p.data }} · <strong class="mono">{{ p.total_fmt }}</strong>
+            {% if p.forma %} · {{ p.forma }}{% endif %} · válido até {{ p.validade or '—' }}
+            {% if p.criado_por %} · por {{ p.criado_por }}{% endif %}
+            {% if p.url_editar %}<a class="btn btn--sm" href="{{ p.url_editar }}">Editar nº {{ p.numero }}</a>
+            {% else %}<a class="btn btn--sm" href="{{ p.url_ver }}" target="_blank" rel="noopener">Ver nº {{ p.numero }}</a>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+      <button class="btn btn--primary btn--sm" type="submit" name="confirmar_pendente" value="1">Continuar e criar novo orçamento</button>
+    </div>
   {% endif %}
 
   {% if erros %}
@@ -164,15 +187,107 @@
         <span class="campo__ajuda">CD_PRESTADOR · opcional · busca no MV</span>
       </label>
 
+      {# Geral particular: o orçamento já traz à vista e cartão (1x a 10x); vale o
+         que o paciente escolher ao pagar, então a forma não é registrada aqui. #}
+      {% if not orcamento_geral %}
       <label class="campo">
         <span class="campo__label">Forma de pagamento</span>
-        <select class="field" name="forma_pagamento">
+        <select class="field" name="forma_pagamento" id="forma_pagamento"
+                data-a-vista="{{ formas_a_vista|join('|') }}">
           {% for fp in formas_pagamento %}
-            <option value="{{ fp }}" {% if form.forma_pagamento == fp %}selected{% endif %}>{{ fp }}</option>
+            <option value="{{ fp }}" {% if (form.forma_pagamento or '')|lower == fp|lower %}selected{% endif %}>{{ fp }}</option>
           {% endfor %}
         </select>
         <span class="campo__ajuda">FORMA_PAGAMENTO</span>
       </label>
+      {% endif %}
+
+      {% if orcamento_geral %}
+      {# Geral particular: desconto avulso (percentual, valor ou cortesia), só
+         com o comprovante da liberação anexado. #}
+      <label class="campo">
+        <span class="campo__label">Desconto</span>
+        <select class="field" name="desconto_tipo" id="desconto_tipo">
+          {% for v, r in tipos_desconto_geral %}
+            <option value="{{ v }}" {% if (form.desconto_tipo or '') == v %}selected{% endif %}>{{ r }}</option>
+          {% endfor %}
+        </select>
+        <span class="campo__ajuda">Avulso: exige o comprovante da liberação</span>
+      </label>
+      <label class="campo" id="campo-desconto-valor">
+        <span class="campo__label" id="desconto-valor-rotulo">Valor do desconto</span>
+        <input class="field field--mono" type="text" name="desconto_valor" id="desconto_valor"
+               inputmode="decimal" autocomplete="off" value="{{ form.desconto_valor or '' }}" placeholder="0,00">
+        <span class="campo__ajuda" id="desconto-valor-ajuda"></span>
+      </label>
+      <div class="campo campo--full" id="campo-desconto-anexo">
+        <span class="campo__label">Comprovante da liberação do desconto <b class="req">*</b></span>
+        {# Print da conversa/e-mail: Ctrl+V em qualquer lugar da tela já anexa (orcamento.js). #}
+        <div class="colar-anexo" id="desconto-colar" tabindex="0" role="button"
+             aria-label="Colar o print do comprovante com Ctrl+V ou escolher o arquivo">
+          <div class="colar-anexo__vazio" id="desconto-colar-vazio">
+            <b>Cole o print aqui (Ctrl+V)</b>
+            <span>ou <label for="desconto_anexo" class="colar-anexo__link">escolha o arquivo</label> · PDF ou imagem</span>
+          </div>
+          <div class="colar-anexo__previa" id="desconto-colar-previa" hidden>
+            <img id="desconto-colar-img" alt="Comprovante anexado">
+            <span class="colar-anexo__nome" id="desconto-colar-nome"></span>
+            <button type="button" class="btn btn--sm" id="desconto-colar-tirar">Remover</button>
+          </div>
+        </div>
+        <input class="colar-anexo__input" type="file" name="desconto_anexo" id="desconto_anexo" accept=".pdf,.png,.jpg,.jpeg,.webp,image/*,application/pdf">
+        <span class="campo__ajuda">Documento ou print que autoriza o desconto. Vai para os anexos da guia.{% if editando and form.desconto_tipo %} Já há um comprovante: envie outro só para trocar.{% endif %}</span>
+      </div>
+      {# O que a folha do paciente diz e o MV não guarda (orcamento_geral_impressao). #}
+      <label class="campo campo--full">
+        <span class="campo__label">Procedimento na impressão</span>
+        <input class="field" type="text" name="imp_procedimento" maxlength="255" data-mascara="maiusculas"
+               value="{{ form.imp_procedimento or '' }}" placeholder="Ex.: ENDOSCOPIA DE COLUNA · vazio = nome dos itens">
+        <span class="campo__ajuda">Título do orçamento para o paciente</span>
+      </label>
+      <label class="campo">
+        <span class="campo__label">Tipo de anestesia</span>
+        <select class="field" name="imp_anestesia">
+          <option value="">—</option>
+          {% for a in imp_anestesias %}
+            <option value="{{ a }}" {% if (form.imp_anestesia or '') == a %}selected{% endif %}>{{ a }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="campo">
+        <span class="campo__label">Regime</span>
+        <select class="field" name="imp_regime" id="imp_regime">
+          {% for v, r in imp_regimes %}
+            <option value="{{ v }}" {% if (form.imp_regime or 'DAY_CLINIC') == v %}selected{% endif %}>{{ r }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="campo">
+        <span class="campo__label">Sala cirúrgica inclusa</span>
+        <span class="campo__linha campo__linha--pct">
+          <input class="field field--mono" type="text" name="imp_horas" maxlength="2" inputmode="numeric"
+                 pattern="[0-9]*" value="{{ form.imp_horas or '2' }}">
+          <span class="campo__sufixo">h</span>
+        </span>
+      </label>
+      <label class="campo campo--full">
+        <span class="campo__label">Incluso também</span>
+        <input class="field" type="text" name="imp_inclusos" maxlength="600"
+               value="{{ form.imp_inclusos or '' }}" placeholder="Ex.: 1 BRIDION, 1 BIS, 2 IOBANS">
+        <span class="campo__ajuda">Medicamentos e materiais combinados, separados por vírgula</span>
+      </label>
+      {% else %}
+      <label class="campo">
+        <span class="campo__label">Desconto à vista</span>
+        <span class="campo__linha campo__linha--pct">
+          <input class="field field--mono" type="text" name="desconto_pct" id="desconto_pct"
+                 maxlength="2" inputmode="numeric" pattern="[0-9]*" placeholder="0" autocomplete="off"
+                 value="{{ form.desconto_pct or '' }}">
+          <span class="campo__sufixo">%</span>
+        </span>
+        <span class="campo__ajuda" id="desconto-ajuda">De 1 a 10 · vazio = sem desconto · só para {{ formas_a_vista|join(', ') }}</span>
+      </label>
+      {% endif %}
 
       <label class="campo">
         <span class="campo__label">Validade do orçamento</span>
@@ -210,7 +325,7 @@
         <span></span>
       </div>
 
-      <div id="itens-corpo" data-url-proc="{{ url_for('orcamento.procedimento') }}">
+      <div id="itens-corpo" data-url-proc="{{ url_for('orcamento.procedimento') }}"{% if orcamento_geral %} data-geral="1"{% endif %}>
         {% for it in itens %}
           {% set i = loop.index0 %}
           {% include "orcamento/_item_linha.html" %}
@@ -225,7 +340,8 @@
     <footer class="itens__foot">
       <button class="btn btn--tracejado" type="button" id="btn-add-item">+ Adicionar item</button>
       <div class="itens__total">
-        <span>Total geral</span>
+        <span id="total-desconto" class="itens__desconto" hidden></span>
+        <span id="total-rotulo">Total geral</span>
         <strong class="mono" id="total-geral">{{ total_fmt or 'R$ 0,00' }}</strong>
       </div>
     </footer>
@@ -248,6 +364,16 @@
   </div>
 </form>
 
+<dialog class="orc-dialogo" id="dlg-pendentes" data-url="{{ url_for('orcamento.pendentes') }}">
+  <h2 class="orc-dialogo__titulo">Paciente com orçamento em aberto</h2>
+  <p>Este paciente já tem orçamento <strong>não pago</strong>. Deseja continuar e criar um novo mesmo assim, ou editar o anterior?</p>
+  <ul class="orc-pendentes__lista" id="dlg-pendentes-lista"></ul>
+  <div class="orc-dialogo__acoes">
+    <button class="btn" type="button" id="dlg-pendentes-voltar">Voltar</button>
+    <button class="btn btn--primary" type="button" id="dlg-pendentes-continuar">Continuar e criar novo</button>
+  </div>
+</dialog>
+
 <template id="tpl-item">
   {% set i = '__IDX__' %}
   {% set it = none %}
@@ -256,5 +382,19 @@
 {% endblock %}
 
 {% block scripts %}
-  <script src="{{ url_for('static', filename='js/orcamento.js', v='20261122a') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/orcamento.js', v='20261223c') }}" defer></script>
+<script>
+/* Tipo de atendimento Ambulatorial sugere o regime Ambulatorial (e volta ao Day Clinic no Cirúrgico); dá para trocar. */
+(function () {
+  var reg = document.getElementById('imp_regime');
+  if (!reg) return;
+  document.querySelectorAll('input[name="tp_atendimento"]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      if (!r.checked) return;
+      if (r.value === 'A') reg.value = 'AMBULATORIAL';
+      else if (reg.value === 'AMBULATORIAL') reg.value = 'DAY_CLINIC';
+    });
+  });
+})();
+</script>
 {% endblock %}

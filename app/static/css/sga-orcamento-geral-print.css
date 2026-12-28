@@ -1,0 +1,95 @@
+/* Orçamento do Geral particular — 1 página (carta; cabe em A4). Azul e ciano da marca Max Day. */
+@page{size:letter;margin:0}
+:root{--azul:#0b5fa5;--ciano:#19b5d8;--tinta:#1c2126;--suave:#6b7480;--linha:#dfe3e8;--fundo:#f3f8fb}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:#e9ebee;color:var(--tinta);font-family:'IBM Plex Sans',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.num{text-align:right}
+h1,h2{margin:0}
+
+.barra-print{display:flex;justify-content:flex-end;gap:8px;padding:14px 18px}
+.barra-print .btn{border:1px solid #d7dbe1;background:#fff;border-radius:8px;padding:8px 13px;font-size:13px;font-weight:500;cursor:pointer;text-decoration:none;color:var(--tinta)}
+.barra-print .btn--primary{border:0;background:var(--azul);color:#fff;font-weight:600}
+
+.folha{position:relative;overflow:hidden;width:8.5in;min-height:11in;margin:0 auto 24px;background:#fff;
+  padding:.42in .55in .35in;display:flex;flex-direction:column;gap:11px;font-size:9.2pt;line-height:1.38;
+  box-shadow:0 6px 24px rgba(20,28,38,.14)}
+.folha > :not(.marca-dagua){position:relative;z-index:1}
+.marca-dagua{position:absolute;right:-1.1in;bottom:-1in;width:5.2in;opacity:.06;pointer-events:none;z-index:0}
+
+/* topo: logo e contato */
+.topo{display:flex;justify-content:space-between;align-items:center;gap:20px;padding-bottom:10px;border-bottom:3px solid var(--azul)}
+.topo__logo{height:44px;width:auto;display:block}
+.topo__contato{list-style:none;margin:0;padding:0;text-align:right;font-size:7.8pt;color:var(--suave);line-height:1.5}
+
+/* título: procedimento e número */
+.titulo{display:flex;justify-content:space-between;align-items:flex-end;gap:20px}
+.titulo__tipo{font-size:7.5pt;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ciano)}
+.titulo__proc{font-size:15pt;font-weight:700;letter-spacing:-.01em;line-height:1.2;color:var(--azul);margin-top:2px;text-wrap:balance}
+.titulo__itens{font-size:8pt;color:var(--suave);margin-top:3px}
+.titulo__id{text-align:right;font-size:8pt;color:var(--suave);white-space:nowrap}
+.titulo__num{font-size:12pt;font-weight:500;color:var(--tinta)}
+.titulo__id b{color:var(--tinta)}
+
+/* ficha: paciente, cirurgião, anestesia */
+/* blocos não encolhem quando a folha tem altura fixa (impressão): o flex
+   achatava a ficha e cortava a linha do cirurgião */
+.folha>*{flex-shrink:0}
+.ficha{display:grid;grid-template-columns:2fr 1fr 1fr;margin:0;border:1px solid var(--linha);border-radius:8px;overflow:hidden}
+.ficha__item{padding:6px 11px;border-right:1px solid var(--linha);border-bottom:1px solid var(--linha)}
+.ficha__item:nth-child(3n){border-right:0}
+.ficha__item:nth-last-child(-n+3){border-bottom:0}
+.ficha dt{font-size:6.8pt;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--suave)}
+.ficha dd{margin:1px 0 0;font-weight:600;font-size:9.4pt}
+
+/* incluso × não incluso */
+.listas{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lista{border-radius:8px;padding:9px 12px 8px}
+.lista--sim{background:var(--fundo);border:1px solid #cfe6f1}
+.lista--nao{border:1px solid var(--linha)}
+.lista h2,.rotulo{font-size:7.5pt;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--azul);margin-bottom:5px}
+.lista--nao h2{color:#9a3b3b}
+.lista ul{margin:0;padding-left:15px}
+.lista li{margin:1.5px 0}
+.lista--sim li::marker{content:"✓  ";color:var(--ciano);font-weight:700}
+.lista--nao li::marker{content:"–  ";color:#9a3b3b}
+.regimes{margin:6px 0 0;font-size:7.6pt;color:var(--suave)}
+
+/* valores: à vista em destaque e tabela do cartão */
+.rotulo{margin:2px 0 -4px}
+.valores{display:grid;grid-template-columns:1fr 1.15fr;gap:12px;align-items:stretch}
+.avista{background:var(--azul);color:#fff;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:center}
+.avista__rot{font-size:7.8pt;font-weight:600;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+.avista__valor{font-size:24pt;font-weight:500;letter-spacing:-.02em;margin:3px 0 2px}
+.avista__extenso{font-size:8pt;font-weight:600;opacity:.92}
+.avista__desc{display:flex;flex-direction:column;gap:1px;margin-top:9px;padding-top:7px;border-top:1px solid rgba(255,255,255,.3);font-size:8pt;opacity:.92}
+.cartao{border:1px solid var(--linha);border-radius:10px;padding:8px 10px 6px}
+.cartao__rot{font-size:7.5pt;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--azul);margin-bottom:3px}
+.cartao__tab{width:100%;border-collapse:collapse;font-size:8.4pt}
+.cartao__tab th{font-size:6.8pt;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--suave);text-align:left;padding:2px 6px;border-bottom:1px solid var(--linha)}
+.cartao__tab th.num{text-align:right}
+.cartao__tab td{padding:1.6px 6px;border-bottom:1px solid #f0f2f4}
+.cartao__tab tr:nth-child(even) td{background:#fafbfc}
+.cartao__tab td:first-child{font-weight:600}
+.cartao__tab tr.debito td{border-bottom:1px solid var(--linha)}
+
+/* condições */
+.condicoes{display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:12px;margin:0}
+.cond{border-left:3px solid var(--ciano);padding:2px 0 2px 9px}
+.cond dt{font-size:6.8pt;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--suave)}
+.cond dd{margin:1px 0 0;font-weight:600}
+
+.avisos{margin:0;padding:8px 12px 8px 26px;background:#fafbfc;border:1px solid var(--linha);border-radius:8px;font-size:8.1pt;color:#3b434c}
+.avisos li{margin:2px 0}
+.avisos .destaque{font-weight:600;color:var(--tinta)}
+
+.obs p{margin:6px 0 0;white-space:pre-line;font-size:8.6pt}
+
+.rodape{margin-top:auto;display:flex;justify-content:space-between;gap:16px;padding-top:8px;border-top:1px solid var(--linha);font-size:8pt;color:var(--suave)}
+.rodape__autor{font-size:7pt;color:#9aa1a9;margin-top:-6px}
+
+@media print{
+  body{background:#fff}
+  .no-print{display:none!important}
+  .folha{margin:0;box-shadow:none;min-height:auto;height:11in}
+}

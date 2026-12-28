@@ -298,7 +298,8 @@ def modo_da_tela(tela):
 # → Cirurgia Suspensa; cancelar/realizar no MV, que o sincronismo traz) e o
 # próprio MV. "Enviar para", pendência, autorizar, desfazer e o "Alterar etapa"
 # do mapa recusam a guia que está numa delas (trava em app/__init__.py).
-TRAVADAS_MANUAL = {14: "Cirurgia Agendada", 15: "Cirurgia Realizada"}
+TRAVADAS_MANUAL = {14: "Cirurgia Agendada", 15: "Cirurgia Realizada",
+                   44: "Cirurgia Agendada (Aguardando Pagamento)"}   # 44: Fluxo Particular
 
 
 def msg_travada(nome):
@@ -352,11 +353,11 @@ def trava_manual(cur, solicitacao_id=None, autorizacao_id=None):
     nome = etapa_travada(cur, solicitacao_id)
     if not nome:
         return None
-    if nome != TRAVADAS_MANUAL[14]:
+    if nome not in (TRAVADAS_MANUAL[14], TRAVADAS_MANUAL[44]):
         return msg_travada(nome)
     avisos = _avisos_da_guia(cur, solicitacao_id)
     if not avisos:
-        return ("A guia está em Cirurgia Agendada sem aviso do MV ligado a ela: essa etapa só muda "
+        return (f"A guia está em {nome} sem aviso do MV ligado a ela: essa etapa só muda "
                 "pelas ações do mapa cirúrgico ou pelo MV.")
     try:
         from conexao_mv import fetch_all
@@ -372,6 +373,6 @@ def trava_manual(cur, solicitacao_id=None, autorizacao_id=None):
     if not ativos:
         return None
     lista = ", ".join(f"nº {n}" for n in ativos)
-    return (f"A guia está em Cirurgia Agendada e o aviso de cirurgia {lista} não está cancelado no MV. "
+    return (f"A guia está em {nome} e o aviso de cirurgia {lista} não está cancelado no MV. "
             f"Ela só sai daqui depois que o aviso for cancelado (pelo mapa cirúrgico ou no MV); "
             f"para mudar data ou sala, transfira o aviso.")

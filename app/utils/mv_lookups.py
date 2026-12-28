@@ -149,7 +149,7 @@ def paciente_detalhe(cd_paciente):
     linhas = _fetch("""
         SELECT p.CD_PACIENTE, p.NM_PACIENTE, p.NR_CPF, p.DT_NASCIMENTO, p.TP_SEXO,
                p.NM_MAE, p.DT_CADASTRO, p.TP_SITUACAO,
-               p.NR_DDD_CELULAR, p.NR_CELULAR, p.NR_DDD_FONE, p.NR_FONE, p.EMAIL,
+               p.NR_DDD_CELULAR, p.NR_CELULAR, p.NR_DDD_FONE, p.NR_FONE, p.EMAIL, p.NR_IDENTIDADE,
                (SELECT e.DS_ENDERECO FROM DBAMV.ENDERECO_PACIENTE e
                  WHERE e.CD_PACIENTE = p.CD_PACIENTE AND ROWNUM = 1) DS_ENDERECO,
                (SELECT e.NR_ENDERECO FROM DBAMV.ENDERECO_PACIENTE e
@@ -183,6 +183,7 @@ def paciente_detalhe(cd_paciente):
         "Telefone": _telefone(r["NR_DDD_CELULAR"], r["NR_CELULAR"], r["NR_FONE"]),
         "TelefoneFixo": _telefone(r["NR_DDD_FONE"], None, r["NR_FONE"]),
         "Email": (r["EMAIL"] or "").strip(),
+        "RG": str(r["NR_IDENTIDADE"] or "").strip(),
         "Endereco": endereco,
         # Separados, para formulário que pede rua e número em campos próprios.
         "Logradouro": (r["DS_ENDERECO"] or "").strip(),
@@ -198,11 +199,21 @@ def buscar_medico(termo, limite=10):
     if not termo:
         return []
     params = {"lim": limite}
+    # "CRM 12345", "crm-12345/PE": busca pelo número do conselho.
+    m_crm = re.fullmatch(r"(?i)\s*crm\s*[-:.]?\s*(\d+)\s*(?:[-/]?\s*[a-z]{2})?\s*", termo)
+    if m_crm:
+        termo = m_crm.group(1)
     digitos = so_digitos(termo)
     ordem = "NM_PRESTADOR"
     if digitos and digitos == termo:
-        where = "TO_CHAR(CD_PRESTADOR) LIKE :q"
+        # Número: o código do prestador OU o CRM (DS_CODIGO_CONSELHO, que no MV
+        # vem com zeros à esquerda e às vezes com pontos). CRM exato primeiro.
+        crm = "LTRIM(REGEXP_REPLACE(DS_CODIGO_CONSELHO, '[^0-9]', ''), '0')"
+        where = f"(TO_CHAR(CD_PRESTADOR) LIKE :q OR {crm} = :crm)"
         params["q"] = f"%{termo}%"
+        params["crm"] = termo.lstrip("0") or "0"
+        ordem = f"CASE WHEN {crm} = :crm THEN 0 WHEN TO_CHAR(CD_PRESTADOR) = :cod THEN 1 ELSE 2 END, TRIM(NM_PRESTADOR)"
+        params["cod"] = termo
     else:
         # Cada palavra casa com o COMEÇO de uma palavra do nome, sem acento:
         # "josé s" acha "JOSE SILVA…", não "ADRIZAIAS JOSE" (que só tinha um S
@@ -376,6 +387,55 @@ def _onde_tipo(tipo):
     return "1 = 1"
 
 
+_ACENTOS_DE, _ACENTOS_PARA = "ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ", "AAAAAEEEEIIIIOOOOOUUUUC"
+_PALAVRAS_VAZIAS = {"DE", "DA", "DO", "DAS", "DOS", "E", "EM", "NA", "NO", "NAS", "NOS", "COM", "POR", "PARA",
+                    "A", "O", "AS", "OS", "P", "C", "S"}
+
+
+def _sem_acento(t):
+    import unicodedata
+    return unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode().upper()
+
+
+def _raizes(termo):
+    """Palavras do que foi digitado, sem acento, sem "de/da/com..." e pela raiz
+    (BIOPSIA → BIOPS, PATOLOGIA → PATOLOG, LINFONODOS → LINFONO): assim
+    "biópsia linfonodo" acha "PCT BIOPSIA DE LINFONODO CERVICAL" e "patologia"
+    acha "ANATOMO PATOLÓGICO"."""
+    out = []
+    for w in re.split(r"[^A-Z0-9]+", _sem_acento(termo)):
+        if not w or w in _PALAVRAS_VAZIAS:
+            continue
+        if len(w) >= 6 and not w.isdigit():
+            w = w[:-2]
+        out.append(w)
+    return out
+
+
+def _clausula_procedimento(coluna, termo, params, prefixo="w"):
+    """Como _clausula_palavras, mas sem acento (dos dois lados) e pela raiz da palavra."""
+    raizes = _raizes(termo)
+    if not raizes:
+        return "1=0"
+    col = f"TRANSLATE(UPPER({coluna}), '{_ACENTOS_DE}', '{_ACENTOS_PARA}')"
+    partes = []
+    for i, w in enumerate(raizes):
+        params[f"{prefixo}{i}"] = f"%{w}%"
+        partes.append(f"{col} LIKE :{prefixo}{i}")
+    return "(" + " AND ".join(partes) + ")"
+
+
+def _tipo_do_item(gru, sn_pacote):
+    """Tipo do item do orçamento pelo grupo do MV (o mesmo recorte de _onde_tipo)."""
+    if sn_pacote == "S" or gru in GRUPOS_PACOTE:
+        return "pacote"
+    if gru in GRUPOS_OPME:
+        return "opme"
+    if gru in GRUPOS_TAXA:
+        return "taxa"
+    return "procedimento"
+
+
 def buscar_procedimento_orcamento(termo, cd_convenio=None, limite=20, tipo=None, so_exames=False,
                                    so_com_valor=True):
     """Itens do orçamento no catálogo do MV (PRO_FAT), por código ou nome.
@@ -386,6 +446,8 @@ def buscar_procedimento_orcamento(termo, cd_convenio=None, limite=20, tipo=None,
 
     Com `tipo` ('pacote', 'procedimento', 'honorario', 'opme'), a lista já vem
     recortada — escolher PCT no item não pode oferecer material descartável.
+    Nada no tipo escolhido: procura nos outros (menos OPME/insumo) e cada item
+    vem com o tipo dele ("Tipo", "OutroTipo"), para a tela trocar o tipo da linha.
 
     Em 'honorario' o Valor é o HONORÁRIO médico (VAL_PRO.VL_HONORARIO), que é o
     que alimenta a coluna Porte / Honorário. TAB_CONVENIO fica de fora nesse
@@ -394,6 +456,10 @@ def buscar_procedimento_orcamento(termo, cd_convenio=None, limite=20, tipo=None,
     `so_com_valor=False` (campo "Buscar no MV" do orçamento) traz também o que
     não tem preço no convênio — pacote recém-cadastrado costuma vir assim, e o
     valor é digitado à mão. O Valor vem quando existe.
+
+    Nome sem acento e pela raiz de cada palavra, em qualquer ordem
+    (_clausula_procedimento); com preço primeiro, depois quem começa pela
+    primeira palavra (23/12/2026).
     """
     termo = (termo or "").strip()
     if not termo:
@@ -406,56 +472,84 @@ def buscar_procedimento_orcamento(termo, cd_convenio=None, limite=20, tipo=None,
         except (TypeError, ValueError):
             conv = None
 
-    params = {"lim": limite, "cod": f"%{termo}%"}
-    onde_tipo = _onde_tipo(tipo)
+    honorario = (tipo or "").strip().lower() in ("honorario", "honorário")
     if so_exames:
         # Orçamento de EXAME: só os grupos de exame, qualquer que seja o tipo.
         onde_tipo = "p.CD_GRU_PRO IN (%s)" % ",".join(str(g) for g in GRUPOS_EXAME)
-    honorario = (tipo or "").strip().lower() in ("honorario", "honorário")
+    else:
+        onde_tipo = _onde_tipo(tipo)
+    itens = _buscar_orc(termo, conv, limite, onde_tipo, honorario, so_com_valor)
+    if len(itens) < limite and not so_exames and (tipo or "").strip().lower() in ("pacote", "pct", "procedimento"):
+        # Sobrou espaço na lista: o mesmo nome cadastrado no outro tipo (pacote ×
+        # procedimento) vem depois, marcado, fora OPME e insumo.
+        fora = GRUPOS_OPME + GRUPOS_INSUMO
+        outros = "p.CD_GRU_PRO NOT IN (%s) AND NOT (%s)" % (",".join(str(g) for g in fora), onde_tipo)
+        for i in _buscar_orc(termo, conv, limite - len(itens), outros, honorario, so_com_valor):
+            i["OutroTipo"] = True
+            itens.append(i)
+    return itens
+
+
+def _buscar_orc(termo, conv, limite, onde_tipo, honorario, so_com_valor):
+    params = {"lim": limite, "cod": f"%{termo.strip()}%"}
+    nome = _clausula_procedimento("p.DS_PRO_FAT", termo, params)
+    raizes = _raizes(termo)
+    params["ini"] = f"{raizes[0]}%" if raizes else "%"
+    col_nome = f"TRANSLATE(UPPER(TRIM(p.DS_PRO_FAT)), '{_ACENTOS_DE}', '{_ACENTOS_PARA}')"
+    # Quem começa pela primeira palavra (tirando PCT/PACOTE) vem antes.
+    rank_nome = f"CASE WHEN REGEXP_REPLACE({col_nome}, '^(PCT|PACOTE)[ -]+', '') LIKE :ini THEN 0 ELSE 1 END"
 
     if conv is not None:
         params["conv"] = conv
-        nome = _clausula_palavras("p.DS_PRO_FAT", termo, params)
         coluna_valor = "VL_HONORARIO" if honorario else "VL_TOTAL"
         tab_convenio = "NULL" if honorario else """
                       (SELECT VL_TAB_CONVENIO FROM (
                           SELECT VL_TAB_CONVENIO FROM DBAMV.TAB_CONVENIO
-                           WHERE CD_CONVENIO = :conv AND CD_PRO_FAT = p.CD_PRO_FAT
+                           WHERE CD_CONVENIO = :conv AND CD_PRO_FAT = c.CD_PRO_FAT
                              AND SN_ATIVO = 'S'
                            ORDER BY DT_VIGENCIA DESC NULLS LAST) WHERE ROWNUM = 1)"""
+        # Candidatos pelo nome (até 300) e só então o preço de cada um: o preço é
+        # subconsulta por item, e uma palavra curta casa com milhares.
         linhas = _fetch(f"""
             SELECT * FROM (
-                SELECT p.CD_PRO_FAT, p.DS_PRO_FAT,
+              SELECT v.* FROM (
+                SELECT c.CD_PRO_FAT, c.DS_PRO_FAT, c.CD_GRU_PRO, c.SN_PACOTE, c.rk,
                     COALESCE(
                       {tab_convenio},
                       (SELECT VALOR FROM (
                           SELECT v.{coluna_valor} VALOR FROM DBAMV.VAL_PRO v
                             JOIN DBAMV.ITREGRA i ON i.CD_TAB_FAT = v.CD_TAB_FAT
-                                                AND i.CD_GRU_PRO = p.CD_GRU_PRO
+                                                AND i.CD_GRU_PRO = c.CD_GRU_PRO
                             JOIN DBAMV.CON_PLA cp ON cp.CD_REGRA = i.CD_REGRA
-                           WHERE cp.CD_CONVENIO = :conv AND v.CD_PRO_FAT = p.CD_PRO_FAT
+                           WHERE cp.CD_CONVENIO = :conv AND v.CD_PRO_FAT = c.CD_PRO_FAT
                              AND v.SN_ATIVO = 'S'
                            ORDER BY v.DT_VIGENCIA DESC NULLS LAST) WHERE ROWNUM = 1)
                     ) VALOR
-                  FROM DBAMV.PRO_FAT p
-                 WHERE {onde_tipo} AND NVL(p.SN_ATIVO, 'S') = 'S'
-                   AND (p.CD_PRO_FAT LIKE :cod OR {nome})
-                 ORDER BY p.DS_PRO_FAT
-            ) WHERE {"VALOR IS NOT NULL AND " if so_com_valor else ""}ROWNUM <= :lim
+                  FROM (SELECT * FROM (
+                          SELECT p.CD_PRO_FAT, p.DS_PRO_FAT, p.CD_GRU_PRO, p.SN_PACOTE, {rank_nome} rk
+                            FROM DBAMV.PRO_FAT p
+                           WHERE {onde_tipo} AND NVL(p.SN_ATIVO, 'S') = 'S'
+                             AND (p.CD_PRO_FAT LIKE :cod OR {nome})
+                           ORDER BY rk, p.DS_PRO_FAT) WHERE ROWNUM <= 300) c
+              ) v
+              {"WHERE v.VALOR IS NOT NULL" if so_com_valor else ""}
+              ORDER BY CASE WHEN v.VALOR IS NULL OR v.VALOR < 0.02 THEN 1 ELSE 0 END, v.rk, TRIM(v.DS_PRO_FAT)
+            ) WHERE ROWNUM <= :lim
         """, params)
         return [{"ProcedimentoID": str(r["CD_PRO_FAT"]).strip(),
                  "ProcedimentoNome": r["DS_PRO_FAT"],
+                 "Tipo": _tipo_do_item(r["CD_GRU_PRO"], r["SN_PACOTE"]),
                  "Valor": float(r["VALOR"]) if r["VALOR"] is not None else None}
                 for r in linhas]
 
-    nome = _clausula_palavras("p.DS_PRO_FAT", termo, params)
     linhas = _fetch(f"""
         SELECT * FROM (
-            SELECT p.CD_PRO_FAT, p.DS_PRO_FAT
+            SELECT p.CD_PRO_FAT, p.DS_PRO_FAT, p.CD_GRU_PRO, p.SN_PACOTE
               FROM DBAMV.PRO_FAT p
              WHERE {onde_tipo} AND (p.CD_PRO_FAT LIKE :cod OR {nome})
-             ORDER BY p.DS_PRO_FAT
+             ORDER BY {rank_nome}, TRIM(p.DS_PRO_FAT)
         ) WHERE ROWNUM <= :lim
     """, params)
     return [{"ProcedimentoID": str(r["CD_PRO_FAT"]).strip(),
-             "ProcedimentoNome": r["DS_PRO_FAT"]} for r in linhas]
+             "ProcedimentoNome": r["DS_PRO_FAT"],
+             "Tipo": _tipo_do_item(r["CD_GRU_PRO"], r["SN_PACOTE"])} for r in linhas]

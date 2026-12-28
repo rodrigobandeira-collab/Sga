@@ -426,6 +426,7 @@ def _status_counts_cache_key(marcas_permitidas, termo_busca, filtros_medico,
     return (
         _filtro_modo_medico("s")[2],
         bool(g.get("aut_com_quimio")),   # Painel por etapa conta a quimio; Autorização, não
+        bool(g.get("aut_particular")), bool(g.get("aut_sem_particular")),
         tuple(sorted(v.strip() for v in request.args.getlist("orientador") if v.strip())),
         _sort(marcas_permitidas),
         (termo_busca or "").strip().lower(),
@@ -449,6 +450,12 @@ def _get_status_counts_cached(cache_key):
 
 def _set_status_counts_cache(cache_key, data):
     _STATUS_COUNTS_CACHE[cache_key] = (time.monotonic(), data)
+
+
+def limpar_contadores():
+    """Guia mudou de etapa: os contadores das telas são recontados na próxima
+    abertura (sem isso ficavam até 30 s com o número antigo)."""
+    _STATUS_COUNTS_CACHE.clear()
 
 
 def _extrair_filtros_request():
@@ -650,7 +657,17 @@ def mover_status():
         # Guia do Geral numa fase do NEOH segue as passagens de lá; numa etapa
         # que só o SGI tem (Outras), segue as regras do SGI.
         _tg = _fg.transicoes(cursor) if _fg.eh_geral(cursor, solicitacao_id) else {}
-        if status_atual in _tg:
+        # Fluxo Particular do Geral (Solicitações, Orçamento, Aguardando, Liberado):
+        # passagens próprias; Liberado exige os dados completos do paciente.
+        from app.utils import fluxo_particular as _fpart
+        _part_aplica, _part_msg = _fpart.checar_passagem(cursor, solicitacao_id, status_atual, novo_status)
+        if _part_aplica:
+            if _part_msg:
+                return "❌ " + _part_msg, 400
+            transicao_permitida = True
+            status_atual_nome = _fpart.NOME.get(status_atual, status_atual_nome)
+            status_novo_nome = _fpart.NOME.get(novo_status, status_novo_nome)
+        elif status_atual in _tg:
             transicao_permitida = novo_status in _tg[status_atual]
             status_atual_nome = _fg.NOME.get(status_atual, status_atual_nome)
             status_novo_nome = _fg.NOME.get(novo_status, status_novo_nome)
@@ -790,6 +807,7 @@ def mover_status():
         )
 
         conn.commit()
+        limpar_contadores()
         print(f"[OK] Auditoria registrada: {status_atual_nome} → {status_novo_nome} ({acao_auditoria})")
 
         # Quimio ocular: autorizada uma sessão, a seguinte já é pedida.
@@ -940,6 +958,7 @@ def desfazer_status():
         """, (solicitacao_id, usuario_id, descricao_auditoria))
 
         conn.commit()
+        limpar_contadores()
 
         print(f"🧾 Desfazer concluído — {status_ultimo_nome} → {status_anterior_nome} (Solicitação {solicitacao_id})")
         return jsonify({
@@ -1500,6 +1519,15 @@ def autorizacao():
 
                 solicitacao_id = autorizacao["SolicitacaoID"]
 
+                # Fluxo Particular: passagens próprias e Liberado só com os dados completos.
+                from app.utils import fluxo_particular as _fpart
+                _ap, _msg = _fpart.checar_passagem(cursor, solicitacao_id, autorizacao.get("StatusID"), novo_status_id)
+                if _ap and _msg:
+                    flash(_msg, "error")
+                    cursor.close()
+                    conn.close()
+                    return redirect(request.referrer or request.url)
+
                 # ====================================================
                 # 🔹 Valida convênio obrigatório antes de alterar etapa
                 # ====================================================
@@ -1714,7 +1742,7 @@ def autorizacao():
         base_where += trecho_quimio
         base_params.extend(params_quimio)
         trecho_ori, params_ori = _filtro_orientador("s")
-        base_where += trecho_ori
+        base_where += trecho_ori + _filtro_particular("s")
         base_params.extend(params_ori)
         # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
         trecho_med, params_med, _ = _filtro_modo_medico("s")
@@ -1816,6 +1844,10 @@ def autorizacao():
             base_where_status += " AND h_atual.StatusID = %s"
             base_params_status.append(status_id_final)
         base_where_status += _filtro_faixa()
+        # Fluxo Particular: filtro por pagamento (pago em parte, por inteiro, sem pagamento)
+        if g.get("aut_particular") and request.args.get("pagamento"):
+            from app.utils import fluxo_particular as _fpp
+            base_where_status += _fpp.filtro_pagamento_sql(request.args.get("pagamento"), "s")
 
         filtros_disponiveis = _buscar_filtros_distintos(
             cursor, base_where_status, base_params_status, marcas_permitidas
@@ -2022,6 +2054,13 @@ def autorizacao():
 
         cards = list(autorizacoes.values())
         cards.sort(key=lambda a: (int(a.get("DuracaoAtualSegundos") or 0), str(a.get("SolicitacaoID") or "")))
+        # Fluxo Particular do Geral: cadastro completo e orçamentos de cada guia.
+        if g.get("aut_particular"):
+            try:
+                from app.utils import fluxo_particular as _fp
+                _fp.enriquecer(cards)
+            except Exception as _e:
+                print(f"[AUTORIZACAO] fluxo particular: {_e}")
         if is_partial:
             # Debug: log do que está sendo retornado
             print(f"[AUTORIZACAO] Retornando página {page}/{total_paginas} | Cards nesta página: {len(cards)} | Total registros: {total_registros}")
@@ -2051,7 +2090,8 @@ def autorizacao():
                                   empresa=filtros_empresa or None, marca=filtros_marca or None,
                                   view=view, page=page + 1, busca=termo_busca or None,
                                   orientador=(request.args.getlist("orientador") or None),
-                                  faixa=(request.args.get("faixa") or None))
+                                  faixa=(request.args.get("faixa") or None),
+                                  pagamento=(request.args.get("pagamento") or None))
 
         # Fluxo Geral: o card mostra a fase com o nome do NEOH.
         if g.get("aut_nomes"):
@@ -2164,7 +2204,7 @@ def autorizacao_contadores():
         base_where += trecho_quimio
         base_params.extend(params_quimio)
         trecho_ori, params_ori = _filtro_orientador("p")
-        base_where += trecho_ori
+        base_where += trecho_ori + _filtro_particular("p")
         base_params.extend(params_ori)
         # Modo médico/secretária: só as guias do(s) médico(s) do vínculo.
         trecho_med, params_med, _ = _filtro_modo_medico("p")
@@ -6239,7 +6279,37 @@ def _filtro_busca(termo, alias_pac="s", alias_sol="s"):
                     OR LOWER(CAST({alias_sol}.SolicitacaoID AS CHAR)) LIKE %s
                 )
             """
-    return sql, [f"%{w}%" for w in palavras] + [like, like]
+    params = [f"%{w}%" for w in palavras] + [like, like]
+    # CPF (com ou sem pontuação): o do cadastro do Fluxo Particular e os
+    # prontuários do MV com aquele CPF.
+    cpf = "".join(ch for ch in termo if ch.isdigit())
+    if len(cpf) == 11 and not any(ch.isalpha() for ch in termo):
+        extra = [f"{alias_sol}.SolicitacaoID IN (SELECT SolicitacaoID FROM particular_geral WHERE CPF = %s)"]
+        params.append(cpf)
+        try:
+            from app.utils import mv_lookups
+            pacs = sorted({int(p["PacienteID"]) for p in mv_lookups.paciente_por_cpf(cpf)
+                           if str(p.get("PacienteID") or "").isdigit()})
+        except Exception as e:
+            print(f"[AUTORIZACAO] busca por CPF no MV: {e}")
+            pacs = []
+        if pacs:
+            extra.append(f"CAST({alias_pac}.PacienteID AS UNSIGNED) IN ({', '.join(['%s'] * len(pacs))})")
+            params.extend(pacs)
+        sql = sql.rstrip()[:-1] + " OR " + " OR ".join(extra) + "\n                )\n            "
+    return sql, params
+
+
+def _filtro_particular(alias):
+    """Fluxo Particular: só as guias dele. Fluxo Geral: sem as particulares que
+    estão em Solicitações ou Cancelada (etapas 1 e 16 do Geral; elas têm tela própria)."""
+    from flask import g
+    if g.get("aut_particular"):
+        return f" AND {alias}.SolicitacaoID IN (SELECT SolicitacaoID FROM particular_geral)"
+    if g.get("aut_sem_particular"):
+        return (f" AND {alias}.SolicitacaoID NOT IN (SELECT pg.SolicitacaoID FROM particular_geral pg"
+                f" JOIN autorizacao apg ON apg.SolicitacaoID = pg.SolicitacaoID WHERE apg.StatusID IN (1, 16))")
+    return ""
 
 
 def _marcas_da_tela(marcas):
@@ -6293,6 +6363,7 @@ def fluxo_geral():
         cur.close()
         conn.close()
     g.aut_marcas_so = [fg.MARCA]
+    g.aut_sem_particular = True
     g.aut_titulo = "Fluxo Geral"
     g.aut_menu = "fluxo_geral"
     g.aut_rota = "autorizacao.fluxo_geral"
@@ -6328,6 +6399,63 @@ def fluxo_geral_contadores():
     from flask import g
     from app.utils import fluxo_geral as fg
     g.aut_marcas_so = [fg.MARCA]
+    g.aut_sem_particular = True
+    return inspect.unwrap(autorizacao_contadores)()
+
+
+@bp.route('/fluxo_particular', methods=['GET', 'POST'])
+@login_required
+@perfil_required("Autorizacao", "AutorizacaoOrientador", "FluxoParticular")
+def fluxo_particular():
+    """Fluxo Particular do Geral: Orçamento → Aguardando pagamento → Liberado
+    para agendamento (app/utils/fluxo_particular.py)."""
+    import inspect
+    from flask import g
+    from app.utils import fluxo_geral as fg, fluxo_particular as fp
+    marcas = session.get("marcas_permitidas") or []
+    if fg.MARCA not in marcas:
+        flash("Seu usuário não tem acesso ao Geral (MAX DAY HOSPITAL).", "error")
+        return redirect(url_for("core.index"))
+    fp.garantir()
+    if request.method == "GET" and request.args.get("partial") != "1" and not request.headers.get("X-Partial"):
+        # Pagamento feito na tesouraria: a guia já aparece em Liberado.
+        try:
+            fp.sincronizar_da_tela()
+        except Exception as e:
+            print(f"[PARTICULAR] sincronizar na tela: {e}")
+    vivas = [{"StatusID": s, "StatusNome": n} for s, n in fp.ETAPAS_TELA]
+    fim = [{"StatusID": s, "StatusNome": n} for s, n in fp.ENCERRADAS]
+    g.aut_status_list = vivas + fim
+    g.aut_fases = [{"slug": "particular", "nome": "Fluxo Particular", "etapas": vivas},
+                   {"slug": "encerradas", "nome": "Encerradas", "etapas": fim}]
+    g.aut_marcas_so = [fg.MARCA]
+    g.aut_titulo = "Fluxo Particular (Geral)"
+    g.aut_menu = "fluxo_particular"
+    g.aut_rota = "autorizacao.fluxo_particular"
+    g.aut_rota_contadores = "autorizacao.fluxo_particular_contadores"
+    g.aut_fluxo = "geral"
+    g.aut_particular = True
+    g.aut_nomes = fp.NOME
+    g.aut_nova_url = url_for("particular.nova")
+    resposta = inspect.unwrap(autorizacao)()
+    if getattr(resposta, "status_code", 200) in (301, 302, 303):
+        from urllib.parse import urlparse
+        destino = urlparse(resposta.headers.get("Location") or "")
+        if destino.path.rstrip("/").endswith("/autorizacao"):
+            resposta.headers["Location"] = url_for("autorizacao.fluxo_particular") + (
+                f"?{destino.query}" if destino.query else "")
+    return resposta
+
+
+@bp.route('/fluxo_particular/contadores', methods=['GET'])
+@login_required
+@perfil_required("Autorizacao", "AutorizacaoOrientador", "FluxoParticular")
+def fluxo_particular_contadores():
+    import inspect
+    from flask import g
+    from app.utils import fluxo_geral as fg
+    g.aut_marcas_so = [fg.MARCA]
+    g.aut_particular = True
     return inspect.unwrap(autorizacao_contadores)()
 
 

@@ -142,12 +142,59 @@ def salvar_config(cur, pedido, autorizacao, usuario=None):
                                VALUES (%s, %s, %s, %s)""", (chave, sid, nivel, (usuario or "")[:150]))
 
 
+def outro_olho_com_mesmo_numero(cur, solicitacao_id):
+    """Saúde Recife: cada olho tem a sua guia no portal. Se o Nº do pedido desta guia é o mesmo de uma guia do
+    OUTRO olho (OD × OE) do SGI, devolve (guia, olho, número); senão None. Foi a M105765 (OE) com a guia
+    3930942, pedida para a M105765B (OD): o OE ficou Autorizada sem nunca ter sido pedido."""
+    d = dados(cur, [solicitacao_id]).get(solicitacao_id) or {}
+    m = re.search(r"\b(\d{7})\b", str(d.get("NumeroPedido") or ""))
+    if not m:
+        return None
+    cur.execute("""SELECT MAX(ConvenioCod) AS c, MAX(UPPER(TRIM(Lateralidade))) AS l
+                     FROM solicitacoes WHERE SolicitacaoID = %s""", (solicitacao_id,))
+    eu = cur.fetchone() or {}
+    if str(eu.get("c") or "") != "53" or eu.get("l") not in ("OD", "OE"):
+        return None
+    cur.execute("""SELECT o.SolicitacaoID, MAX(UPPER(TRIM(s.Lateralidade))) AS l
+                     FROM solicitacao_operadora o JOIN solicitacoes s ON s.SolicitacaoID = o.SolicitacaoID
+                    WHERE o.SolicitacaoID <> %s AND o.NumeroPedido LIKE %s
+                    GROUP BY o.SolicitacaoID""", (solicitacao_id, f"%{m.group(1)}%"))
+    outros = [r for r in cur.fetchall() if r["l"] in ("OD", "OE") and r["l"] != eu["l"]]
+    if not outros:
+        return None
+    # a dona do número é a guia que o recebeu primeiro (pedido pela automação ou digitado): ela segue normal
+    n = m.group(1)
+    def primeiro(sid):
+        cur.execute("""SELECT MIN(t) AS t FROM (
+                           SELECT MIN(DataRegistro) AS t FROM autorizacaostatushistorico
+                            WHERE SolicitacaoID = %s AND Comentario LIKE %s
+                           UNION ALL
+                           SELECT MIN(DataHora) FROM auditoria
+                            WHERE SolicitacaoID = %s AND Acao = 'NUMEROS_OPERADORA' AND CamposAlterados LIKE %s) x""",
+                    (sid, f"%{n}%", sid, f"%{n}%"))
+        return (cur.fetchone() or {}).get("t")
+    meu = primeiro(solicitacao_id)
+    for r in outros:
+        dele = primeiro(r["SolicitacaoID"])
+        if meu and (not dele or meu < dele):
+            continue  # esta guia teve o número antes: a errada é a outra
+        return r["SolicitacaoID"], r["l"], n
+    return None
+
+
 def checar(cur, solicitacao_id, novo_status):
     """Mensagem de recusa se a etapa de destino exige um número que falta; senão None."""
     try:
         novo = int(novo_status)
     except (TypeError, ValueError):
         return None
+    try:
+        dup = outro_olho_com_mesmo_numero(cur, solicitacao_id)
+    except Exception:
+        dup = None
+    if dup and novo in (6, 8, 9, 10):  # Em Análise, Exigência, Autorizada, Autorizada Parcial
+        return (f"O Nº do pedido {dup[2]} é da guia {dup[0]} ({dup[1]}): no Saúde Recife cada olho tem a sua guia "
+                f"no portal. Informe o número da guia deste olho (ou deixe sem número em Pré Autorização para o SGI pedir).")
     ex = exigencias(cur)
     if novo not in ex["pedido"] and novo not in ex["autorizacao"]:
         return None

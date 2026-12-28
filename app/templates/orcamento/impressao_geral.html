@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<title>Orçamento {{ o.numero }} — {{ g.nome }}</title>
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/sgi-saude-icone-app.svg') }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento-geral-print.css', v='20261223a') }}">
+</head>
+<body>
+{% if request.args.get('embed') %}<style>.barra-print{display:none!important}</style>{% endif %}
+<div class="no-print barra-print">
+  <a class="btn" href="{{ voltar_url or url_for('orcamento.consulta') }}">Voltar</a>
+  {% if pode_editar %}<a class="btn" href="{{ url_for('orcamento.editar', numero=numero) }}">Editar</a>{% endif %}
+  <button class="btn btn--primary" onclick="window.print()">Imprimir / salvar PDF</button>
+  {% if o.desconto_situacao %}<span class="aviso-desconto" style="margin-left:12px;padding:6px 10px;border-radius:6px;background:#fff4d6;color:#7a5200;font-size:13px">Desconto {{ o.desconto_proposto }} {{ 'aguardando aprovação' if o.desconto_situacao == 'Pendente' else 'recusado' }}: a folha sai com o valor sem desconto{{ ' até a aprovação' if o.desconto_situacao == 'Pendente' else '' }}.</span>{% endif %}
+</div>
+
+<section class="folha">
+  <img class="marca-dagua" src="{{ url_for('static', filename='img/maxday-simbolo.png') }}" alt="" aria-hidden="true">
+
+  <header class="topo">
+    <img class="topo__logo" src="{{ url_for('static', filename='img/maxday-logo-horizontal.png') }}" alt="Max Day Hospital">
+    <ul class="topo__contato">
+      <li>{{ empresa.telefone }}</li>
+      <li>{{ empresa.instagram }} · {{ empresa.site }}</li>
+      <li>{{ empresa.endereco }}</li>
+    </ul>
+  </header>
+
+  <div class="titulo">
+    <div>
+      <div class="titulo__tipo">Orçamento cirúrgico particular</div>
+      <h1 class="titulo__proc">{{ g.procedimento }}</h1>
+      {% if g.itens %}<div class="titulo__itens">{{ g.itens|join(' · ') }}</div>{% endif %}
+    </div>
+    <div class="titulo__id">
+      <div class="titulo__num mono">Nº {{ o.numero }}</div>
+      <div>Emissão {{ o.dt_referencia }}</div>
+      <div>Válido até <b>{{ o.dt_validade or '—' }}</b></div>
+    </div>
+  </div>
+
+  <dl class="ficha">
+    <div class="ficha__item ficha__item--largo"><dt>Paciente</dt><dd>{{ g.nome }}</dd></div>
+    <div class="ficha__item"><dt>CPF</dt><dd class="mono">{{ g.cpf or '—' }}</dd></div>
+    <div class="ficha__item"><dt>Telefone</dt><dd class="mono">{{ o.telefone or '—' }}</dd></div>
+    <div class="ficha__item ficha__item--largo"><dt>Cirurgião</dt><dd>{{ g.cirurgiao or '—' }}</dd></div>
+    <div class="ficha__item"><dt>Anestesia</dt><dd>{{ g.anestesia or '—' }}</dd></div>
+    <div class="ficha__item"><dt>Atendimento</dt><dd>{{ o.tp_atendimento }}</dd></div>
+  </dl>
+
+  <div class="listas">
+    <div class="lista lista--sim">
+      <h2>O que está incluso</h2>
+      <ul>
+        {% for t in g.inclusos %}<li>{{ t }}</li>{% endfor %}
+        {% if g.extras %}<li><b>{{ g.extras|join(', ') }}</b></li>{% endif %}
+      </ul>
+    </div>
+    <div class="lista lista--nao">
+      <h2>Não incluso</h2>
+      <ul>
+        <li>Diárias de qualquer natureza (apartamento / UTI) e mudança do regime contratado</li>
+        <li>Diária e despesas de acompanhante · refeição opcional {{ g.refeicao }} cada</li>
+        <li>Honorários médicos, de instrumentador e de anestesista</li>
+        <li>Exames de imagem e laboratoriais</li>
+        <li>Intercorrências clínicas e pós-operatórias</li>
+        <li>OPME não descritos neste orçamento</li>
+      </ul>
+      <p class="regimes"><b>Ambulatorial</b> alta após o procedimento · <b>Day Clinic</b> alta até 21h do mesmo dia · <b>Pernoite</b> alta até 7h do dia seguinte · <b>Diária</b> alta até 16h do dia seguinte</p>
+    </div>
+  </div>
+
+  <h2 class="rotulo">Valores</h2>
+  <div class="valores">
+    <div class="avista">
+      <div class="avista__rot">À vista · dinheiro ou PIX</div>
+      <div class="avista__valor mono">{{ o.total_fmt }}</div>
+      <div class="avista__extenso">{{ g.extenso }}</div>
+      {% if o.desconto %}
+      <div class="avista__desc">
+        <span>Valor sem desconto <span class="mono">{{ o.bruto_fmt }}</span></span>
+        <span>{{ o.desconto_rotulo }} <span class="mono">− {{ o.desconto_fmt }}</span></span>
+      </div>
+      {% endif %}
+    </div>
+    <div class="cartao">
+      <div class="cartao__rot">Cartão de débito ou crédito</div>
+      <table class="cartao__tab">
+        <thead><tr><th>Parcelas</th><th class="num">Parcela</th><th class="num">Total</th></tr></thead>
+        <tbody>
+          {% for rot, parc, tot in g.cartao %}
+          <tr{% if loop.first %} class="debito"{% endif %}><td>{{ rot }}</td><td class="num mono">{{ parc }}</td><td class="num mono">{{ tot }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <dl class="condicoes">
+    <div class="cond">
+      <dt>Hora excedente de sala</dt><dd>{{ g.hora_excedente }} ({{ g.hora_excedente_extenso }}) por hora</dd>
+    </div>
+    <div class="cond">
+      <dt>Taxa de cancelamento</dt><dd>{{ g.cancelamento_pct }}% do valor do orçamento</dd>
+    </div>
+    <div class="cond cond--banco">
+      <dt>Dados bancários</dt>
+      <dd>Banco {{ empresa.banco }} · Agência {{ empresa.agencia }} · Conta {{ empresa.conta }}<br>PIX {{ empresa.pix }}</dd>
+    </div>
+  </dl>
+
+  <ul class="avisos">
+    <li><b>Entrada de {{ g.entrada_pct }}% ({{ g.entrada }})</b> para agendar a cirurgia; o <b>restante ({{ g.restante }})</b> com este mesmo orçamento.</li>
+    <li>O pagamento deve ser creditado na conta do hospital <b>até 72 horas úteis antes do internamento</b>. Envie o comprovante pelo WhatsApp <b>{{ empresa.whatsapp }}</b> informando o orçamento nº {{ o.numero }}.</li>
+    <li class="destaque">A nota fiscal é emitida pelo valor líquido do orçamento, sem os juros do parcelamento no cartão.</li>
+    <li>Orçamento válido por 30 dias a partir da emissão. É uma estimativa, sujeita a alterações conforme rotinas e prescrições médicas; valores excedentes são faturados e cobrados do paciente ou responsável.</li>
+  </ul>
+
+  {# Observação do orçamento é interna (equipe/MV): não sai na folha do paciente. #}
+
+  <footer class="rodape">
+    <span>Recife, {{ g.data_extenso }}.</span>
+    <span>{{ empresa.razao }} · CNPJ {{ empresa.cnpj }}</span>
+  </footer>
+  {% if criado_por %}<div class="rodape__autor">Orçamento {{ o.numero }} elaborado por {{ criado_por }}</div>{% endif %}
+</section>
+
+{% if request.args.get('print') == '1' or request.args.get('imprimir') %}
+<script>window.addEventListener('load', function(){ window.print(); });</script>
+{% endif %}
+</body>
+</html>

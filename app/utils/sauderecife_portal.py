@@ -168,6 +168,17 @@ def consultar_guia(autorizacao, portal=None, secao="examesPrestador"):
         for x in tab.get("Procedimentos", []):
             procs.append({"codigo": x.get("Codigo") or x.get("Código"), "descricao": x.get("Descrição"), "situacao": x.get("Situação"),
                           "bilateral": x.get("Bilateral"), "quantidade": x.get("Quant.")})
+        if not procs:  # Internação Eletiva: os procedimentos vêm em outra tabela, uma linha por função/nível
+            por_codigo = {}
+            for x in tab.get("Procedimentos Clínicos/Cirúrgicos", []):
+                cod = x.get("Codigo") or x.get("Código")
+                if not cod or not str(x.get("Função") or "").startswith("Cir"):
+                    continue  # as linhas do histórico de cada procedimento caem na mesma tabela; ficam fora
+                d = por_codigo.setdefault(cod, {"codigo": cod, "descricao": x.get("Descrição"), "situacao": x.get("Situação"),
+                                                "bilateral": None, "quantidade": None})
+                if str(x.get("Situação") or "").startswith("Autoriz"):
+                    d["situacao"] = x.get("Situação")  # autorizado em algum nível vale como autorizado
+            procs = list(por_codigo.values())
         motivos = re.findall(r"Motivo:\s*(.+?)(?=\s+Procedimentos Nao Autorizados|\s+\d{8}\s|\s+Anexos da Guia|$)", t)
         nao = re.search(r"Procedimentos Nao Autorizados(.*?)(?:Anexos da Guia|Honorários do Hospital)", t)
         nao_aut = (nao.group(1).strip() if nao else "")

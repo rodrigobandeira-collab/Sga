@@ -90,7 +90,7 @@ AUT_ETAPAS = [
 NOME_AUT = {e[0]: e[1] for e in AUT_ETAPAS}
 NOME_AUT["aguardando"] = "Aguardando cirurgia autorizada"   # a_pedir travado pela regra do convênio
 # Etapas do SGA em que a cirurgia já está autorizada (ou adiante).
-CIRURGIA_AUTORIZADA = {9, 10, 12, 13, 14, 15, 19, 20}
+CIRURGIA_AUTORIZADA = {9, 10, 12, 13, 14, 15, 19, 20, 44}
 CATEGORIAS_ANEXO = {"autorizacao": "Documentos para o convênio", "setor": "Do setor (cotação, nota, etiqueta)"}
 
 

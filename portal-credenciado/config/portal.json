@@ -1,0 +1,22 @@
+{
+  "nome": "MedSênior — Portal do Credenciado",
+  "loginUrl": "https://ptlmedsenior.topsaude.com.br/PortalCredenciado",
+  "areaUrl": "https://ptlmedsenior.topsaude.com.br/PortalCredenciado/HomePortalCredenciado/Home/AreaLogada",
+  "esperaHumanoSegundos": 180,
+  "loggedInSelector": "a[data-href*='atd0021a.asp']",
+  "loggedOutSelector": "#login-submit",
+  "loggedOutUrl": "/Account/Login",
+  "exigeCaptcha": true,
+  "selectors": {
+    "usuario": "#usuario",
+    "senha": "#senha",
+    "entrar": "#login-submit",
+    "recaptcha": "iframe[src*='/recaptcha/'], .g-recaptcha",
+    "numeroPedido": "#num_pedido",
+    "buscarPedido": "PREENCHER",
+    "resultadoPedido": "PREENCHER",
+    "campoStatus": "PREENCHER",
+    "salvarStatus": "PREENCHER",
+    "mensagemSucesso": "PREENCHER"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "portal-credenciado",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Consulta/atualiza pedidos no portal do credenciado reaproveitando a sessão aberta por uma pessoa",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "login": "tsx src/index.ts --so-login",
+    "build": "tsc -p tsconfig.json",
+    "inspect": "tsx src/inspect.ts",
+    "test": "tsx test/portal.test.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "playwright": "^1.66.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

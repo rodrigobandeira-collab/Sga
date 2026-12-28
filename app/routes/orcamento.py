@@ -10,16 +10,17 @@ SYSDATE. A gravação real fica atrás de SGC_ORCAMENTO_MV=1 (como o cadastro de
 paciente): desligada, a tela valida e mostra tudo, mas não grava.
 """
 import os
+import re
 import threading
 from datetime import date, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from flask import (Blueprint, current_app, jsonify, render_template, request,
                    redirect, url_for, flash, session)
 
 from app.utils.decorators import login_required, perfil_required
 from app.utils.database import get_mysql_connection
-from app.utils import catalogo_opme, mv_lookups, orcamento_credito, tabela_precos
+from app.utils import catalogo_opme, mv_lookups, orcamento_credito, orcamento_geral, tabela_precos
 
 bp = Blueprint("orcamento", __name__, url_prefix="/orcamento")
 
@@ -67,7 +68,161 @@ def _atualizar_opme_se_vencido(convenio):
 
 EMPRESA = 1
 CONVENIO_PARTICULAR = 3
-FORMAS_PAGAMENTO = ["PIX", "Cartão de crédito", "Dinheiro", "Boleto", "Transferência"]
+FORMAS_PAGAMENTO = ["PIX", "Cartão de crédito", "Cartão de débito", "Dinheiro", "Boleto",
+                    "Transferência"]
+# Desconto só no pagamento à vista: o dinheiro entra de uma vez. Crédito e
+# boleto ficam de fora. Comparado sem caixa: o MV tem "CARTÃO DE CRÉDITO".
+FORMAS_A_VISTA = ("PIX", "Cartão de débito", "Dinheiro", "Transferência")
+DESCONTO_MIN, DESCONTO_MAX = Decimal("1"), Decimal("10")
+
+
+def a_vista(forma):
+    return (forma or "").strip().casefold() in {f.casefold() for f in FORMAS_A_VISTA}
+
+
+def aplicar_desconto(bruto, pct):
+    """(valor do desconto, líquido), em centavos. pct vazio/0 = sem desconto."""
+    bruto = Decimal(str(bruto or 0))
+    pct = Decimal(str(pct or 0))
+    desconto = (bruto * pct / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return desconto, bruto - desconto
+
+
+def ler_desconto(texto, forma):
+    """Desconto do formulário → (pct ou None, erro ou None).
+
+    Inteiro de 1 a 10%, e só com pagamento à vista. Vazio ou 0 = sem desconto."""
+    t = (texto or "").strip().replace("%", "").strip()
+    if not t:
+        return None, None
+    if not t.isdigit() or len(t) > 2:
+        return None, "Desconto inválido: use um número inteiro de 1 a 10."
+    pct = Decimal(t)
+    if pct == 0:
+        return None, None
+    if not (DESCONTO_MIN <= pct <= DESCONTO_MAX):
+        return None, "O desconto vai de 1% a 10%."
+    if not a_vista(forma):
+        return None, ("Desconto só no pagamento à vista (" + ", ".join(FORMAS_A_VISTA) + ").")
+    return pct.quantize(Decimal("0.01")), None
+
+
+# Linha que o SGI põe no fim da Observação (DS_ESPECIFICACAO) do MV quando há
+# desconto: o orçamento do MV não tem campo de desconto, e assim quem abre pela
+# tela do MV vê o desconto e o líquido. Ao reabrir/imprimir pelo SGI a linha é
+# tirada (o SGI mostra o desconto nos totais) e, ao salvar, é refeita.
+MARCA_DESCONTO = "[SGI] Desconto"
+_RE_LINHA_DESCONTO = re.compile(r"\s*" + re.escape(MARCA_DESCONTO) + r"[^\n]*")
+LIMITE_OBS = 1000
+
+
+def obs_sem_desconto(texto):
+    return _RE_LINHA_DESCONTO.sub("", texto or "").rstrip()
+
+
+def _como_info(desconto):
+    """Aceita o % (desconto à vista do Oftalmo) ou o dict do desconto."""
+    if not desconto:
+        return None
+    if isinstance(desconto, dict):
+        return desconto
+    return {"tipo": "pct", "pct": Decimal(str(desconto)), "valor": None, "avulso": False}
+
+
+def aplicar_info(bruto, desconto):
+    """(valor do desconto, líquido) para qualquer desconto: %, valor ou cortesia."""
+    info = _como_info(desconto)
+    bruto = Decimal(str(bruto or 0))
+    if not info:
+        return Decimal("0.00"), bruto
+    if info["tipo"] == "cortesia":
+        return bruto, Decimal("0.00")
+    if info["tipo"] == "valor":
+        d = min(Decimal(str(info["valor"] or 0)), bruto).quantize(Decimal("0.01"))
+        return d, bruto - d
+    return aplicar_desconto(bruto, info.get("pct"))
+
+
+def rotulo_desconto(desconto):
+    """'5%', 'R$ 300,00' ou 'cortesia'."""
+    info = _como_info(desconto)
+    if not info:
+        return ""
+    if info["tipo"] == "cortesia":
+        return "cortesia"
+    if info["tipo"] == "valor":
+        return brl(info["valor"])
+    return pct_fmt(info["pct"])
+
+
+def obs_com_desconto(texto, desconto, bruto):
+    """Observação para o MV: o texto digitado + a linha do desconto, se houver."""
+    obs = obs_sem_desconto(texto)
+    info = _como_info(desconto)
+    if not info:
+        return obs[:LIMITE_OBS] or None
+    valor_desc, liquido = aplicar_info(bruto, info)
+    if info.get("avulso"):
+        cabeca = ("[SGI] Desconto cortesia" if info["tipo"] == "cortesia"
+                  else f"[SGI] Desconto {rotulo_desconto(info)}")
+    else:
+        cabeca = f"{MARCA_DESCONTO} à vista {rotulo_desconto(info)}"
+    # O desconto passa por aprovação no SGI: até lá vale o valor sem desconto.
+    linha = (f"{cabeca} (vale só se aprovado no SGI): valor sem desconto {brl(bruto)}, "
+             f"desconto - {brl(valor_desc)}, total com desconto {brl(liquido)}")
+    obs = obs[:LIMITE_OBS - len(linha) - 1].rstrip()
+    return (obs + "\n" + linha) if obs else linha
+
+
+TIPOS_DESCONTO_GERAL = (("", "Sem desconto"), ("pct", "Percentual (%)"),
+                        ("valor", "Valor do desconto (R$)"),
+                        # Digita o que o paciente vai pagar; grava como desconto em
+                        # valor (bruto − final). Orçamento 879: digitaram o final no
+                        # campo do desconto e o total virou a diferença.
+                        ("final", "Valor final com desconto (R$)"),
+                        ("cortesia", "Cortesia (100%)"))
+EXT_COMPROVANTE = (".pdf", ".png", ".jpg", ".jpeg", ".webp")
+
+
+def ler_desconto_geral(tipo, valor_txt, bruto):
+    """Desconto avulso do Geral particular → (info ou None, erro ou None).
+    Percentual (acima de 0 e até 100), valor (até o total) ou cortesia. Não
+    depende da forma de pagamento; o comprovante é conferido à parte."""
+    tipo = (tipo or "").strip()
+    if not tipo:
+        return None, None
+    if tipo == "cortesia":
+        return {"tipo": "cortesia", "pct": Decimal("100"), "valor": None, "avulso": True}, None
+    t = (valor_txt or "").strip().replace("%", "").replace("R$", "").strip()
+    if tipo == "pct":
+        try:
+            pct = Decimal(t.replace(",", "."))
+        except InvalidOperation:
+            return None, "Informe o percentual do desconto."
+        if not (Decimal("0") < pct <= Decimal("100")):
+            return None, "O percentual do desconto vai de 0,01% a 100%."
+        return {"tipo": "pct", "pct": pct.quantize(Decimal("0.01")), "valor": None, "avulso": True}, None
+    if tipo == "final":
+        final = moeda(t)
+        b = Decimal(str(bruto or 0))
+        if final <= 0:
+            return None, "Informe o valor final que o paciente vai pagar."
+        if final >= b:
+            return None, "O valor final com desconto tem que ser menor que o valor do orçamento."
+        return {"tipo": "valor", "pct": None, "valor": (b - final).quantize(Decimal("0.01")), "avulso": True}, None
+    if tipo == "valor":
+        valor = moeda(t)
+        if valor <= 0:
+            return None, "Informe o valor do desconto."
+        if valor > Decimal(str(bruto or 0)):
+            return None, "O desconto não pode passar do valor do orçamento."
+        return {"tipo": "valor", "pct": None, "valor": valor.quantize(Decimal("0.01")), "avulso": True}, None
+    return None, "Tipo de desconto inválido."
+
+
+def pct_fmt(pct):
+    """Decimal('5.00') → '5%'; Decimal('2.50') → '2,5%'."""
+    return f"{Decimal(str(pct)).normalize():f}".replace(".", ",") + "%"
 
 
 def gravacao_habilitada():
@@ -197,7 +352,9 @@ def carregar_orcamento(numero):
         cab = _fetch_mv("""
             SELECT o.CD_VAL_PROC_ORCAMENTO, o.DT_REFERENCIA, o.DT_VALIDADE_ORCAMENTO,
                    o.NM_PACIENTE, o.CD_PACIENTE, o.NR_TELEFONE, o.EMAIL,
-                   o.TP_ATENDIMENTO, o.FORMA_PAGAMENTO, o.DS_ESPECIFICACAO
+                   o.TP_ATENDIMENTO, o.FORMA_PAGAMENTO, o.DS_ESPECIFICACAO,
+                   o.CD_PRESTADOR, (SELECT pr.NM_PRESTADOR FROM DBAMV.PRESTADOR pr
+                                     WHERE pr.CD_PRESTADOR = o.CD_PRESTADOR) NM_PRESTADOR
               FROM DBAMV.VAL_PROC_ORCAMENTO o
              WHERE o.CD_VAL_PROC_ORCAMENTO = :cd
         """, {"cd": int(numero)})
@@ -235,8 +392,11 @@ def carregar_orcamento(numero):
             "paciente": c["NM_PACIENTE"], "cd_paciente": c["CD_PACIENTE"], "cpf": cpf,
             "telefone": c["NR_TELEFONE"] or "", "email": c["EMAIL"] or "",
             "tp_atendimento": "Cirúrgico / Internação" if c["TP_ATENDIMENTO"] == "I" else "Ambulatorial",
-            "forma_pagamento": c["FORMA_PAGAMENTO"] or "", "observacao": c["DS_ESPECIFICACAO"] or "",
-            "convenio": conv, "medico": "", "orientador": "", "parcelas": None,
+            "forma_pagamento": c["FORMA_PAGAMENTO"] or "",
+            "observacao": obs_sem_desconto(c["DS_ESPECIFICACAO"]),
+            "convenio": conv, "medico": (c.get("NM_PRESTADOR") or "").strip(), "cd_prestador": c.get("CD_PRESTADOR"),
+            "orientador": "", "parcelas": None,
+            "desconto_info": _desconto_de(numero),
             "inclusos": [], "nao_inclusos": [],
             "itens": [{"cd_pro_fat": i["CD_PRO_FAT"], "descricao": i["DS_PRO_FAT"] or i["CD_PRO_FAT"],
                        "qtde": int(i["QTDE"] or 1), "vl_pro_fat": float(i["VL_PRO_FAT"] or 0),
@@ -247,6 +407,24 @@ def carregar_orcamento(numero):
         # encontrado" tanto para número inexistente quanto para erro de SQL.
         print(f"[ORCAMENTO] Falha ao carregar {numero}: {str(e).splitlines()[0]}")
         return None
+
+
+def _desconto_de(numero):
+    """Desconto do orçamento (registro do SGI: info_desconto), ou None. Sem
+    conseguir ler, None: melhor mostrar o preço cheio do que inventar um desconto."""
+    try:
+        return orcamento_credito.descontos_dos_orcamentos([numero]).get(int(numero))
+    except Exception as e:
+        print(f"[ORCAMENTO] desconto de {numero}: {e}")
+        return None
+
+
+def _desconto_valor_form(info):
+    if not info or info.get("tipo") == "cortesia":
+        return ""
+    if info.get("tipo") == "valor":
+        return _num_br(info["valor"])
+    return f"{info['pct']:f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
 def _num_br(v):
@@ -409,6 +587,32 @@ def _eh_autor(registro):
     return orcamento_credito.eh_autor(registro, _usuario_id(), _usuario())
 
 
+# Quem mexe nos orçamentos de todos, além do Administrador (perfil 1):
+# WALDIR NASCIMENTO SILVA PEREIRA (990008). SGC_ORCAMENTO_EDITA_TODOS (IDs
+# separados por vírgula) acrescenta outros sem mexer no código.
+EDITAM_TODOS = {990008}
+
+
+def _editam_todos():
+    extra = os.environ.get("SGC_ORCAMENTO_EDITA_TODOS", "")
+    return EDITAM_TODOS | {int(x) for x in re.findall(r"\d+", extra)}
+
+
+def _eh_admin():
+    if session.get("perfil_id") == 1:
+        return True
+    try:
+        return int(_usuario_id() or 0) in _editam_todos()
+    except (TypeError, ValueError):
+        return False
+
+
+def _pode_mexer(registro):
+    """Editar/cancelar o ORÇAMENTO: quem criou, ou o Administrador (perfil 1).
+    O cancelamento de crédito continua só com o autor (_eh_autor)."""
+    return _eh_admin() or _eh_autor(registro)
+
+
 # ---------------------------------------------------------------- contexto comum
 
 def _contexto_form(form, itens=None, erros=None):
@@ -419,10 +623,86 @@ def _contexto_form(form, itens=None, erros=None):
         convenios=listar_convenios(), prestadores=[],
         convenio_particular=CONVENIO_PARTICULAR,
         formas_pagamento=FORMAS_PAGAMENTO, total_fmt=brl(0),
+        formas_a_vista=FORMAS_A_VISTA,
+        # Orçamento de guia do Fluxo Particular do Geral: busca de itens só no
+        # MV (a tabela de preços da casa é a do Oftalmo) e desconto avulso.
+        orcamento_geral=_modo_geral((form or {}).get("cd_solicitacao")),
+        tipos_desconto_geral=TIPOS_DESCONTO_GERAL,
+        imp_anestesias=orcamento_geral.ANESTESIAS, imp_regimes=orcamento_geral.REGIMES,
         # A busca de itens segue o modo de trabalho: no modo Exames só aparecem
         # exames. A tela avisa — sem isso, procurar um pacote de cirurgia
         # voltava vazio e parecia que o catálogo tinha sumido.
         origem_exames=_origem_atual() == orcamento_credito.ORIGEM_EXAMES)
+
+
+def _modo_geral(solicitacao_id):
+    """A guia é do Fluxo Particular do Geral?"""
+    sid = (solicitacao_id or "").strip()
+    if not sid:
+        return False
+    try:
+        from app.utils import fluxo_particular
+        conn = get_mysql_connection()
+        cur = conn.cursor()
+        try:
+            return fluxo_particular.eh_particular(cur, sid)
+        finally:
+            cur.close()
+            conn.close()
+    except Exception as e:
+        print(f"[ORCAMENTO] fluxo particular de {sid}: {e}")
+        return False
+
+
+def _prefill_particular(sid):
+    """Dados do Fluxo Particular para o orçamento. Devolve (prefill, faltando)."""
+    from app.utils import fluxo_particular
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        d = fluxo_particular.ler(cur, sid)
+    finally:
+        cur.close()
+        conn.close()
+    if not d:
+        return {}, []
+    pre = {"nm_paciente": d.get("NomeCompleto") or d.get("PacienteNome") or "",
+           "cpf": d.get("CPF") or "", "email": d.get("Email") or "",
+           "nr_telefone": d.get("PacienteTelefone") or ""}
+    if d.get("PacienteID"):
+        pre["cd_paciente"] = str(d["PacienteID"]).lstrip("0")
+    if d.get("MedicoCod"):
+        pre["cd_prestador"] = d["MedicoCod"]
+        pre["prestador_busca"] = f"{d['MedicoCod']} · {d.get('MedicoNome') or ''}".strip(" ·")
+    elif d.get("MedicoNome"):
+        pre["prestador_busca"] = d["MedicoNome"]
+    return pre, fluxo_particular.faltando(d)
+
+
+def _reexibir(f, erros=None, **extra):
+    """Contexto para devolver o formulário como a pessoa o enviou — com os
+    itens. Antes, qualquer erro ao salvar voltava a tela sem os itens."""
+    tipos, procs = f.getlist("item_tipo[]"), f.getlist("item_pro_fat[]")
+    cods, qtds = f.getlist("item_cd_pro_fat[]"), f.getlist("item_qtde[]")
+    valores, portes = f.getlist("item_vl_pro_fat[]"), f.getlist("item_vl_porte[]")
+    itens = []
+    for i, proc in enumerate(procs):
+        pega = lambda lst: lst[i] if i < len(lst) else ""
+        if not proc.strip() and not pega(valores).strip():
+            continue
+        qtde = int(pega(qtds)) if pega(qtds).isdigit() else 1
+        itens.append({
+            "tipo": pega(tipos) or "procedimento", "descricao": proc,
+            "cd_pro_fat": pega(cods), "qtde": qtde,
+            "vl_pro_fat_fmt": pega(valores), "vl_porte_fmt": pega(portes),
+            "subtotal_fmt": brl((moeda(pega(valores)) + moeda(pega(portes))) * qtde),
+        })
+    ctx = _contexto_form(f, itens=itens, erros=erros)
+    edicao = (f.get("cd_orcamento") or "").strip()
+    if edicao.isdigit():
+        ctx.update(numero=int(edicao), editando=int(edicao))
+    ctx.update(extra)
+    return ctx
 
 
 # ---------------------------------------------------------------- rotas
@@ -524,12 +804,17 @@ def novo():
             "cd_convenio": CONVENIO_PARTICULAR, "tp_atendimento": "I"}
     if agendamento:
         form.update(_prefill_do_agendamento(agendamento))
+    elif solicitacao and _modo_geral(solicitacao):
+        # Fluxo Particular do Geral: orça com o que houver; os dados completos
+        # do paciente só são exigidos para liberar (pagamento).
+        pre, _faltando = _prefill_particular(solicitacao)
+        form.update({k: v for k, v in pre.items() if v})
     elif solicitacao:
         form.update(_prefill_da_solicitacao(solicitacao))
     return render_template("orcamento/novo.html", **_contexto_form(form))
 
 
-def _pode_editar(numero):
+def _pode_editar(numero, conferir_mv=False):
     """(ok, motivo). Guarda o dinheiro: o que virou cobrança não se reescreve.
 
     Cancelado: o valor dele já não vale; reabrir a edição faria um orçamento
@@ -541,11 +826,21 @@ def _pode_editar(numero):
     crédito é refeito com o valor novo (ver salvar).
     """
     try:
-        if not _eh_autor(orcamento_credito.orcamento_por_numero(numero)):
-            return False, (f"O orçamento {numero} só pode ser alterado por quem o criou.")
+        if not _pode_mexer(orcamento_credito.orcamento_por_numero(numero)):
+            return False, (f"O orçamento {numero} só pode ser alterado por quem o criou "
+                           "ou pelo administrador.")
         if orcamento_credito.orcamentos_cancelados([numero]).get(numero):
             return False, (f"O orçamento {numero} está cancelado e não pode ser "
                            "alterado. Faça um novo.")
+        if orcamento_credito.orcamentos_finalizados([numero]).get(numero):
+            return False, (f"O orçamento {numero} já foi pago e não pode ser alterado.")
+        # Pagamento que ainda não tinha chegado (caixa do Max, crédito pago mais
+        # antigo que outro aguardando): confere no MV quando for de fato mexer.
+        if conferir_mv:
+            # adiantamento gerado no caixa e não pago não trava: ao salvar, é cancelado no MV
+            bloqueio = orcamento_credito.motivo_pago(numero, aceitar_caixa_aberto=True)
+            if bloqueio:
+                return False, bloqueio.replace("Estorne o recebimento antes.", "Não pode ser alterado.")
         credito = orcamento_credito.credito_do_orcamento(numero)
         if credito and credito["Status"] == orcamento_credito.PAGO:
             return False, (f"O orçamento {numero} já tem o crédito "
@@ -573,7 +868,7 @@ def editar(numero):
         flash(f"Orçamento {numero} não encontrado no MV.")
         return redirect(url_for("orcamento.consulta"))
 
-    ok, motivo = _pode_editar(numero)
+    ok, motivo = _pode_editar(numero, conferir_mv=True)
     if not ok:
         flash(motivo)
         return redirect(url_for("orcamento.consulta"))
@@ -596,10 +891,26 @@ def editar(numero):
         # carregar_orcamento devolve o rótulo da impressão, não o código
         "tp_atendimento": "A" if str(o.get("tp_atendimento", "")).startswith("Ambul") else "I",
         "forma_pagamento": o.get("forma_pagamento") or "",
+        "desconto_pct": (f"{(o.get('desconto_info') or {}).get('pct'):f}".rstrip("0").rstrip(".")
+                         if (o.get("desconto_info") or {}).get("tipo") == "pct"
+                         and not (o.get("desconto_info") or {}).get("avulso") else ""),
+        "desconto_tipo": ((o.get("desconto_info") or {}).get("tipo") or ""
+                          if (o.get("desconto_info") or {}).get("avulso") else ""),
+        "desconto_valor": (_desconto_valor_form(o.get("desconto_info"))
+                           if (o.get("desconto_info") or {}).get("avulso") else ""),
         "dt_validade_orcamento": validade,
         "ds_especificacao": o.get("observacao") or "",
         "cd_agendamento": "",
+        # A guia de origem: é ela que diz se o orçamento é do Geral particular.
+        "cd_solicitacao": (orcamento_credito.orcamento_por_numero(numero) or {}).get("SolicitacaoID") or "",
+        "cd_prestador": o.get("cd_prestador") or "",
+        "prestador_busca": (f"{o['cd_prestador']} · {o.get('medico') or ''}".strip(" ·")
+                            if o.get("cd_prestador") else ""),
     }
+    try:
+        form.update(orcamento_geral.para_form(numero))
+    except Exception as e:
+        print(f"[ORCAMENTO] impressão do Geral {numero}: {e}")
 
     itens = [{
         # O tipo não é gravado no MV — a tabela de itens só tem o código. Ao
@@ -632,7 +943,7 @@ def salvar():
     valores = f.getlist("item_vl_pro_fat[]")
     portes = f.getlist("item_vl_porte[]")
 
-    itens = []
+    itens, sem_codigo = [], []
     for i, proc in enumerate(procs):
         valor = moeda(valores[i] if i < len(valores) else "")
         porte = moeda(portes[i] if i < len(portes) else "")
@@ -644,6 +955,12 @@ def salvar():
         if not proc.strip() or valor <= 0:
             continue
         codigo = (cods[i] if i < len(cods) and cods[i] else proc.split(" ")[0]).strip()
+        # Item digitado sem escolher na lista: a primeira palavra virava o código
+        # ("LIPOASPIRAÇÃO", 13 letras) e o MV recusava com ORA-12899 (CD_PRO_FAT
+        # tem 8). Código do MV: até 8 caracteres, sem espaço.
+        if not codigo or len(codigo) > 8 or not codigo.replace("-", "").replace(".", "").isalnum():
+            sem_codigo.append(proc.strip()[:60])
+            continue
         itens.append({
             # A tabela de preços guarda 25089; no MV o código é 00025089.
             "cd_pro_fat": codigo.zfill(8) if codigo.isdigit() else codigo,
@@ -652,6 +969,9 @@ def salvar():
         })
 
     erros = []
+    for sem in sem_codigo:
+        erros.append(f"O item «{sem}» não foi escolhido na lista: busque e clique no procedimento "
+                     "(ou digite o código do MV) para ele ter o código.")
     if not f.get("nm_paciente", "").strip():
         erros.append("Informe o nome do paciente.")
     if not f.get("cd_convenio"):
@@ -660,9 +980,32 @@ def salvar():
         erros.append("Selecione o tipo de atendimento.")
     if not itens:
         erros.append("Inclua ao menos um item com procedimento e valor.")
+    # O valor do orçamento é o LÍQUIDO: é o que o paciente paga.
+    bruto = sum((Decimal(str(i["vl_pro_fat"])) + Decimal(str(i.get("vl_porte") or 0)))
+                * i["qtde"] for i in itens)
+    geral = _modo_geral(f.get("cd_solicitacao"))
+    anexo_desc = request.files.get("desconto_anexo")
+    anexo_desc = anexo_desc if (anexo_desc and anexo_desc.filename) else None
+    anexo_anterior = None
+    if geral:
+        # Geral particular: desconto avulso (%, valor ou cortesia), sempre com
+        # o comprovante da liberação.
+        desconto, erro_desc = ler_desconto_geral(f.get("desconto_tipo"), f.get("desconto_valor"), bruto)
+        edicao_num = (f.get("cd_orcamento") or "").strip()
+        if desconto and edicao_num.isdigit():
+            anexo_anterior = (orcamento_credito.info_desconto(
+                orcamento_credito.orcamento_por_numero(int(edicao_num))) or {}).get("anexo")
+        if desconto and not anexo_desc and not anexo_anterior:
+            erro_desc = erro_desc or ("Anexe o documento ou o print que comprova a liberação do desconto.")
+        if anexo_desc and os.path.splitext(anexo_desc.filename)[1].lower() not in EXT_COMPROVANTE:
+            erro_desc = erro_desc or "O comprovante do desconto deve ser PDF ou imagem (PNG, JPG)."
+    else:
+        desconto, erro_desc = ler_desconto(f.get("desconto_pct"), f.get("forma_pagamento"))
+    if erro_desc:
+        erros.append(erro_desc)
 
     if erros:
-        return render_template("orcamento/novo.html", **_contexto_form(f, erros=erros)), 400
+        return render_template("orcamento/novo.html", **_reexibir(f, erros=erros)), 400
 
     validade = f.get("dt_validade_orcamento") or None
     dados = {
@@ -674,19 +1017,33 @@ def salvar():
         "cd_convenio": CONVENIO_PARTICULAR,
         "tp_atendimento": f.get("tp_atendimento"),
         "cd_prestador": int(f.get("cd_prestador")) if (f.get("cd_prestador") or "").isdigit() else None,
-        "forma_pagamento": f.get("forma_pagamento") or None,
+        # Geral particular: sem forma combinada (a folha traz à vista e cartão).
+        "forma_pagamento": None if geral else (f.get("forma_pagamento") or None),
         "dt_validade": datetime.strptime(validade, "%Y-%m-%d").date() if validade else None,
-        "ds_especificacao": (f.get("ds_especificacao") or "")[:1000] or None,
+        "ds_especificacao": None,   # montada abaixo, com a linha do desconto
     }
 
     # Edição: o formulário é o mesmo, e o que diz qual dos dois caminhos seguir
     # é o número vir no corpo. Sem ele, é orçamento novo.
     edicao = (f.get("cd_orcamento") or "").strip()
-    total_novo = sum((Decimal(str(i["vl_pro_fat"])) + Decimal(str(i.get("vl_porte") or 0)))
-                     * i["qtde"] for i in itens)
+
+    # Orçamento NOVO para quem já tem outro em aberto (não pago, não cancelado,
+    # na validade): pergunta antes. A tela já pergunta ao clicar em salvar; isto
+    # é a mesma trava do lado do servidor, caso o aviso da tela não tenha rodado.
+    if not edicao.isdigit() and "1" not in f.getlist("confirmar_pendente"):
+        try:
+            pend = pendentes_do_paciente(dados["cd_paciente"], dados["nm_paciente"])
+        except Exception as e:
+            print(f"[ORCAMENTO] pendentes ao salvar: {str(e).splitlines()[0]}")
+            pend = []
+        if pend:
+            return render_template("orcamento/novo.html", **_reexibir(f, pendentes=pend)), 200
+
+    total_novo = aplicar_info(bruto, desconto)[1]
+    dados["ds_especificacao"] = obs_com_desconto(f.get("ds_especificacao"), desconto, bruto)
     credito_antigo = None
     if edicao.isdigit():
-        ok, motivo = _pode_editar(int(edicao))
+        ok, motivo = _pode_editar(int(edicao), conferir_mv=True)
         if not ok:
             flash(motivo)
             return redirect(url_for("orcamento.consulta"))
@@ -705,24 +1062,32 @@ def salvar():
                 flash(f"O orçamento não foi alterado: o crédito #{credito_antigo['CreditoID']} "
                       f"não pôde ser cancelado ({erro_cred}).")
                 return redirect(url_for("orcamento.consulta"))
+        # Adiantamento (conta a receber) que o caixa gerou e o paciente não pagou:
+        # cancela no MV antes de mexer no orçamento; o caixa gera outro ao receber.
+        canc_caixa, erro_caixa = orcamento_credito.cancelar_adiantamentos_abertos(
+            int(edicao), usuario=_usuario(), usuario_id=_usuario_id(),
+            motivo=f"Orcamento {edicao} alterado no SGI")
+        if erro_caixa:
+            flash(f"O orçamento não foi alterado: {erro_caixa}")
+            return redirect(url_for("orcamento.consulta"))
         numero, erro = atualizar(int(edicao), dados, itens)
+        if canc_caixa and not erro:
+            flash(f"Adiantamento {', '.join(map(str, canc_caixa))} gerado no caixa e não pago foi cancelado no MV. "
+                  f"Ao receber, o caixa gera um novo com o valor atualizado.")
         if credito_antigo and not erro:
             flash(f"Crédito #{credito_antigo['CreditoID']} cancelado (valor mudou). O paciente paga na "
                   f"tesouraria informando o orçamento {edicao}.")
     else:
         numero, erro = gravar(dados, itens)
     if erro:
-        ctx = _contexto_form(f, erros=[erro])
-        if edicao.isdigit():
-            ctx.update(numero=int(edicao), editando=int(edicao))
+        ctx = _reexibir(f, erros=[erro])
         flash(erro)
         return render_template("orcamento/novo.html", **ctx), 200
 
     # O MV guarda o orçamento, mas não de qual agendamento do SGC ele saiu: o
     # cabeçalho só tem CD_PACIENTE, e o paciente tem vários de cada. Sem este
     # registro, o card da agenda não tem como mostrar "orçamento nº X".
-    total = sum((Decimal(str(i["vl_pro_fat"])) + Decimal(str(i.get("vl_porte") or 0)))
-                * i["qtde"] for i in itens)
+    total = total_novo
     # REPLACE: o total registrado acompanha a edição. O agendamento de origem,
     # quando a edição não o traz no formulário, é relido do registro — senão
     # editar um orçamento o desligaria do card da agenda de onde ele saiu.
@@ -734,12 +1099,43 @@ def salvar():
             agendamento = str(anterior.get("AgendamentoID") or "")
         # A guia de origem (Quimio ocular) segue o mesmo raciocínio.
         solicitacao = solicitacao or (anterior.get("SolicitacaoID") or "")
+    if desconto and geral:
+        # Comprovante da liberação: vai para os anexos da guia; o orçamento
+        # guarda qual é. Sem arquivo novo na edição, vale o que já estava.
+        desconto["anexo"] = anexo_anterior
+        if anexo_desc:
+            try:
+                from app.utils import fluxo_particular
+                desconto["anexo"] = fluxo_particular.anexar_comprovante(
+                    solicitacao, anexo_desc, numero, _usuario_id(), _usuario())
+            except Exception as e:
+                print(f"[ORCAMENTO] comprovante do desconto {numero}: {e}")
+                flash(f"Atenção: o comprovante do desconto não foi anexado ({e}). Anexe-o na guia.")
     orcamento_credito.registrar_orcamento(
         numero, total,
         agendamento_id=int(agendamento) if agendamento.isdigit() else None,
         solicitacao_id=solicitacao or None,
         paciente_id=dados["cd_paciente"], paciente_nome=dados["nm_paciente"],
-        usuario=_usuario(), origem=_origem_atual(), usuario_id=_usuario_id())
+        usuario=_usuario(), origem=_origem_atual(), usuario_id=_usuario_id(),
+        # O desconto à vista do Oftalmo chega como o % (Decimal); o registro
+        # espera o dict — sem converter, o registro falhava e ficava sem desconto.
+        desconto=_como_info(desconto), bruto=bruto)
+    if desconto and (orcamento_credito.orcamento_por_numero(numero) or {}).get("DescontoStatus") == orcamento_credito.DESCONTO_PENDENTE:
+        flash(f"Orçamento {numero}: o desconto foi para aprovação. Até ser aprovado, o caixa cobra o valor sem desconto.")
+    if geral:
+        try:
+            orcamento_geral.salvar(numero, f, usuario=_usuario())
+        except Exception as e:
+            print(f"[ORCAMENTO] impressão do Geral {numero}: {e}")
+            flash(f"Atenção: anestesia/regime da impressão não foram gravados ({e}).")
+    # Fluxo Particular do Geral: orçamento criado leva a guia para Aguardando
+    # pagamento (ou Liberado, se for cortesia).
+    if solicitacao and geral:
+        try:
+            from app.utils import fluxo_particular
+            fluxo_particular.sincronizar(solicitacao, ligar_pagamentos=False)
+        except Exception as e:
+            print(f"[ORCAMENTO] fluxo particular {solicitacao}: {e}")
 
     flash("Orçamento %s %s." % (numero, "alterado" if edicao.isdigit() else "salvo"))
     if f.get("acao") == "pdf":
@@ -759,15 +1155,27 @@ def impressao(numero):
     soma_proc = sum(Decimal(str(i["vl_pro_fat"])) * i["qtde"] for i in o["itens"])
     # O porte é por unidade: multiplica pela quantidade, como o valor.
     soma_porte = sum(Decimal(str(i.get("vl_porte") or 0)) * i["qtde"] for i in o["itens"])
-    total = soma_proc + soma_porte
+    bruto = soma_proc + soma_porte
+    info = o.get("desconto_info")
+    # Desconto aguardando aprovação (ou recusado) não sai na folha: vale o
+    # valor sem desconto; a barra da tela avisa.
+    if info and not info.get("aprovado"):
+        o["desconto_situacao"] = info.get("status")
+        o["desconto_proposto"] = rotulo_desconto(info)
+        info = None
+    desconto, total = aplicar_info(bruto, info)
     for i in o["itens"]:
         i["vl_pro_fat_fmt"] = brl(i["vl_pro_fat"])
         i["vl_porte_fmt"] = brl(i["vl_porte"]) if i.get("vl_porte") else None
         i["subtotal_fmt"] = brl((Decimal(str(i["vl_pro_fat"]))
                                  + Decimal(str(i.get("vl_porte") or 0))) * i["qtde"])
     o.update({"soma_proc_fmt": brl(soma_proc), "soma_porte_fmt": brl(soma_porte),
-              "total_fmt": brl(total), "desconto": None, "desconto_fmt": brl(0),
-              "desconto_pct": None})
+              "bruto_fmt": brl(bruto), "total_fmt": brl(total),
+              "desconto": desconto if info else None, "desconto_fmt": brl(desconto),
+              "desconto_rotulo": ("Cortesia" if (info or {}).get("tipo") == "cortesia" else
+                                  (f"Desconto concedido ({rotulo_desconto(info)})" if (info or {}).get("avulso")
+                                   else f"Desconto concedido ({rotulo_desconto(info)} · pagamento à vista)"))
+                                 if info else None})
     try:
         _reg = orcamento_credito.orcamento_por_numero(numero) or {}
     except Exception:
@@ -782,11 +1190,163 @@ def impressao(numero):
         pode_editar = _pode_editar(int(numero))[0]
     except (TypeError, ValueError):
         pode_editar = False
+    sid_reg = _reg.get("SolicitacaoID") or ""
+    if sid_reg and _modo_geral(sid_reg):
+        return render_template("orcamento/impressao_geral.html", o=o, numero=numero,
+                               voltar_url=voltar_url, pode_editar=pode_editar, criado_por=criado_por,
+                               **_contexto_impressao_geral(o, numero, sid_reg, total))
     return render_template("orcamento/impressao.html", o=o, imprimir=request.args.get("imprimir"),
                            criado_por=criado_por, voltar_url=voltar_url,
                            pode_editar=pode_editar, numero=numero,
                            empresa={"nome": "Max Day", "empresa": 1,
                                     "cnpj": "02.434.658/0001-37"})
+
+
+MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
+         "setembro", "outubro", "novembro", "dezembro"]
+
+
+def _contexto_impressao_geral(o, numero, sid, total):
+    """A folha do Geral particular: procedimento, anestesia, o que está e o que
+    não está incluso, à vista × cartão e as condições (modelo da Central)."""
+    from app.utils import fluxo_particular
+    try:
+        imp = orcamento_geral.ler(numero)
+    except Exception as e:
+        print(f"[ORCAMENTO] impressão do Geral {numero}: {e}")
+        imp = {}
+    guia = {}
+    try:
+        conn = get_mysql_connection()
+        cur = conn.cursor(dictionary=True)
+        try:
+            guia = fluxo_particular.ler(cur, sid) or {}
+        finally:
+            cur.close()
+            conn.close()
+    except Exception as e:
+        print(f"[ORCAMENTO] guia {sid} na impressão: {e}")
+    itens = [i["descricao"] for i in o["itens"]]
+    horas = int(imp.get("HorasSala") or orcamento_geral.HORAS_SALA_PADRAO)
+    regime = imp.get("Regime") or "DAY_CLINIC"
+    inclusos = [orcamento_geral.REGIME_TEXTO.get(regime, orcamento_geral.REGIME_TEXTO["DAY_CLINIC"]),
+                "2 refeições inclusas (almoço, lanche ou jantar)",
+                "Descartáveis, gasoterapia e medicamentos",
+                f"Sala de cirurgia por até {horas} hora{'s' if horas > 1 else ''}, equipada com monitor, "
+                "aspirador, bisturi elétrico e oxímetro",
+                "Sala de recuperação pós-anestésica"]
+    extras = [x.strip() for x in (imp.get("Inclusos") or "").split(",") if x.strip()]
+    cpf = o.get("cpf") or fluxo_particular.so_digitos(guia.get("CPF") or "")
+    if cpf and len(cpf) == 11 and cpf.isdigit():
+        cpf = f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}"
+    try:
+        emissao = datetime.strptime(o["dt_referencia"], "%d/%m/%Y")
+    except (KeyError, ValueError):
+        emissao = datetime.now()
+    return {
+        "g": {
+            "procedimento": imp.get("Procedimento") or " + ".join(itens),
+            "itens": itens if (imp.get("Procedimento") or len(itens) > 1) else [],
+            "anestesia": imp.get("Anestesia") or "",
+            "cirurgiao": o.get("medico") or guia.get("MedicoNome") or "",
+            "inclusos": inclusos, "extras": extras,
+            "cpf": cpf or "",
+            "nome": (guia.get("NomeCompleto") or o.get("paciente") or "").strip(),
+            "extenso": orcamento_geral.por_extenso(total),
+            "entrada": brl(Decimal(str(total)) * fluxo_particular.ENTRADA_PCT / 100),
+            "restante": brl(Decimal(str(total)) - Decimal(str(total)) * fluxo_particular.ENTRADA_PCT / 100),
+            "entrada_pct": fluxo_particular.ENTRADA_PCT,
+            "cartao": [(r, brl(p), brl(t)) for r, p, t in orcamento_geral.parcelas_cartao(total)],
+            "hora_excedente": brl(orcamento_geral.VALOR_HORA_EXCEDENTE),
+            "hora_excedente_extenso": orcamento_geral.por_extenso(orcamento_geral.VALOR_HORA_EXCEDENTE).lower(),
+            "refeicao": brl(orcamento_geral.REFEICAO_OPCIONAL),
+            "cancelamento_pct": orcamento_geral.TAXA_CANCELAMENTO_PCT,
+            "data_extenso": f"{emissao.day:02d} de {MESES[emissao.month - 1]} de {emissao.year}",
+        },
+        "empresa": orcamento_geral.EMPRESA,
+    }
+
+
+def _liquido(linha, registros):
+    """Total que vale: com o desconto só depois de aprovado."""
+    info = orcamento_credito.info_desconto(registros.get(linha["NUMERO"]))
+    return aplicar_info(linha["TOTAL"] or 0, info if info and info.get("aprovado") else None)[1]
+
+
+def _situacao_desconto(reg):
+    info = orcamento_credito.info_desconto(reg)
+    return (info or {}).get("status") if info else None
+
+
+def pendentes_do_paciente(cd_paciente, nome):
+    """Orçamentos do paciente ainda em aberto: não cancelados, não pagos e
+    dentro da validade. Procura no MV (pega também o feito pela tela do MV),
+    pelo código do paciente ou pelo nome exato."""
+    nome = " ".join((nome or "").split()).upper()
+    cd = int(cd_paciente) if str(cd_paciente or "").isdigit() else None
+    if not cd and not nome:
+        return []
+    onde, binds = [], {}
+    if cd:
+        onde.append("o.CD_PACIENTE = :cd"); binds["cd"] = cd
+    if nome:
+        onde.append("UPPER(TRIM(o.NM_PACIENTE)) = :nome"); binds["nome"] = nome
+    linhas = _fetch_mv(f"""
+        SELECT o.CD_VAL_PROC_ORCAMENTO NUMERO, o.DT_REFERENCIA DATA,
+               o.DT_VALIDADE_ORCAMENTO VALIDADE, o.FORMA_PAGAMENTO FORMA,
+               (SELECT NVL(SUM(i.VL_PRO_FAT * NVL(i.QTDE,1) + NVL(i.VL_PORTE,0)), 0)
+                  FROM DBAMV.ITVAL_PROC_ORCAMENTO i
+                 WHERE i.CD_VAL_PROC_ORCAMENTO = o.CD_VAL_PROC_ORCAMENTO) TOTAL
+          FROM DBAMV.VAL_PROC_ORCAMENTO o
+         WHERE ({' OR '.join(onde)})
+           AND o.DT_REFERENCIA >= SYSDATE - 180
+           AND NVL(o.DT_VALIDADE_ORCAMENTO, o.DT_REFERENCIA + 30) >= TRUNC(SYSDATE)
+         ORDER BY o.CD_VAL_PROC_ORCAMENTO DESC""", binds)
+    if not linhas:
+        return []
+    # Pagamento feito na tesouraria com o nº do orçamento: liga antes de decidir.
+    try:
+        orcamento_credito.vincular_pagamentos_mv()
+        orcamento_credito.sincronizar_status()
+    except Exception as e:
+        print(f"[ORCAMENTO] pagamentos do MV (pendentes): {e}")
+    numeros = [r["NUMERO"] for r in linhas]
+    cancelados = orcamento_credito.orcamentos_cancelados(numeros)
+    finalizados = orcamento_credito.orcamentos_finalizados(numeros)
+    creditos = orcamento_credito.creditos_por_orcamento(numeros)
+    registros = orcamento_credito.registros_dos_orcamentos(numeros)
+    saida = []
+    for r in linhas:
+        n = r["NUMERO"]
+        if cancelados.get(n) or finalizados.get(n) \
+                or (creditos.get(n) or {}).get("Status") == orcamento_credito.PAGO:
+            continue
+        reg = registros.get(n) or {}
+        saida.append({
+            "numero": n,
+            "data": r["DATA"].strftime("%d/%m/%Y") if r["DATA"] else "",
+            "validade": r["VALIDADE"].strftime("%d/%m/%Y") if r["VALIDADE"] else "",
+            "forma": r["FORMA"] or "",
+            "total_fmt": brl(_liquido(r, registros)),
+            "criado_por": "" if reg.get("CriadoPor") == "Usuário" else (reg.get("CriadoPor") or ""),
+            "url_editar": (url_for("orcamento.editar", numero=n) if _pode_mexer(reg or None) else ""),
+            "url_ver": url_for("orcamento.impressao", numero=n),
+        })
+    return saida
+
+
+@bp.route("/pendentes")
+@login_required
+@perfil_required("Orcamentos")
+def pendentes():
+    """Para a tela avisar, antes de salvar um orçamento NOVO, que o paciente
+    já tem outro em aberto."""
+    try:
+        lista = pendentes_do_paciente(request.args.get("cd_paciente"), request.args.get("nome"))
+    except Exception as e:
+        print(f"[ORCAMENTO] pendentes: {str(e).splitlines()[0]}")
+        return jsonify({"orcamentos": [], "erro": "indisponível"})
+    return jsonify({"orcamentos": lista})
 
 
 @bp.route("/consulta")
@@ -857,10 +1417,11 @@ def consulta():
         finalizados = orcamento_credito.orcamentos_finalizados(numeros)
         origens = orcamento_credito.origens_dos_orcamentos(numeros)
         registros = orcamento_credito.registros_dos_orcamentos(numeros)
+        pagos = orcamento_credito.pagos_dos_orcamentos(numeros)
     except Exception as e:
         print(f"[ORCAMENTO] créditos da consulta: {e}")
         creditos, cancelados, origens, registros = {}, {}, {}, {}
-        finalizados = {}
+        finalizados, pagos = {}, {}
 
     # Cada modo vê os seus. Orçamento antigo, sem origem registrada (feito pela
     # tela do MV ou antes desta separação), aparece nos dois: escondê-lo seria
@@ -880,11 +1441,15 @@ def consulta():
         "criado_por": ("" if (registros.get(r["NUMERO"]) or {}).get("CriadoPor") == "Usuário"
                        else (registros.get(r["NUMERO"]) or {}).get("CriadoPor") or ""),
         # Editar e cancelar só para quem criou o orçamento.
-        "meu": _eh_autor(registros.get(r["NUMERO"])),
+        "meu": _pode_mexer(registros.get(r["NUMERO"])),
         "forma": r["FORMA"] or "",
         "itens": int(r["ITENS"] or 0),
-        "total_fmt": brl(r["TOTAL"]),
-        "total": float(r["TOTAL"] or 0),
+        # Total líquido: com o desconto à vista, quando houver (o MV guarda
+        # só os itens com o preço cheio).
+        "total_fmt": brl(_liquido(r, registros)),
+        "total": float(_liquido(r, registros)),
+        "desconto_pct_fmt": rotulo_desconto(orcamento_credito.info_desconto(registros.get(r["NUMERO"]))),
+        "desconto_situacao": _situacao_desconto(registros.get(r["NUMERO"])),
         # Dias até vencer (negativo = vencido). Só o ativo usa.
         "vence_em": ((r["VALIDADE"].date() if hasattr(r["VALIDADE"], "date") else r["VALIDADE"]) - date.today()).days
                     if r["VALIDADE"] else None,
@@ -896,7 +1461,14 @@ def consulta():
         "finalizado": finalizados.get(r["NUMERO"]) or (
             {"FinalizadoEm": creditos[r["NUMERO"]].get("PagoEm"),
              "FinalizadoPor": creditos[r["NUMERO"]].get("PagoPor")}
-            if (creditos.get(r["NUMERO"]) or {}).get("Status") == orcamento_credito.PAGO else None),
+            if (creditos.get(r["NUMERO"]) or {}).get("Status") == orcamento_credito.PAGO
+               and pagos.get(r["NUMERO"], 0) >= float(_liquido(r, registros)) - 0.01 else None),
+        # Pago em parte (entrada de 30%, sinal): quanto entrou e quanto falta.
+        "pago": pagos.get(r["NUMERO"], 0),
+        "pago_fmt": brl(pagos.get(r["NUMERO"], 0)),
+        "falta_fmt": brl(max(0, float(_liquido(r, registros)) - pagos.get(r["NUMERO"], 0))),
+        "pago_pct": (round(pagos.get(r["NUMERO"], 0) * 100 / float(_liquido(r, registros)))
+                     if float(_liquido(r, registros)) > 0 else 0),
         "solicitacao": (registros.get(r["NUMERO"]) or {}).get("SolicitacaoVinc") or "",
     } for r in linhas]
 
@@ -918,6 +1490,8 @@ def consulta():
         itens = [i for i in itens if i["finalizado"] and not i["cancelado"]]
     elif situacao == "ativo":
         itens = [i for i in itens if not i["finalizado"] and not i["cancelado"]]
+    elif situacao == "parcial":
+        itens = [i for i in itens if i["pago"] > 0.009 and not i["finalizado"] and not i["cancelado"]]
 
     # Vários orientadores de uma vez; "0" = sem orientador.
     orientador = [v.strip() for v in request.args.getlist("orientador") if v.strip().isdigit()]
@@ -943,6 +1517,7 @@ def consulta():
         "vencido": lambda i: i["ativo"] and i["vence_em"] is not None and i["vence_em"] < 0,
         "credito_aguardando": lambda i: i["ativo"] and i["credito"] and i["credito"].get("Status") != "Pago",
         "sem_credito": lambda i: i["ativo"] and not i["credito"],
+        "parcial": lambda i: i["ativo"] and i["pago"] > 0.009,
     }
     indicadores = {k: sum(1 for i in itens if f(i)) for k, f in focos.items()}
     indicadores["valor_ativo_fmt"] = brl(sum(i["total"] for i in itens if i["ativo"]))
@@ -1119,18 +1694,27 @@ def procedimento():
     # que ainda não entrou nas tabelas de preço do SGA (pacote recém-cadastrado,
     # como PCT TRABECULECTOMIA / GONIOTOMIA). Traz também o que não tem preço
     # no convênio — aí o valor é digitado à mão.
-    if (request.args.get("fonte") or "").strip().lower() == "mv":
+    # Geral particular (?geral=1): nada da tabela de preços da casa, que é a
+    # do Oftalmo — as duas buscas da linha vão ao catálogo do MV.
+    geral = request.args.get("geral") == "1"
+    if (request.args.get("fonte") or "").strip().lower() == "mv" or (geral and tipo != "opme"):
         itens = []
         try:
             for p in mv_lookups.buscar_procedimento_orcamento(
                     q, convenio or CONVENIO_PARTICULAR, limite=pedidos, tipo=tipo,
                     so_exames=_origem_atual() == orcamento_credito.ORIGEM_EXAMES,
                     so_com_valor=False):
+                avisos = []
+                if p.get("Valor") is None:
+                    avisos.append("sem preço no convênio")
+                if p.get("OutroTipo"):
+                    avisos.append({"pacote": "é pacote (PCT)", "procedimento": "é procedimento",
+                                   "taxa": "é taxa de sala"}.get(p.get("Tipo"), "outro tipo"))
                 itens.append({"codigo": str(p["ProcedimentoID"]).strip(),
                               "nome": (p["ProcedimentoNome"] or "").strip(),
                               "valor": p.get("Valor"), "porte": None,
-                              "aviso": None if p.get("Valor") is not None
-                                       else "sem preço no convênio"})
+                              "tipo": p.get("Tipo") if p.get("OutroTipo") else None,
+                              "aviso": " · ".join(avisos) or None})
         except Exception as e:
             print(f"[ORCAMENTO] busca no MV: {e}")
         truncado = len(itens) > LIMITE_BUSCA
@@ -1258,7 +1842,8 @@ def do_agendamento(agendamento_id):
         "url_impressao": url_for("orcamento.impressao", numero=r["NumeroMV"]),
         # Mesmas regras de _pode_editar, sem nova ida ao banco por linha.
         "url_editar": (url_for("orcamento.editar", numero=r["NumeroMV"])
-                       if _eh_autor(r) and (r.get("Status") or "") != orcamento_credito.CANCELADO
+                       if _pode_mexer(r) and (r.get("Status") or "") not in (
+                           orcamento_credito.CANCELADO, orcamento_credito.FINALIZADO)
                        and r["CreditoStatus"] != orcamento_credito.PAGO else ""),
         "url_pdf": url_for("orcamento.impressao", numero=r["NumeroMV"], imprimir=1),
     } for r in linhas]})
@@ -1309,12 +1894,20 @@ def cancelar_orcamento(numero):
     apagar a linha perderia o histórico e furaria a numeração. O cancelamento
     fica no SGC, que é quem passa a tratá-lo como cancelado.
     """
-    if not _eh_autor(orcamento_credito.orcamento_por_numero(numero)):
-        flash(f"O orçamento {numero} só pode ser cancelado por quem o criou.")
+    if not _pode_mexer(orcamento_credito.orcamento_por_numero(numero)):
+        flash(f"O orçamento {numero} só pode ser cancelado por quem o criou ou pelo administrador.")
         return redirect(request.referrer or url_for("orcamento.consulta"))
     ok, erro = orcamento_credito.cancelar_orcamento(
         numero, usuario=_usuario(), motivo=request.form.get("motivo"))
     flash(erro or f"Orçamento {numero} cancelado.")
+    # Fluxo Particular do Geral: sem orçamento, a guia volta para Orçamento.
+    sid_reg = (orcamento_credito.orcamento_por_numero(numero) or {}).get("SolicitacaoID")
+    if not erro and sid_reg and _modo_geral(sid_reg):
+        try:
+            from app.utils import fluxo_particular
+            fluxo_particular.sincronizar(sid_reg, ligar_pagamentos=False)
+        except Exception as e:
+            print(f"[ORCAMENTO] fluxo particular {sid_reg}: {e}")
     return redirect(request.referrer or url_for("orcamento.consulta"))
 
 
@@ -1453,6 +2046,60 @@ def _periodo_creditos(chave, de_txt, ate_txt):
     if chave == "custom":
         return (de_txt or None), (ate_txt or None)
     return (hoje - _td(days=29)).isoformat(), hoje.isoformat()     # "30"
+
+
+@bp.route("/descontos")
+@login_required
+@perfil_required("AprovarDesconto")
+def descontos():
+    """Aprovação de descontos: orçamento com desconto vale pelo valor sem
+    desconto (no caixa, na folha e no Fluxo Particular) até ser aprovado aqui."""
+    aba = request.args.get("aba") or "pendentes"
+    linhas = orcamento_credito.descontos_para_aprovar(
+        orcamento_credito.DESCONTO_PENDENTE if aba == "pendentes" else "")
+    for r in linhas:
+        info = r.get("desconto_info")
+        bruto = r.get("ValorBruto") if r.get("ValorBruto") is not None else r.get("ValorTotal")
+        com = r.get("ValorComDesconto") if r.get("ValorComDesconto") is not None else r.get("ValorTotal")
+        r.update({"bruto_fmt": brl(bruto or 0), "com_fmt": brl(com or 0),
+                  "desconto_fmt": brl(Decimal(str(bruto or 0)) - Decimal(str(com or 0))),
+                  "rotulo": rotulo_desconto(info) if info else "",
+                  "cortesia": (info or {}).get("tipo") == "cortesia",
+                  "criado_fmt": r["CriadoEm"].strftime("%d/%m/%Y %H:%M") if r.get("CriadoEm") else "",
+                  "avaliado_fmt": r["DescontoAvaliadoEm"].strftime("%d/%m/%Y %H:%M") if r.get("DescontoAvaliadoEm") else ""})
+    return render_template("orcamento/descontos.html", linhas=linhas, aba=aba,
+                           pendentes=orcamento_credito.contar_descontos_pendentes(),
+                           fluxo_ativo=orcamento_credito.aprovacao_desconto_ativa(),
+                           pode_configurar=_eh_admin_sistema())
+
+
+def _eh_admin_sistema():
+    """Quem administra as Configurações (perfil 1, Administrador)."""
+    try:
+        return int(session.get("perfil_id") or 0) == 1
+    except (TypeError, ValueError):
+        return False
+
+
+@bp.route("/descontos/<int:numero>", methods=["POST"])
+@login_required
+@perfil_required("AprovarDesconto")
+def avaliar_desconto(numero):
+    aprovar = request.form.get("acao") == "aprovar"
+    ok, erro, sid = orcamento_credito.avaliar_desconto(
+        numero, aprovar, usuario=_usuario(), usuario_id=_usuario_id(), obs=request.form.get("obs"))
+    if not ok:
+        flash(erro, "error")
+    else:
+        flash(f"Desconto do orçamento {numero} {'aprovado: o caixa já cobra o valor com desconto' if aprovar else 'recusado: vale o valor sem desconto'}.")
+        if sid:
+            # Fluxo Particular: cortesia aprovada libera; pago com desconto finaliza.
+            try:
+                from app.utils import fluxo_particular
+                fluxo_particular.sincronizar(sid, ligar_pagamentos=False)
+            except Exception as e:
+                print(f"[ORCAMENTO] fluxo particular após avaliar desconto {numero}: {e}")
+    return redirect(url_for("orcamento.descontos"))
 
 
 @bp.route("/creditos")

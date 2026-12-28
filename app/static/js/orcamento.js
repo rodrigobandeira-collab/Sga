@@ -11,6 +11,78 @@
   var statusEl = document.getElementById('status-validacao');
   var contadorItens = document.getElementById('itens-contador');
   var btnSalvar = document.getElementById('btn-salvar');
+  var formaEl = document.getElementById('forma_pagamento');
+  var descontoSel = document.getElementById('desconto_pct');
+  var descEl = document.getElementById('total-desconto');
+  var rotuloEl = document.getElementById('total-rotulo');
+  var aVista = formaEl ? (formaEl.getAttribute('data-a-vista') || '').toLowerCase().split('|') : [];
+
+  // Desconto só com pagamento à vista: fora dele o campo trava em "Sem desconto"
+  // (o servidor confere de novo ao salvar).
+  function formaAVista() {
+    return !!formaEl && aVista.indexOf(formaEl.value.trim().toLowerCase()) >= 0;
+  }
+  // Geral particular: desconto avulso (%, valor ou cortesia), com comprovante.
+  var tipoGeral = document.getElementById('desconto_tipo');
+  var valorGeral = document.getElementById('desconto_valor');
+  var campoValor = document.getElementById('campo-desconto-valor');
+  var campoAnexo = document.getElementById('campo-desconto-anexo');
+  function descontoGeral(total) {
+    var tipo = tipoGeral.value;
+    campoValor.hidden = !(tipo === 'pct' || tipo === 'valor' || tipo === 'final');
+    campoAnexo.hidden = !tipo;
+    document.getElementById('desconto-valor-rotulo').textContent = tipo === 'pct' ? 'Percentual do desconto (%)'
+      : tipo === 'final' ? 'Valor final que o paciente paga (R$)' : 'Valor do desconto (R$)';
+    descontoInvalido = false;
+    var r = (function () {
+      if (!tipo) return { valor: 0, rotulo: '' };
+      if (tipo === 'cortesia') return { valor: total, rotulo: 'cortesia' };
+      var n = numero(valorGeral.value);
+      if (tipo === 'pct') {
+        descontoInvalido = !(n > 0 && n <= 100);
+        return descontoInvalido ? { valor: 0, rotulo: '' }
+          : { valor: Math.round(total * n) / 100, rotulo: String(n).replace('.', ',') + '%' };
+      }
+      if (tipo === 'final') {
+        descontoInvalido = !(n > 0 && n < total);
+        var d = Math.round((total - n) * 100) / 100;
+        return descontoInvalido ? { valor: 0, rotulo: '' } : { valor: d, rotulo: brl(d) };
+      }
+      descontoInvalido = !(n > 0 && n <= total);
+      return descontoInvalido ? { valor: 0, rotulo: '' } : { valor: n, rotulo: brl(n) };
+    })();
+    // Confere na hora o que vai ficar: quanto é o desconto e quanto o paciente paga.
+    var ajuda = document.getElementById('desconto-valor-ajuda');
+    if (ajuda) {
+      ajuda.textContent = (tipo === 'pct' || tipo === 'valor' || tipo === 'final') && r.valor > 0
+        ? 'Desconto de ' + brl(r.valor) + ' · o paciente paga ' + brl(total - r.valor) : '';
+    }
+    return r;
+  }
+  if (tipoGeral) {
+    tipoGeral.addEventListener('change', function () { recalcular(); });
+    ['input', 'change'].forEach(function (ev) { valorGeral.addEventListener(ev, function () { recalcular(); }); });
+  }
+
+  function descontoAtivo() {
+    if (!descontoSel) return 0;
+    var pode = formaAVista();
+    descontoSel.disabled = !pode;
+    if (!pode) descontoSel.value = '';
+    // Só números inteiros, até 2 dígitos (o maxlength corta o resto).
+    var limpo = String(descontoSel.value || '').replace(/\D/g, '').slice(0, 2);
+    if (limpo !== descontoSel.value) descontoSel.value = limpo;
+    var pct = parseInt(limpo, 10) || 0;
+    // Fora de 1–10% não entra na conta: a barra avisa e o servidor recusa.
+    descontoInvalido = pct !== 0 && (pct < 1 || pct > 10);
+    descontoSel.classList.toggle('is-erro', descontoInvalido);
+    return descontoInvalido ? 0 : pct;
+  }
+  var descontoInvalido = false;
+  if (formaEl) formaEl.addEventListener('change', function () { recalcular(); });
+  if (descontoSel) ['input', 'change'].forEach(function (ev) {
+    descontoSel.addEventListener(ev, function () { recalcular(); });
+  });
 
   function numero(v) {
     if (!v) return 0;
@@ -38,7 +110,24 @@
       if (linha.querySelector('[name="item_pro_fat[]"]').value.trim() && valor > 0) validos++;
     });
 
-    totalEl.textContent = brl(total);
+    // Desconto à vista: o total mostrado (e gravado) é o líquido.
+    var pct, desconto, rotuloDesc;
+    if (tipoGeral) {
+      var dg = descontoGeral(total);
+      desconto = dg.valor; rotuloDesc = dg.rotulo; pct = desconto > 0 ? 1 : 0;
+    } else {
+      pct = descontoAtivo();
+      desconto = Math.round(total * pct) / 100;
+      rotuloDesc = String(pct).replace('.', ',') + '%';
+    }
+    var liquido = total - desconto;
+    totalEl.textContent = brl(liquido);
+    if (descEl) {
+      descEl.hidden = !pct;
+      descEl.textContent = pct ? brl(total) + ' − ' + rotuloDesc + ' (' + brl(desconto) + ')' : '';
+    }
+    if (rotuloEl) rotuloEl.textContent = pct ? 'Total com desconto' : 'Total geral';
+    total = liquido;
     if (contadorItens) {
       var n = corpo.querySelectorAll('.item').length;
       contadorItens.textContent = n + (n === 1 ? ' item' : ' itens');
@@ -47,6 +136,7 @@
     var faltas = [];
     if (!document.getElementById('nm_paciente').value.trim()) faltas.push('nome do paciente');
     if (!validos) faltas.push('pelo menos um item com procedimento e valor');
+    if (descontoInvalido) faltas.push(tipoGeral ? 'valor do desconto' : 'desconto de 1% a 10%');
 
     if (statusEl) {
       statusEl.textContent = faltas.length
@@ -353,7 +443,8 @@
         var c = convenioAtual();
         return (c ? '&convenio=' + encodeURIComponent(c) : '')
              + (tipoSel && tipoSel.value ? '&tipo=' + encodeURIComponent(tipoSel.value) : '')
-             + (fonte ? '&fonte=' + fonte : '');
+             + (fonte ? '&fonte=' + fonte : '')
+             + (corpo.getAttribute('data-geral') === '1' ? '&geral=1' : '');
       };
     }
     function format(p) {
@@ -365,6 +456,11 @@
       return { titulo: p.nome, sub: sub };
     }
     function escolher(p) {
+      // Item achado no outro tipo (pacote × procedimento): a linha passa a ser desse tipo.
+      if (p.tipo && tipoSel && tipoSel.value !== p.tipo && tipoSel.querySelector('option[value="' + p.tipo + '"]')) {
+        tipoSel.value = p.tipo;
+        if (linha) linha.setAttribute('data-tipo', p.tipo);
+      }
       if (hidden) hidden.value = p.codigo;
       input.value = p.nome;
       if (buscaMv) buscaMv.value = '';
@@ -383,7 +479,8 @@
 
     makeTypeahead(input, {
       url: urlProc,
-      vazio: 'Nada na tabela do SGI — tente o campo "Buscar no MV"',
+      vazio: corpo.getAttribute('data-geral') === '1' ? 'Nada encontrado no MV'
+                                                       : 'Nada na tabela do SGI — tente o campo "Buscar no MV"',
       params: params(''),
       format: format,
       onType: function () { if (hidden) hidden.value = ''; },
@@ -434,8 +531,136 @@
       ev.preventDefault();
       statusEl.textContent = 'Informe o nome do paciente e ao menos um item com procedimento e valor.';
       (nome ? corpo.querySelector('[name="item_pro_fat[]"]') : document.getElementById('nm_paciente')).focus();
+      return;
     }
+    // Item digitado sem escolher na lista fica sem código (o MV recusa ao salvar).
+    var semCodigo = Array.prototype.filter.call(corpo.querySelectorAll('.item'), function (l) {
+      var txt = l.querySelector('[name="item_pro_fat[]"]').value.trim();
+      var cod = (l.querySelector('[name="item_cd_pro_fat[]"]') || {}).value || '';
+      return txt && !cod.trim() && !/^[0-9]{1,8}(\s|$)/.test(txt);
+    });
+    if (semCodigo.length) {
+      ev.preventDefault();
+      var inp = semCodigo[0].querySelector('[name="item_pro_fat[]"]');
+      statusEl.textContent = 'O item "' + inp.value.trim().slice(0, 60) + '" não foi escolhido na lista: busque e clique no procedimento para ele ter o código do MV.';
+      inp.focus();
+      return;
+    }
+    avisarPendentes(ev, nome);
   });
+
+  /* --- orçamento NOVO para paciente que já tem outro em aberto --- */
+  var dlg = document.getElementById('dlg-pendentes');
+  var confirmar = document.getElementById('confirmar_pendente');
+  var ultimoBotao = null;
+
+  function esc(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function enviar() {
+    confirmar.value = '1';
+    // Reenvia pelo mesmo botão (Salvar ou Gerar PDF), para a "acao" ir junto.
+    if (form.requestSubmit) form.requestSubmit(ultimoBotao || undefined); else form.submit();
+  }
+
+  function avisarPendentes(ev, nome) {
+    var edicao = (form.querySelector('[name="cd_orcamento"]').value || '').trim();
+    if (!dlg || !confirmar || edicao || confirmar.value === '1') return;
+    // Botão "Continuar" do aviso que o servidor mostrou: já é a confirmação.
+    if (ev.submitter && ev.submitter.name === 'confirmar_pendente') return;
+    ev.preventDefault();
+    ultimoBotao = ev.submitter || null;
+    var url = dlg.getAttribute('data-url') + '?cd_paciente=' +
+      encodeURIComponent(document.getElementById('cd_paciente').value || '') +
+      '&nome=' + encodeURIComponent(nome);
+    fetch(url, { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var lista = (d && d.orcamentos) || [];
+        if (!lista.length) { enviar(); return; }
+        document.getElementById('dlg-pendentes-lista').innerHTML = lista.map(function (p) {
+          var acao = p.url_editar
+            ? '<a class="btn btn--sm" href="' + esc(p.url_editar) + '">Editar nº ' + esc(p.numero) + '</a>'
+            : '<a class="btn btn--sm" href="' + esc(p.url_ver) + '" target="_blank" rel="noopener">Ver nº ' + esc(p.numero) + '</a>';
+          return '<li><span class="mono">Nº ' + esc(p.numero) + '</span> · ' + esc(p.data) +
+            ' · <strong class="mono">' + esc(p.total_fmt) + '</strong>' +
+            (p.forma ? ' · ' + esc(p.forma) : '') + ' · válido até ' + esc(p.validade || '—') +
+            (p.criado_por ? ' · por ' + esc(p.criado_por) : '') + ' ' + acao + '</li>';
+        }).join('');
+        dlg.showModal();
+      })
+      // Sem conseguir checar, segue: o servidor confere de novo ao salvar.
+      .catch(function () { enviar(); });
+  }
+
+  if (dlg) {
+    document.getElementById('dlg-pendentes-voltar').addEventListener('click', function () { dlg.close(); });
+    document.getElementById('dlg-pendentes-continuar').addEventListener('click', function () {
+      dlg.close();
+      enviar();
+    });
+  }
+
+  // Comprovante do desconto (Geral): Ctrl+V cola o print direto no anexo, sem
+  // salvar arquivo antes. Vale em qualquer lugar da tela enquanto o campo está
+  // aberto; texto colado num campo segue normal (só arquivo vira anexo).
+  (function () {
+    var campo = document.getElementById('campo-desconto-anexo');
+    var input = document.getElementById('desconto_anexo');
+    if (!campo || !input) return;
+    var zona = document.getElementById('desconto-colar');
+    var vazio = document.getElementById('desconto-colar-vazio');
+    var previa = document.getElementById('desconto-colar-previa');
+    var img = document.getElementById('desconto-colar-img');
+    var nome = document.getElementById('desconto-colar-nome');
+    var url = null;
+    function mostrar() {
+      var f = input.files && input.files[0];
+      if (url) { URL.revokeObjectURL(url); url = null; }
+      vazio.hidden = !!f; previa.hidden = !f;
+      if (!f) return;
+      nome.textContent = f.name + ' · ' + Math.max(1, Math.round(f.size / 1024)) + ' KB';
+      if (/^image\//.test(f.type)) { url = URL.createObjectURL(f); img.src = url; img.hidden = false; }
+      else { img.hidden = true; img.removeAttribute('src'); }
+    }
+    function anexar(f) {
+      if (!f) return false;
+      if (!/^image\//.test(f.type) && f.type !== 'application/pdf') return false;
+      var ext = f.type === 'application/pdf' ? 'pdf' : (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+      var d = new Date(), p2 = function (n) { return String(n).padStart(2, '0'); };
+      var nm = f.name && f.name !== 'image.png' ? f.name
+        : 'print-desconto-' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds()) + '.' + ext;
+      var dt = new DataTransfer();
+      dt.items.add(new File([f], nm, { type: f.type }));
+      input.files = dt.files;
+      mostrar();
+      zona.classList.add('colar-anexo--ok');
+      return true;
+    }
+    document.addEventListener('paste', function (e) {
+      if (campo.hidden || !e.clipboardData) return;
+      var arq = Array.prototype.find.call(e.clipboardData.files || [], function (f) {
+        return /^image\//.test(f.type) || f.type === 'application/pdf';
+      });
+      if (!arq) return;               // texto: deixa colar no campo
+      e.preventDefault();
+      anexar(arq);
+    });
+    zona.addEventListener('click', function (e) { if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'LABEL') zona.focus(); });
+    zona.addEventListener('dragover', function (e) { e.preventDefault(); zona.classList.add('colar-anexo--sobre'); });
+    zona.addEventListener('dragleave', function () { zona.classList.remove('colar-anexo--sobre'); });
+    zona.addEventListener('drop', function (e) {
+      e.preventDefault(); zona.classList.remove('colar-anexo--sobre');
+      anexar(e.dataTransfer.files && e.dataTransfer.files[0]);
+    });
+    input.addEventListener('change', mostrar);
+    document.getElementById('desconto-colar-tirar').addEventListener('click', function () {
+      input.value = ''; zona.classList.remove('colar-anexo--ok'); mostrar();
+    });
+  })();
 
   recalcular();
 })();

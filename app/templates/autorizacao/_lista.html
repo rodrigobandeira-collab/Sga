@@ -67,9 +67,10 @@
 
     <dl class="card__fields">
       <dt>Envio</dt><dd>{{ a.DataRegistro or '—' }}</dd>
-      <dt>Médico</dt><dd>{{ a.MedicoNome or '—' }}{% if a.MedicoCRM %} <span class="mono" style="color:var(--label)">· {{ a.MedicoCRM }}</span>{% endif %}</dd>
-      <dt>CID</dt><dd>{% if a.CID %}<span class="mono">{{ a.CID }}</span>{% else %}<span class="chip chip--warn" title="Informe em Ajustar dados (lápis) — obrigatório para enviar à autorização">Não informado</span>{% endif %}</dd>
-      {% set _geral_tela = rota_atual == 'autorizacao.fluxo_geral' %}
+      <dt>Médico</dt><dd>{{ a.MedicoNome or '—' }}{% if a.MedicoCRM %} <span class="mono" style="color:var(--label)">· {{ a.MedicoCRM }}</span>{% endif %}{% if a.Particular and a.Particular.medico_digitado %} <span class="chip chip--muted">fora do MV</span>{% endif %}</dd>
+      {# Particular: o procedimento ainda é provisório — CID e lateralidade vêm depois. #}
+      {% if not a.Particular %}<dt>CID</dt><dd>{% if a.CID %}<span class="mono">{{ a.CID }}</span>{% else %}<span class="chip chip--warn" title="Informe em Ajustar dados (lápis) — obrigatório para enviar à autorização">Não informado</span>{% endif %}</dd>{% endif %}
+      {% set _geral_tela = rota_atual in ('autorizacao.fluxo_geral', 'autorizacao.fluxo_particular') %}
       {% if a.OrientadorNome and not _geral_tela %}<dt>Orientador</dt><dd>{{ a.OrientadorNome }}</dd>{% endif %}
       {% if a.MotivoNaoRealiza %}<dt>Motivo</dt><dd class="motivo-nr" title="Motivo de não realizar">{{ a.MotivoNaoRealiza }}</dd>{% endif %}
       <dt>Convênio</dt>
@@ -79,11 +80,11 @@
       <dt>Marca</dt><dd>{{ a.Marca or '—' }}</dd>
       {% endif %}
       {# Lateralidade só quando tem valor — nunca "None" na tela #}
-      {% if a.Lateralidade %}<dt>Lateralidade</dt><dd>{{ a.Lateralidade }}</dd>{% endif %}
+      {% if a.Lateralidade and not a.Particular %}<dt>Lateralidade</dt><dd>{{ a.Lateralidade }}</dd>{% endif %}
       <dt>Telefone</dt><dd class="mono">{{ fmt.telefone(a.PacienteTelefone) }}</dd>
       {% if a.NumeroPedido %}<dt>Nº pedido</dt><dd class="mono">{{ a.NumeroPedido }}</dd>{% endif %}
       {% if a.NumeroAutorizacao %}<dt>Nº autorização</dt><dd class="mono">{{ a.NumeroAutorizacao }}</dd>{% endif %}
-      {% if a.PortalSR %}<dt>Portal Saúde Recife</dt><dd title="{{ a.PortalSR.Mensagem or '' }} (atualizado {{ a.PortalSR.AtualizadoEm.strftime('%d/%m %H:%M') if a.PortalSR.AtualizadoEm else '' }})"><span class="chip {{ 'chip--warn' if a.PortalSR.Etapa in ('pendente', 'erro') else '' }}">{{ a.PortalSR.Situacao or a.PortalSR.Rotulo }}</span>{% if a.PortalSR.Mensagem %} <span style="color:var(--label)">{{ a.PortalSR.Mensagem[:160] }}</span>{% endif %}{% if a.PortalSR.Etapa == 'pendente' and a.StatusID in (5, 7) and not somente_leitura %}
+      {% if a.PortalSR %}<dt>Portal Saúde Recife</dt><dd title="{{ a.PortalSR.Mensagem or '' }} (atualizado {{ a.PortalSR.AtualizadoEm.strftime('%d/%m %H:%M') if a.PortalSR.AtualizadoEm else '' }})"><span class="chip {{ 'chip--warn' if a.PortalSR.Etapa in ('pendente', 'erro', 'ligar') else '' }}">{{ a.PortalSR.Situacao or a.PortalSR.Rotulo }}</span>{% if a.PortalSR.Mensagem %} <span style="color:var(--label)">{{ a.PortalSR.Mensagem[:160] }}</span>{% endif %}{% if a.PortalSR.Etapa == 'pendente' and a.StatusID in (5, 7) and not somente_leitura %}
         {# A automação parou por falta de dado na guia: abre só os campos que faltam (partials/modal_ajustar_sr.html). #}
         <button type="button" class="sr-ajustar-btn" data-sr-ajustar="{{ a.SolicitacaoID }}" data-prontuario="{{ a.PacienteID or '' }}">Ajustar pendência</button>{% endif %}</dd>{% endif %}
       {% if a.PortalConv %}{% set pc = a.PortalConv %}<dt>{{ pc.Nome }}</dt><dd title="{{ pc.Mensagem or '' }} (atualizado {{ pc.AtualizadoEm.strftime('%d/%m %H:%M') if pc.AtualizadoEm else '' }})"><span class="chip {{ 'chip--warn' if pc.Etapa in ('erro', 'aguardando_opme') else '' }}">{{ pc.Situacao or pc.Rotulo }}</span>{% if pc.Mensagem %} <span style="color:var(--label)">{{ pc.Mensagem[:160] }}</span>{% endif %}</dd>{% endif %}
@@ -98,6 +99,56 @@
       {% if a.AvisoAtendimento %}<dt>Atendimento</dt><dd class="mono">{{ a.AvisoAtendimento }}</dd>{% endif %}
       {% endif %}
     </dl>
+    {% if a.Particular %}{% set pt = a.Particular %}
+    {# Fluxo Particular: cadastro do paciente e orçamento num bloco só. #}
+    <div class="part-box">
+      <div class="part-box__linha">
+        <span class="part-box__rot">Cadastro</span>
+        {% if pt.faltando %}<span class="chip chip--warn" title="Falta: {{ pt.faltando|join(', ') }}">incompleto</span>{% else %}<span class="chip chip--ok">completo</span>{% endif %}
+        {% if pt.link %}<span class="chip chip--info" title="O paciente ainda não preencheu">link até {{ pt.link.strftime('%d/%m %H:%M') }}</span>{% endif %}
+      </div>
+      <div class="part-box__linha" style="align-items:flex-start">
+        <span class="part-box__rot">Contatos</span>
+        <span style="display:flex;flex-direction:column;gap:2px">
+          <span>Paciente <span class="mono">{{ pt.fone_paciente or '—' }}</span></span>
+          <span>Médico {% if pt.fone_medico %}<span class="mono">{{ pt.fone_medico }}</span>{% if pt.contato_medico %} · {{ pt.contato_medico }}{% endif %}{% else %}<span class="chip chip--warn" title="Informe na tela de dados (Completar/Ajustar dados)">não informado</span>{% endif %}</span>
+        </span>
+      </div>
+      {% if pt.desconto_pendente %}<p class="part-box__aviso">Desconto aguardando aprovação: até aprovar, o caixa cobra o valor sem desconto.</p>{% endif %}
+      {% if pt.pago_sem_dados %}<p class="part-box__aviso">Pago: falta completar os dados para liberar (o que o cadastro do MV não trouxe). Já dá para agendar pelo agendamento rápido.</p>{% elif a.StatusID in (41, 42) and pt.orcamentos %}<p class="part-box__aviso">{% if pt.pago_algum %}Pago em parte{% else %}Orçamento feito{% endif %}: já dá para agendar pelo agendamento rápido — a guia vai para Cirurgia Agendada (Aguardando Pagamento) e passa sozinha para Cirurgia Agendada quando o pagamento fechar.</p>{% elif a.StatusID == 44 %}<p class="part-box__aviso">Cirurgia agendada com o orçamento ainda não pago por inteiro: passa sozinha para Cirurgia Agendada quando o pagamento fechar.</p>{% endif %}
+      {% if pt.pago_parcial %}{% set pp = pt.pago_parcial %}
+      <p class="part-box__aviso part-box__aviso--parcial"><b>Pago em parte: {{ pp.pct }}%</b> · R$ {{ ('%.2f'|format(pp.pago))|replace('.', ',') }} de R$ {{ ('%.2f'|format(pp.total))|replace('.', ',') }} · falta R$ {{ ('%.2f'|format(pp.falta))|replace('.', ',') }} (orçamento nº {{ pp.numero }})</p>
+      {% endif %}
+      {% if not somente_leitura %}
+      <div class="part-box__acoes">
+        <a class="part-btn" href="{{ url_for('particular.dados', sid=a.SolicitacaoID) }}" title="Dados exigidos para o pagamento: nome completo, nascimento, RG, CPF, mãe, endereço e CEP">{{ 'Completar dados' if pt.faltando else 'Ajustar dados' }}</a>
+        <button type="button" class="part-btn" data-part-link="{{ a.SolicitacaoID }}" title="Gera um link (uso único, 7 dias) para o paciente preencher os próprios dados">Enviar link</button>
+        {% if a.StatusID in (41, 42) and (session.get('perfil_id') or 0)|int == 1 %}
+        {% set _o = (pt.orcamentos or [none])[0] %}
+        <button type="button" class="part-btn part-btn--admin" data-part-liberar="{{ a.SolicitacaoID }}"
+                data-nome="{{ a.PacienteNome or '' }}" data-etapa="{{ a.StatusNome or '' }}"
+                data-orc="{% if _o %}nº {{ _o.NumeroMV }} · R$ {{ ('%.2f'|format(_o.ValorTotal or 0))|replace('.', ',') }}{% if (_o.Pago or 0) > 0 %} · pago R$ {{ ('%.2f'|format(_o.Pago))|replace('.', ',') }}{% else %} · nada pago{% endif %}{% endif %}"
+                title="Administrador: libera este card para agendamento sem o pagamento do orçamento (pede o motivo)">Liberar para agendar</button>
+        {% endif %}
+      </div>
+      {% endif %}
+      <div class="part-box__linha">
+        <span class="part-box__rot">Orçamento</span>
+        {% for o in pt.orcamentos %}<span class="part-box__orc"><a class="mono" href="/orcamento/{{ o.NumeroMV }}/impressao" target="_blank" rel="noopener">nº {{ o.NumeroMV }}</a>
+          <span class="mono">R$ {{ ('%.2f'|format(o.ValorTotal or 0))|replace('.', ',') }}</span>
+          {% if o.Status != 'Finalizado' and (o.Pago or 0) > 0 %}
+          <span class="chip chip--{{ 'ok' if o.Entrada else 'warn' }}" title="Pago até agora R$ {{ ('%.2f'|format(o.Pago))|replace('.', ',') }}">pago {{ o.PctPago }}% · falta R$ {{ ('%.2f'|format(o.Falta))|replace('.', ',') }}</span></span>
+          {% else %}
+          <span class="chip chip--{{ 'ok' if o.Status == 'Finalizado' else 'info' }}">{{ 'pago' if o.Status == 'Finalizado' else ('cortesia' if (o.ValorTotal or 0) == 0 else 'aguardando pagamento') }}</span></span>
+          {% endif %}
+          {% if o.Status == 'Ativo' and o.DescontoStatus in ('Pendente', 'Recusado') %}
+          <span class="chip chip--{{ 'warn' if o.DescontoStatus == 'Pendente' else 'alert' }}"
+                title="{% if o.DescontoStatus == 'Pendente' %}Até a aprovação vale o valor sem desconto{% else %}Vale o valor sem desconto{% endif %}: R$ {{ ('%.2f'|format(o.ValorBruto or o.ValorTotal or 0))|replace('.', ',') }} · com desconto R$ {{ ('%.2f'|format(o.ValorComDesconto or 0))|replace('.', ',') }}">desconto {{ 'aguardando aprovação' if o.DescontoStatus == 'Pendente' else 'recusado' }}</span>
+          {% endif %}
+        {% else %}<span class="part-box__vazio">nenhum ainda</span>{% endfor %}
+      </div>
+    </div>
+    {% endif %}
 
     {# Seis ações do mesmo tamanho. Só "Enviar para" é azul; Pendência (âmbar) e
        Desfazer (vermelho) usam borda e texto coloridos, para sinalizar
@@ -113,18 +164,33 @@
          (app/utils/fluxo_geral.py). Etapa Liberada (12) e Cirurgia Suspensa (40, reagendar): a ação da vez é agendar — abre a tela que cria o
          aviso no MV e leva a guia a Cirurgia Agendada. É o ÚNICO caminho para
          essa etapa: o "Enviar para" não a oferece (aviso no MV é obrigatório). #}
-      {% if a.StatusID in (12, 40) or (a.StatusID == 9 and (a.Marca or '')|upper == 'MAX DAY HOSPITAL') %}
+      {% if a.Particular and a.StatusID == 41 %}
+      {# Fluxo Particular: o orçamento sai do card, como o Oftalmo faz pela Agenda. Os dados
+         completos do paciente só são exigidos para liberar (pagamento). #}
+      <a class="btn btn--primary btn--grid"
+         href="{{ url_for('orcamento.novo', solicitacao=a.SolicitacaoID, voltar=url_for('autorizacao.fluxo_particular', status_id=a.StatusID)) }}"
+         title="Cria o orçamento desta guia">
+        <i class="fa-solid fa-file-invoice-dollar" aria-hidden="true"></i> Criar orçamento</a>
+      {% endif %}
+      {% if a.Particular and (a.StatusID in (1, 42, 43) or (a.StatusID == 41 and a.Particular.orcamentos)) %}
+      {# Fluxo Particular: agendamento rápido — sem prontuário, o aviso vai como paciente
+         sem cadastro (nome, sexo, telefone, idade), como o NEOH faz no MV. #}
+      <a class="btn {{ 'btn--primary' if a.StatusID == 43 else '' }} btn--grid btn--agendar"
+         href="{{ url_for('particular.agendar', sid=a.SolicitacaoID) }}"
+         title="Cria o aviso no MV com os dados básicos e agenda a sala">
+        <i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> Agendamento rápido</a>
+      {% elif a.StatusID in (12, 40, 43) or (a.StatusID == 9 and (a.Marca or '')|upper == 'MAX DAY HOSPITAL') %}
       <a class="btn btn--primary btn--grid btn--agendar {% if sem_convenio %}disabled{% endif %}"
          {% if sem_convenio %}aria-disabled="true" title="Informe o convênio na solicitação" onclick="return false;"
          {% else %}href="{{ url_for('cirurgia.agendar_cirurgia', solicitacao_id=a.SolicitacaoID, autorizacao=a.AutorizacaoID, origem='autorizacao_orientador') }}"
          title="Cria o aviso no MV e agenda a sala"{% endif %}>
         <i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> {{ 'Reagendar cirurgia' if a.StatusID == 40 else 'Agendar cirurgia' }}</a>
       {% endif %}
-      <button type="button" class="btn {{ '' if (a.StatusID in (12, 40) or (a.StatusID == 9 and (a.Marca or '')|upper == 'MAX DAY HOSPITAL')) else 'btn--primary' }} btn--grid btn-status"
+      <button type="button" class="btn {{ '' if (a.StatusID in (12, 40, 43) or (a.Particular and a.StatusID == 41) or (a.StatusID == 9 and (a.Marca or '')|upper == 'MAX DAY HOSPITAL')) else 'btn--primary' }} btn--grid btn-status"
               data-autorizacao="{{ a.AutorizacaoID }}"
               data-solicitacao="{{ a.SolicitacaoID or '' }}"
               data-status="{{ a.StatusID }}"
-              {% if a.StatusID in (14, 15) %}disabled title="Cirurgia agendada ou realizada só muda pelas ações do mapa cirúrgico ou pelo MV"
+              {% if a.StatusID in (14, 15, 44) %}disabled title="Cirurgia agendada ou realizada só muda pelas ações do mapa cirúrgico ou pelo MV"
               {% elif sem_convenio %}disabled title="Informe o convênio na solicitação"
               {% elif a.BloqueadoSR %}disabled title="{{ a.BloqueadoSR }}"
               {% elif a.AnexosFaltando %}disabled title="Anexe os documentos obrigatórios para avançar"
@@ -158,20 +224,26 @@
          e Pendencia Resolvida (21). Nas demais ele abria sem rodapé: um
          formulário sem botão para enviar. #}
       {% set pode_pendencia = a.StatusID in (5, 8, 7, 21) and not a.BloqueadoSR %}
+      {# Fluxo Particular: Pendência não se aplica a nenhuma etapa dele, e na
+         Solicitações (onde a guia nasce) não há o que desfazer — os botões somem. #}
+      {% if not a.Particular %}
       <a href="#" class="btn btn--grid btn--warn btn-pendencia {% if not pode_pendencia %}disabled{% endif %}"
          data-solicitacao="{{ a.SolicitacaoID }}" data-status="{{ a.StatusID }}"
          {% if not pode_pendencia %}aria-disabled="true" title="{{ a.BloqueadoSR or 'Pendência não se aplica a esta etapa' }}"{% endif %}
          onclick="event.preventDefault(); {% if pode_pendencia %}abrirModalPendencia('{{ a.SolicitacaoID }}', '{{ a.StatusID }}');{% endif %}">Pendência</a>
+      {% endif %}
 
       {# Etapas de entrada não têm o que desfazer: "Solicitação Recebida" (1) é
          onde a guia nasce e "Documentação" (4) é a primeira desta tela. Voltar
          dali levaria a guia para fora do fluxo que a tela mostra. #}
       {% set etapa_inicial = a.StatusID in (1, 4) %}
+      {% if not (a.Particular and a.StatusID == 1) %}
       <button type="button" class="btn btn--grid btn--danger btn-desfazer"
               data-autorizacao="{{ a.AutorizacaoID }}"
               data-solicitacao="{{ a.SolicitacaoID }}"
               data-duracao="{{ a.DuracaoAtualSegundos or 0 }}"
               {% if etapa_inicial %}disabled title="Não há etapa anterior para desfazer"{% endif %}>Desfazer</button>
+      {% endif %}
       {% endif %}
     </div>
   </article>
@@ -191,7 +263,7 @@
     </div>
     <div class="cell">
       <div class="cell__main cell__main--regular">{{ fmt.procedimentos(a.Procedimentos) }}</div>
-      <div class="cell__sub">{{ a.StatusNome }}{% if a.Lateralidade %} · {{ a.Lateralidade }}{% endif %}{% if a.TUSS %} · TUSS {{ a.TUSS|join(', ') }}{% endif %} · CID {{ a.CID or 'não informado' }}{% if a.NumeroPedido %} · pedido {{ a.NumeroPedido }}{% endif %}{% if a.NumeroAutorizacao %} · aut. {{ a.NumeroAutorizacao }}{% endif %}{% if a.AvisoMV %} · aviso {{ a.AvisoMV }}{% if a.AvisoData %} em {{ a.AvisoData }}{% endif %}{% if a.AvisoSala %} · {{ a.AvisoSala }}{% endif %}{% if a.AvisoAtendimento %} · atend. {{ a.AvisoAtendimento }}{% endif %}{% endif %}{% if a.Opme %} · <a href="/opme/{{ a.Opme.id }}">OPME: {{ a.Opme.etapa_nome }}</a>{% endif %}</div>
+      <div class="cell__sub">{{ a.StatusNome }}{% if a.Lateralidade %} · {{ a.Lateralidade }}{% endif %}{% if a.TUSS %} · TUSS {{ a.TUSS|join(', ') }}{% endif %} · CID {{ a.CID or 'não informado' }}{% if a.NumeroPedido %} · pedido {{ a.NumeroPedido }}{% endif %}{% if a.NumeroAutorizacao %} · aut. {{ a.NumeroAutorizacao }}{% endif %}{% if a.AvisoMV %} · aviso {{ a.AvisoMV }}{% if a.AvisoData %} em {{ a.AvisoData }}{% endif %}{% if a.AvisoSala %} · {{ a.AvisoSala }}{% endif %}{% if a.AvisoAtendimento %} · atend. {{ a.AvisoAtendimento }}{% endif %}{% endif %}{% if a.Opme %} · <a href="/opme/{{ a.Opme.id }}">OPME: {{ a.Opme.etapa_nome }}</a>{% endif %}{% if a.Particular and a.Particular.pago_parcial %} · <span class="chip chip--warn">pago {{ a.Particular.pago_parcial.pct }}% · falta R$ {{ ('%.2f'|format(a.Particular.pago_parcial.falta))|replace('.', ',') }}</span>{% endif %}</div>
     </div>
     <div>{{ a.DataRegistro or '—' }}</div>
     <div class="truncate">{{ a.MedicoNome or '—' }}</div>
@@ -206,7 +278,7 @@
               data-autorizacao="{{ a.AutorizacaoID }}"
               data-solicitacao="{{ a.SolicitacaoID or '' }}"
               data-status="{{ a.StatusID }}"
-              {% if a.StatusID in (14, 15) %}disabled title="Cirurgia agendada ou realizada só muda pelas ações do mapa cirúrgico ou pelo MV"
+              {% if a.StatusID in (14, 15, 44) %}disabled title="Cirurgia agendada ou realizada só muda pelas ações do mapa cirúrgico ou pelo MV"
               {% elif sem_convenio %}disabled title="Informe o convênio na solicitação"
               {% elif a.BloqueadoSR %}disabled title="{{ a.BloqueadoSR }}"
               {% elif a.AnexosFaltando %}disabled title="Anexe os documentos obrigatórios para avançar"

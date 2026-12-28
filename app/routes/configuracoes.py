@@ -2624,14 +2624,19 @@ def obter_regras_transicao():
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True)
     try:
-        if request.args.get("fluxo") == "geral":
-            # Fluxo Geral: passagens do NEOH e os nomes das fases de lá.
-            from app.utils import fluxo_geral
+        if request.args.get("fluxo") in ("geral", "particular"):
+            # Fluxo Geral: passagens do NEOH e os nomes das fases de lá. Fluxo
+            # Particular: por cima, as passagens e os nomes dele (fluxo_particular).
+            from app.utils import fluxo_geral, fluxo_particular
+            part = request.args.get("fluxo") == "particular"
+            nomes = {**fluxo_geral.NOME, **(fluxo_particular.NOME if part else {})}
             cur.execute("SELECT StatusID, StatusNome FROM statusautorizacao WHERE Ativo = 1 OR Ativo IS NULL")
-            status_list = [{"id": r["StatusID"], "nome": fluxo_geral.NOME.get(r["StatusID"], r["StatusNome"])}
+            status_list = [{"id": r["StatusID"], "nome": nomes.get(r["StatusID"], r["StatusNome"])}
                            for r in cur.fetchall()]
             regras = fluxo.transicoes(cur, fluxo.CIRURGIA, so_ativos=True)
             regras.update(fluxo_geral.transicoes(cur))   # fases do NEOH: as passagens de lá
+            if part:
+                regras.update(fluxo_particular.passagens_da_sessao())
             return jsonify(success=True, regras=regras, status=status_list)
         _ensure_status_transicao_table(cur)
         # Os modais de "Enviar para" não oferecem etapa desativada.
@@ -4603,7 +4608,27 @@ def integracoes():
     finally:
         cur.close()
         conn.close()
-    return render_template("configuracoes/integracoes.html", itens=itens, convenios=convenios)
+    from app.utils import orcamento_credito
+    from app.utils import medsenior_portal
+    return render_template("configuracoes/integracoes.html", itens=itens, convenios=convenios,
+                           aprovacao_desconto=orcamento_credito.estado_aprovacao_desconto(),
+                           medsenior_sessao_em=medsenior_portal.sessao_guardada_em())
+
+
+@bp.route("/integracoes/aprovacao_desconto", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def integracoes_aprovacao_desconto():
+    """Liga/desliga o fluxo de aprovação de desconto do orçamento (só o Administrador)."""
+    if not _so_admin():
+        return jsonify(ok=False, erro="Só o administrador."), 403
+    from app.utils import orcamento_credito
+    d = request.get_json(silent=True) or {}
+    erro = orcamento_credito.definir_aprovacao_desconto(bool(d.get("ligada")), usuario=_quem(),
+                                                        usuario_id=getattr(current_user, "UsuarioID", None))
+    if erro:
+        return jsonify(ok=False, erro=erro), 400
+    return jsonify(ok=True)
 
 
 @bp.route("/integracoes/credencial", methods=["POST"])
@@ -4701,3 +4726,89 @@ def integracoes_testar():
     except Exception as e:
         ok, msg = False, str(e).splitlines()[0][:250]
     return jsonify(ok=ok, mensagem=msg)
+
+
+# ---------------------------------------------------------------- MedSênior: login assistido (reCAPTCHA)
+MS_MODULOS = ("Autorizacao", "AutorizacaoOrientador")
+MS_PERFIS_FORA = (7, 11, 12)  # médico, anestesista, secretária de médico: só consultam
+
+
+@bp.app_template_global("pode_atualizar_medsenior")
+def _pode_medsenior():
+    """Administrador e a equipe de autorização (perfil com Autorização ou Autorização Orientador)."""
+    try:
+        perfil = int(session.get("perfil_id") or 0)
+    except (TypeError, ValueError):
+        return False
+    if perfil == 1:
+        return True
+    if not perfil or perfil in MS_PERFIS_FORA or session.get("tipo_usuario") == "medico":
+        return False
+    try:
+        from app.utils.sus import usuario_tem_perfil_sus
+        if usuario_tem_perfil_sus():
+            return False
+    except Exception:
+        pass
+    conn = get_mysql_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT 1 FROM perfil_modulo WHERE PerfilID = %s AND Modulo IN (%s, %s) LIMIT 1",
+                    (perfil, *MS_MODULOS))
+        return cur.fetchone() is not None
+    finally:
+        cur.close()
+        conn.close()
+
+
+@bp.route("/integracoes/medsenior/iniciar", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def integracoes_medsenior_iniciar():
+    """Abre o portal da MedSênior para a pessoa marcar o captcha; logado, o SGI lê as guias."""
+    if not _pode_medsenior():
+        return jsonify(ok=False, erro="Só o administrador e a equipe de autorização."), 403
+    from app.utils import medsenior_auto, medsenior_portal
+    from app.routes.auditoria import auditar_acao
+    ok, msg = medsenior_portal.assistida_iniciar(_quem(), medsenior_auto.rodar_com_portal)
+    if not ok:
+        return jsonify(ok=False, erro=msg), 409
+    try:
+        auditar_acao(modulo="Integracoes", acao="MEDSENIOR_LOGIN_ASSISTIDO",
+                     descricao=f"Atualizar MedSênior: login assistido aberto por {_quem()}")
+    except Exception as e:
+        print(f"[INTEGRACOES] auditoria: {e}")
+    return jsonify(ok=True)
+
+
+@bp.route("/integracoes/medsenior/estado")
+@login_required
+@bloquear_perfil_sus
+def integracoes_medsenior_estado():
+    if not _pode_medsenior():
+        return jsonify(ok=False, erro="Só o administrador e a equipe de autorização."), 403
+    from app.utils import medsenior_portal
+    d = medsenior_portal.assistida_estado()
+    d["ok"] = True
+    return jsonify(d)
+
+
+@bp.route("/integracoes/medsenior/clicar", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def integracoes_medsenior_clicar():
+    if not _pode_medsenior():
+        return jsonify(ok=False, erro="Só o administrador e a equipe de autorização."), 403
+    from app.utils import medsenior_portal
+    d = request.get_json(silent=True) or {}
+    return jsonify(ok=medsenior_portal.assistida_clicar(d.get("x"), d.get("y")))
+
+
+@bp.route("/integracoes/medsenior/cancelar", methods=["POST"])
+@login_required
+@bloquear_perfil_sus
+def integracoes_medsenior_cancelar():
+    if not _pode_medsenior():
+        return jsonify(ok=False, erro="Só o administrador e a equipe de autorização."), 403
+    from app.utils import medsenior_portal
+    return jsonify(ok=medsenior_portal.assistida_cancelar())

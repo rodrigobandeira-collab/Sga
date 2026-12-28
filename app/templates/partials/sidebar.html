@@ -34,6 +34,7 @@
     {'id': 'fluxo_autorizacao', 'modulo': 'SolicitacoesMedico', 'sem_modulos': ['Autorizacao', 'AutorizacaoOrientador'], 'sem_marca': 'MAX DAY HOSPITAL', 'label': 'Fluxo de Autorização', 'icone': 'fa-clipboard-check', 'url': '/fluxo_autorizacao'},
     {'id': 'fluxo_autorizacao', 'modulos': ['Autorizacao', 'AutorizacaoOrientador'], 'label': 'Fluxo de Autorização', 'icone': 'fa-clipboard-check', 'url': '/fluxo_autorizacao'},
     {'id': 'fluxo_geral', 'modulos': ['Autorizacao', 'AutorizacaoOrientador', 'SolicitacoesMedico'], 'marca': 'MAX DAY HOSPITAL', 'label': 'Fluxo Geral', 'icone': 'fa-diagram-project', 'url': '/fluxo_geral'},
+    {'id': 'fluxo_particular', 'modulos': ['Autorizacao', 'AutorizacaoOrientador', 'FluxoParticular'], 'marca': 'MAX DAY HOSPITAL', 'label': 'Fluxo Particular', 'icone': 'fa-hand-holding-dollar', 'url': '/fluxo_particular'},
     {'id': 'agenda', 'modulo': 'Agenda',             'label': 'Agenda',                 'icone': 'fa-calendar-days',   'url': url_for('agenda.agenda')},
     {'id': 'equipe_cirurgias', 'modulo': 'EquipeAssistencial', 'label': 'Cirurgias do dia', 'icone': 'fa-user-nurse', 'url': '/equipe/cirurgias'},
     {'id': 'mapa_cirurgico', 'modulo': 'MapaCirurgico',     'label': 'Mapa cirúrgico',         'icone': 'fa-hospital',        'url': '/central/cirurgia'},
@@ -44,6 +45,7 @@
     {'id': 'irh_opme', 'modulos': ['Autorizacao', 'AutorizacaoOrientador', 'Opme', 'OpmeSetor'], 'label': 'OPME e Medicamentos (IRH)', 'icone': 'fa-pills', 'url': '/irh/opme-medicamentos'},
     {'id': 'quimio', 'modulo': 'QuimioOcular',       'label': 'Tratamento Quimio Ocular', 'icone': 'fa-eye',           'url': '/quimio'},
     {'id': 'orcamentos', 'modulo': 'Orcamentos',         'label': 'Orçamentos',             'icone': 'fa-file-invoice-dollar', 'url': '/orcamento/consulta'},
+    {'id': 'descontos', 'modulo': 'AprovarDesconto', 'label': 'Aprovação de descontos', 'icone': 'fa-percent', 'url': '/orcamento/descontos'},
     {'id': 'creditos', 'modulo': 'Creditos',           'label': 'Créditos (tesouraria)',  'icone': 'fa-money-bill-wave',  'url': '/orcamento/creditos'}
 ] %}
 {# 'Novo orçamento' foi tirado do menu de propósito — acessa-se só de dentro
@@ -65,6 +67,7 @@
     {'id': 'demanda', 'modulo': 'Exames',        'label': 'Todas as solicitações', 'icone': 'fa-file-lines',     'url': '/exames/demanda'},
     {'id': 'central', 'modulo': 'Central',        'label': 'Central de Agendamento','icone': 'fa-calendar-days',  'url': '/central/mapa'},
     {'id': 'orcamentos', 'modulo': 'Orcamentos',     'label': 'Orçamentos',            'icone': 'fa-file-invoice-dollar', 'url': '/orcamento/consulta'},
+    {'id': 'descontos', 'modulo': 'AprovarDesconto', 'label': 'Aprovação de descontos', 'icone': 'fa-percent', 'url': '/orcamento/descontos'},
     {'id': 'creditos', 'modulo': 'Creditos',       'label': 'Créditos (tesouraria)', 'icone': 'fa-money-bill-wave', 'url': '/orcamento/creditos'}
 ] %}
 

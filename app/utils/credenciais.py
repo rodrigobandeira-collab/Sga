@@ -53,6 +53,9 @@ INTEGRACOES = {
          ]},
 }
 OPCOES = {v: cod for cod, i in INTEGRACOES.items() for v, _r, _d in i["opcoes"]}
+# Chaves que não são de convênio, guardadas na mesma tabela (integracao_opcao).
+# Aprovação de desconto do orçamento: ver orcamento_credito.aprovacao_desconto_ativa.
+OPCOES["ORCAMENTO_APROVACAO_DESCONTO"] = None
 
 DDL = """CREATE TABLE IF NOT EXISTS integracao_credencial (
            ConvenioCod   INT          NOT NULL PRIMARY KEY,
@@ -108,12 +111,12 @@ def _opcoes_gravadas():
     return _cache["valores"]
 
 
-def opcao(nome):
-    """Chave ligada? A da tela; sem ela, a do .env (=1)."""
+def opcao(nome, padrao="0"):
+    """Chave ligada? A da tela; sem ela, a do .env (=1); sem .env, o padrão."""
     gravadas = _opcoes_gravadas()
     if nome in gravadas:
         return gravadas[nome]
-    return os.getenv(nome, "0").strip() == "1"
+    return os.getenv(nome, padrao).strip() == "1"
 
 
 def salvar_opcao(cur, nome, ligada, usuario):

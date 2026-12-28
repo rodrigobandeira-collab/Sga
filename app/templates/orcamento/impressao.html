@@ -11,12 +11,14 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/sga-orcamento-print.css', v='20260929a') }}">
 </head>
 <body>
+{% if request.args.get('embed') %}<style>.barra-print{display:none!important}</style>{% endif %}
 <div class="no-print barra-print">
   <a class="btn" href="{{ voltar_url or url_for('orcamento.consulta') }}">Voltar</a>
   {% if pode_editar %}
   <a class="btn" href="{{ url_for('orcamento.editar', numero=numero) }}">Editar</a>
   {% endif %}
   <button class="btn btn--primary" onclick="window.print()">Imprimir / salvar PDF</button>
+  {% if o.desconto_situacao %}<span class="aviso-desconto" style="margin-left:12px;padding:6px 10px;border-radius:6px;background:#fff4d6;color:#7a5200;font-size:13px">Desconto {{ o.desconto_proposto }} {{ 'aguardando aprovação' if o.desconto_situacao == 'Pendente' else 'recusado' }}: a folha sai com o valor sem desconto{{ ' até a aprovação' if o.desconto_situacao == 'Pendente' else '' }}.</span>{% endif %}
 </div>
 
 <section class="folha">
@@ -56,7 +58,7 @@
       <h2 class="folha__label">Atendimento</h2>
       <dl class="folha__dl">
         <dt>Convênio</dt><dd>{{ o.convenio }}</dd>
-        <dt>Tipo</dt><dd>{{ 'Cirúrgico / Internação' if o.tp_atendimento == 'I' else 'Ambulatorial' }}</dd>
+        <dt>Tipo</dt><dd>{{ o.tp_atendimento }}</dd>
         <dt>Médico</dt><dd>{{ o.medico or '—' }}</dd>
         <dt>Orientador</dt><dd>{{ o.orientador }}</dd>
         <dt>Pagamento</dt><dd>{{ o.forma_pagamento or '—' }}</dd>
@@ -94,11 +96,14 @@
     <div class="totais__linha"><span>Soma dos procedimentos</span><span class="mono nowrap">{{ o.soma_proc_fmt }}</span></div>
     <div class="totais__linha"><span>Portes e honorários</span><span class="mono nowrap">{{ o.soma_porte_fmt }}</span></div>
     {% if o.desconto %}
+      <div class="totais__linha"><span>Valor sem desconto</span><span class="mono nowrap">{{ o.bruto_fmt }}</span></div>
       <div class="totais__linha totais__linha--desc">
-        <span>Desconto negociado ({{ o.desconto_pct }})</span><span class="mono nowrap">− {{ o.desconto_fmt }}</span>
+        <span>{{ o.desconto_rotulo }}</span><span class="mono nowrap">− {{ o.desconto_fmt }}</span>
       </div>
+      <div class="totais__total"><span>Total com desconto</span><span class="mono nowrap">{{ o.total_fmt }}</span></div>
+    {% else %}
+      <div class="totais__total"><span>Total geral</span><span class="mono nowrap">{{ o.total_fmt }}</span></div>
     {% endif %}
-    <div class="totais__total"><span>Total geral</span><span class="mono nowrap">{{ o.total_fmt }}</span></div>
     {% if o.parcelas %}<div class="totais__parcelas">{{ o.parcelas }}</div>{% endif %}
   </div>
 
@@ -113,12 +118,7 @@
     </div>
   </div>
 
-  {% if o.observacao %}
-    <div class="obs">
-      <h2 class="folha__label">Observações</h2>
-      <p>{{ o.observacao }}</p>
-    </div>
-  {% endif %}
+  {# Observação do orçamento é interna (equipe/MV): não sai na folha do paciente. #}
 
   <footer class="folha__fim">
     <div class="assinaturas">

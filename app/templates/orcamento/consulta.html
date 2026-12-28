@@ -83,6 +83,7 @@
   <nav class="orc-focos" aria-label="O que pede ação">
     {% for k, rot, tom, dica in [
          ('sem_solicitacao', 'sem solicitação', 'warn', 'Ativos sem guia ligada: vincule para o orçamento seguir com o paciente'),
+         ('parcial', 'pagos em parte', 'warn', 'Entrada (ex.: 30%) ou sinal pago: falta receber o restante com o mesmo orçamento'),
          ('sem_credito', 'sem pagamento', 'info', 'Ativos ainda não pagos: o paciente paga na tesouraria informando o nº do orçamento'),
          ('credito_aguardando', 'pagamento em aberto', 'warn', 'Contrato no MV que cita o orçamento, ainda não quitado'),
          ('vencendo', 'vencem em até 7 dias', 'warn', 'Ativos com validade nos próximos 7 dias'),
@@ -107,7 +108,7 @@
     {# Orientador: o do agendamento de origem, o da solicitação ou o de quem criou. #}
     <select class="field" name="situacao" onchange="this.form.submit()" aria-label="Situação do orçamento">
       <option value="">Todas as situações</option>
-      {% for v, t in [('ativo', 'Ativo'), ('finalizado', 'Pago'), ('cancelado', 'Cancelado')] %}
+      {% for v, t in [('ativo', 'Ativo'), ('parcial', 'Pago em parte'), ('finalizado', 'Pago'), ('cancelado', 'Cancelado')] %}
       <option value="{{ v }}" {% if filtros.situacao == v %}selected{% endif %}>{{ t }}</option>
       {% endfor %}
     </select>
@@ -162,7 +163,7 @@
         {% endif %}</td>
       <td>{{ o.tipo }}</td>
       <td class="mono">{{ o.itens }}</td>
-      <td class="mono">{{ o.total_fmt }}</td>
+      <td class="mono">{{ o.total_fmt }}{% if o.desconto_pct_fmt %}<div class="muted mini">desconto {{ o.desconto_pct_fmt }}{% if o.desconto_situacao == 'Pendente' %} · <span class="chip chip--warn" title="Até a aprovação, vale o valor sem desconto">aguardando aprovação</span>{% elif o.desconto_situacao == 'Recusado' %} · <span class="chip chip--alert" title="Vale o valor sem desconto">recusado</span>{% endif %}</div>{% endif %}</td>
       <td>
         {% if o.cancelado %}
           <span class="chip chip--muted" title="{{ o.cancelado.MotivoCancelamento or '' }}">cancelado</span>
@@ -172,6 +173,10 @@
              baixa na tela de Créditos): o orçamento está encerrado. #}
           <span class="chip chip--ok" title="Pago{% if o.finalizado.FinalizadoPor %} · {{ o.finalizado.FinalizadoPor }}{% endif %}">pago</span>
           {% if o.finalizado.FinalizadoEm %}<br><span class="muted mini">{{ o.finalizado.FinalizadoEm.strftime('%d/%m/%Y') }}</span>{% endif %}
+        {% elif o.pago > 0.009 %}
+          {# Entrada/sinal: o restante é pago com o mesmo orçamento (caixa ou tesouraria). #}
+          <span class="chip chip--warn" title="Pago {{ o.pago_fmt }} de {{ o.total_fmt }}">pago em parte · {{ o.pago_pct }}%</span>
+          <br><span class="muted mini">pago {{ o.pago_fmt }} · falta {{ o.falta_fmt }}</span>
         {% else %}
           <span class="chip chip--info">ativo</span>
         {% endif %}
@@ -206,13 +211,13 @@
             {# Editar/cancelar: só quem criou o orçamento. Editar também some com
                crédito PAGO; com crédito aguardando, salvar com outro total
                cancela o crédito e gera outro com o valor novo. #}
-            {% if o.meu and (not o.credito or o.credito.Status != 'Pago') %}
+            {% if o.meu and not o.finalizado and (not o.credito or o.credito.Status != 'Pago') %}
             <a class="btn btn--sm" href="/orcamento/{{ o.numero }}/editar"
                >Editar</a>
             {% endif %}
             {# Cancelar leva o crédito junto; com crédito pago não aparece (o
                estorno é no MV). #}
-            {% if o.meu and (not o.credito or o.credito.Status != 'Pago') %}
+            {% if o.meu and not o.finalizado and (not o.credito or o.credito.Status != 'Pago') %}
             <form method="post" action="/orcamento/{{ o.numero }}/cancelar"
                   data-confirmar="Cancelar o orçamento {{ o.numero }}{% if o.credito %} e o crédito #{{ o.credito.CreditoID }}{% endif %}?">
               <input type="hidden" name="motivo" value="Cancelado na consulta de orçamentos">
