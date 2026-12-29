@@ -117,6 +117,36 @@ def ler(cur, solicitacao_id):
     return r
 
 
+def pendente(cur, solicitacao_id):
+    """O registro sem cadastro que ainda vale para o aviso: None se a guia já tem
+    prontuário do MV (ligado depois, ex.: Completar dados do Fluxo Particular)."""
+    psc = ler(cur, solicitacao_id)
+    if not psc or psc.get("CdPacienteMV"):
+        return None
+    cur.execute("SELECT MAX(PacienteID) AS p FROM solicitacoes WHERE SolicitacaoID = %s", (solicitacao_id,))
+    r = cur.fetchone()
+    pac = r.get("p") if isinstance(r, dict) else (r[0] if r else None)
+    return None if str(pac or "").strip() else psc
+
+
+def atualizar_nome(cur, solicitacao_id, nome):
+    """Nome corrigido na guia (ainda sem prontuário) vale também para o aviso."""
+    garantir(cur)
+    nome = str(nome or "").strip().upper()[:255]
+    if nome:
+        cur.execute("""UPDATE paciente_sem_cadastro SET Nome = %s
+                        WHERE SolicitacaoID = %s AND CdPacienteMV IS NULL""", (nome, solicitacao_id))
+
+
+def ligar_prontuario(cur, solicitacao_id, cd_paciente, nome=None):
+    """Prontuário ligado à guia antes do aviso: o aviso já vai com o paciente.
+    Com aviso já criado sem paciente, fica para a recepção (sincronizar)."""
+    garantir(cur)
+    cur.execute("""UPDATE paciente_sem_cadastro SET CdPacienteMV = %s, NomeMV = %s, VinculadoEm = NOW()
+                    WHERE SolicitacaoID = %s AND CdPacienteMV IS NULL AND CdAviso IS NULL""",
+                (int(cd_paciente), (nome or None), solicitacao_id))
+
+
 def guias_sem_cadastro(cur, ids):
     """{SolicitacaoID: registro} das guias da lista que nasceram sem cadastro."""
     ids = [str(i) for i in ids if i]

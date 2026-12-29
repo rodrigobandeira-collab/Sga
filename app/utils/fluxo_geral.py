@@ -96,7 +96,7 @@ def etapas_tela(cur, marcas):
     fases = [{"slug": "geral", "nome": "Fluxo Geral", "etapas": vivas}]
     outras = []
     if MARCA in (marcas or []):
-        conhecidas = {s for s, _n, _o in ETAPAS} | set(ETAPAS_PARTICULAR)
+        conhecidas = {s for s, _n, _o in ETAPAS} | set(ETAPAS_PARTICULAR) | {45, 46, 47, 48, 49}  # 45-49: Fluxo SUS
         cur.execute("""SELECT a.StatusID, st.StatusNome FROM autorizacao a
                          JOIN solicitacoes s ON s.SolicitacaoID = a.SolicitacaoID
                          JOIN statusautorizacao st ON st.StatusID = a.StatusID

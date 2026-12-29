@@ -185,8 +185,8 @@ def agendar_cirurgia(solicitacao_id):
         # nascimento (idade), sexo e telefone; a recepção vincula o cadastro na admissão.
         try:
             from app.utils import paciente_sem_cadastro
-            psc = paciente_sem_cadastro.ler(cur, solicitacao_id)
-            if psc and not psc.get("CdPacienteMV"):
+            psc = paciente_sem_cadastro.pendente(cur, solicitacao_id)
+            if psc:
                 solicitacao["SemCadastro"] = psc
                 pmv = solicitacao.setdefault("PacienteMV", {})
                 pmv["sexo"] = psc["Sexo"]
@@ -537,8 +537,9 @@ def inserir_cirurgia():
         # Guia com paciente sem cadastro no MV (cirurgia geral): decide o servidor, não a
         # tela. O aviso vai sem CD_PACIENTE e o paciente NÃO é cadastrado no MV aqui.
         from app.utils import paciente_sem_cadastro
-        psc = paciente_sem_cadastro.ler(tcur, solicitacao_id)
-        if psc and not psc.get("CdPacienteMV"):
+        # Prontuário ligado depois (Completar dados): vale o paciente da guia, não o nome provisório.
+        psc = paciente_sem_cadastro.pendente(tcur, solicitacao_id)
+        if psc:
             dados["semCadastro"] = True
             dados["pacienteCodigo"] = ""
             dados["pacienteNome"] = psc["Nome"]
@@ -594,6 +595,16 @@ def inserir_cirurgia():
             from app.utils import fluxo_particular
             pode_agendar = (fluxo_particular.eh_particular(cur, solicitacao_id)
                             and fluxo_particular.pode_agendar_rapido(cur, solicitacao_id, row["StatusID"]))
+        # Fluxo SUS do Geral: agenda de Apto para Cirurgia (47) e volta ao quadro dele.
+        try:
+            from app.utils import fluxo_sus as _fsus
+            if bool(row) and _fsus.eh_sus(cur, solicitacao_id):
+                if not pode_agendar:
+                    pode_agendar = _fsus.pode_agendar(cur, solicitacao_id, row["StatusID"])
+                from urllib.parse import quote as _q
+                redirect_url = f"/fluxo_sus?status_id=14&busca={_q(str(solicitacao_id))}"
+        except Exception as e:
+            print(f"[CIRURGIA] destino do SUS: {e}")
         # Guia do Fluxo Particular: depois de agendar, volta ao quadro dele. Com o
         # orçamento pago (ou sem orçamento) vai para Cirurgia Agendada (14); ainda
         # aguardando pagamento, para Cirurgia Agendada (Aguardando Pagamento) (44),

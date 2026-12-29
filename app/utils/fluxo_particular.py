@@ -472,6 +472,11 @@ def salvar_dados(sid, d, usuario_id=None, usuario_nome=None, pelo_paciente=False
                     (d["NomeCompleto"], d["Nascimento"], d["RG"], d["CPF"], d["NomeMae"], d["Endereco"][:400],
                      d["CEP"], d["Email"] or None, d.get("Sexo"), (usuario_nome or "")[:150], sid))
         cur.execute("UPDATE solicitacoes SET PacienteNome=%s WHERE SolicitacaoID=%s", (d["NomeCompleto"], sid))
+        try:   # o nome provisório do paciente sem cadastro (vai no aviso) acompanha a correção
+            from app.utils import paciente_sem_cadastro as _psc
+            _psc.atualizar_nome(cur, sid, d["NomeCompleto"])
+        except Exception as e:
+            print(f"[PARTICULAR] nome do sem cadastro de {sid}: {e}")
         cur.execute("SELECT MAX(PacienteID) AS p FROM solicitacoes WHERE SolicitacaoID=%s", (sid,))
         # Completar dados (equipe) decide antes pelo plano_prontuario: ligar_cpf=False.
         if not (cur.fetchone() or {}).get("p") and d["CPF"] and ligar_cpf:
@@ -484,6 +489,8 @@ def salvar_dados(sid, d, usuario_id=None, usuario_nome=None, pelo_paciente=False
             if len(achados) == 1:
                 pac = str(achados[0]["PacienteID"]).zfill(6)
                 cur.execute("UPDATE solicitacoes SET PacienteID=%s WHERE SolicitacaoID=%s", (pac, sid))
+                from app.utils import paciente_sem_cadastro as _psc
+                _psc.ligar_prontuario(cur, sid, pac, d["NomeCompleto"])
                 extra = f"Paciente achado no MV pelo CPF: prontuário {pac} ligado à guia."
         cur.execute("""INSERT INTO auditoria (SolicitacaoID, UsuarioID, Modulo, Acao, Descricao, Origem)
                        VALUES (%s, %s, 'Solicitacao', 'UPDATE', %s, 'SGC')""",
@@ -618,6 +625,8 @@ def executar_prontuario(sid, plano, usuario_id=None, usuario_nome=None):
     try:
         cur.execute("SET @usuario_id = %s", (usuario_id or 0,))
         cur.execute("UPDATE solicitacoes SET PacienteID=%s WHERE SolicitacaoID=%s AND (PacienteID IS NULL OR PacienteID='')", (cd, sid))
+        from app.utils import paciente_sem_cadastro as _psc
+        _psc.ligar_prontuario(cur, sid, cd)
         cur.execute("""INSERT INTO auditoria (SolicitacaoID, UsuarioID, Modulo, Acao, Descricao, Origem)
                        VALUES (%s, %s, 'Solicitacao', 'UPDATE', %s, 'SGC')""",
                     (sid, usuario_id, f"{msg} ({usuario_nome or 'Usuário'}, Completar dados do Fluxo Particular)"))

@@ -58,6 +58,10 @@ def filtro_sql(alias="s", coluna="ConvenioCod"):
     tela sem ninguém ter pedido isso.
     """
     ocultos = convenios_ocultos()
+    # Fluxo SUS do Geral (app/utils/fluxo_sus.py): os convênios SUS ficam ocultos
+    # nas outras filas, mas são a razão de ser desta tela.
+    if g.get("aut_sus"):
+        ocultos = [c for c in ocultos if c not in (1, 2, 37)]
     if not ocultos:
         return ""
     lista = ", ".join(str(c) for c in ocultos)

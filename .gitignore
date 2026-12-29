@@ -43,3 +43,6 @@ dados/
 backups/
 Script/*.xlsx
 Script/*.csv
+
+# Planilhas de pacientes para importar (dados pessoais): nunca versionar
+importar_sus/

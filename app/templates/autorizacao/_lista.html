@@ -69,8 +69,8 @@
       <dt>Envio</dt><dd>{{ a.DataRegistro or '—' }}</dd>
       <dt>Médico</dt><dd>{{ a.MedicoNome or '—' }}{% if a.MedicoCRM %} <span class="mono" style="color:var(--label)">· {{ a.MedicoCRM }}</span>{% endif %}{% if a.Particular and a.Particular.medico_digitado %} <span class="chip chip--muted">fora do MV</span>{% endif %}</dd>
       {# Particular: o procedimento ainda é provisório — CID e lateralidade vêm depois. #}
-      {% if not a.Particular %}<dt>CID</dt><dd>{% if a.CID %}<span class="mono">{{ a.CID }}</span>{% else %}<span class="chip chip--warn" title="Informe em Ajustar dados (lápis) — obrigatório para enviar à autorização">Não informado</span>{% endif %}</dd>{% endif %}
-      {% set _geral_tela = rota_atual in ('autorizacao.fluxo_geral', 'autorizacao.fluxo_particular') %}
+      {% if not a.Particular and not a.Sus %}<dt>CID</dt><dd>{% if a.CID %}<span class="mono">{{ a.CID }}</span>{% else %}<span class="chip chip--warn" title="Informe em Ajustar dados (lápis) — obrigatório para enviar à autorização">Não informado</span>{% endif %}</dd>{% endif %}
+      {% set _geral_tela = rota_atual in ('autorizacao.fluxo_geral', 'autorizacao.fluxo_particular', 'autorizacao.fluxo_sus') %}
       {% if a.OrientadorNome and not _geral_tela %}<dt>Orientador</dt><dd>{{ a.OrientadorNome }}</dd>{% endif %}
       {% if a.MotivoNaoRealiza %}<dt>Motivo</dt><dd class="motivo-nr" title="Motivo de não realizar">{{ a.MotivoNaoRealiza }}</dd>{% endif %}
       <dt>Convênio</dt>
@@ -99,6 +99,17 @@
       {% if a.AvisoAtendimento %}<dt>Atendimento</dt><dd class="mono">{{ a.AvisoAtendimento }}</dd>{% endif %}
       {% endif %}
     </dl>
+    {% if a.Sus %}{% set su = a.Sus %}
+    {# Fluxo SUS: o que veio da lista de espera (app/utils/fluxo_sus.py). #}
+    <div class="part-box">
+      {% if su.ProcedimentoTexto %}<div class="part-box__linha"><span class="part-box__rot">Na lista</span><span>{{ su.ProcedimentoTexto }}</span></div>{% endif %}
+      {% if su.StatusLista %}<div class="part-box__linha" style="align-items:flex-start"><span class="part-box__rot">Situação</span><span>{{ su.StatusLista }}</span></div>{% endif %}
+      <div class="part-box__linha"><span class="part-box__rot">Entrada</span><span class="mono">{{ su.DataEntrada.strftime('%d/%m/%Y') if su.DataEntrada else '—' }}</span>
+        {% if su.Municipio %}<span class="chip chip--muted">{{ su.Municipio }}</span>{% endif %}
+        {% if su.ListaAba %}<span class="chip chip--muted" title="{{ su.ListaArquivo or '' }}">{{ su.ListaAba }}</span>{% endif %}</div>
+      {% if not a.PacienteID %}<p class="part-box__aviso">Sem cadastro no MV: o aviso vai só com nome e telefone, e a recepção vincula o prontuário na admissão.</p>{% endif %}
+    </div>
+    {% endif %}
     {% if a.Particular %}{% set pt = a.Particular %}
     {# Fluxo Particular: cadastro do paciente e orçamento num bloco só. #}
     <div class="part-box">
@@ -179,6 +190,11 @@
          href="{{ url_for('particular.agendar', sid=a.SolicitacaoID) }}"
          title="Cria o aviso no MV com os dados básicos e agenda a sala">
         <i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> Agendamento rápido</a>
+      {% elif a.Sus and a.StatusID == 47 %}
+      {# Fluxo SUS: Apto para Cirurgia agenda pela tela de sempre (aviso no MV, sem cadastro se preciso). #}
+      <a class="btn btn--primary btn--grid btn--agendar" href="/fluxo_sus/{{ a.SolicitacaoID }}/agendar"
+         title="Cria o aviso no MV e agenda a sala">
+        <i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> Agendar cirurgia</a>
       {% elif a.StatusID in (12, 40, 43) or (a.StatusID == 9 and (a.Marca or '')|upper == 'MAX DAY HOSPITAL') %}
       <a class="btn btn--primary btn--grid btn--agendar {% if sem_convenio %}disabled{% endif %}"
          {% if sem_convenio %}aria-disabled="true" title="Informe o convênio na solicitação" onclick="return false;"
@@ -186,7 +202,7 @@
          title="Cria o aviso no MV e agenda a sala"{% endif %}>
         <i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> {{ 'Reagendar cirurgia' if a.StatusID == 40 else 'Agendar cirurgia' }}</a>
       {% endif %}
-      <button type="button" class="btn {{ '' if (a.StatusID in (12, 40, 43) or (a.Particular and a.StatusID == 41) or (a.StatusID == 9 and (a.Marca or '')|upper == 'MAX DAY HOSPITAL')) else 'btn--primary' }} btn--grid btn-status"
+      <button type="button" class="btn {{ '' if ((a.Sus and a.StatusID == 47) or a.StatusID in (12, 40, 43) or (a.Particular and a.StatusID == 41) or (a.StatusID == 9 and (a.Marca or '')|upper == 'MAX DAY HOSPITAL')) else 'btn--primary' }} btn--grid btn-status"
               data-autorizacao="{{ a.AutorizacaoID }}"
               data-solicitacao="{{ a.SolicitacaoID or '' }}"
               data-status="{{ a.StatusID }}"

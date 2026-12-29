@@ -64,7 +64,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_auditoria.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/modal_vincular.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/filtro-multi.css', v='20261204a') }}">
-{% if rota_atual == 'autorizacao.fluxo_particular' %}
+{% if rota_atual in ('autorizacao.fluxo_particular', 'autorizacao.fluxo_sus') %}
 <style>
   .part-btn { display:inline-block; margin: 4px 6px 0 0; padding: 2px 9px; border-radius: 6px; border: 1px solid #bfd3f5;
               background: #eef4ff; color: #1d4ed8; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none; }
@@ -184,7 +184,7 @@
     </select>
     {# Fluxo Geral: só busca, médico e convênio — o Geral não tem orientador
        vinculado, e empresa/marca são sempre MAX DAY HOSPITAL. #}
-    {% set _fluxo_geral = rota_atual in ('autorizacao.fluxo_geral', 'autorizacao.fluxo_particular') %}
+    {% set _fluxo_geral = rota_atual in ('autorizacao.fluxo_geral', 'autorizacao.fluxo_particular', 'autorizacao.fluxo_sus') %}
     {% if not _fluxo_geral %}
     {# Orientador responsável pela guia (solicitacao_vinculos). #}
     <select id="orientadorFiltro" name="orientador" class="field js-filtro js-multi" multiple data-todos="Todos os orientadores" data-rotulo="Orientadores" aria-label="Orientadores">
@@ -331,7 +331,7 @@
     window.ORIENTADOR_BASE_URL = "{{ url_for(rota_atual) }}";
     window.ORIENTADOR_CONTADORES_URL = "{{ url_for(rota_contadores) }}";
     {% if rota_atual in ('painel.etapas_fila', 'autorizacao.fluxo_autorizacao', 'autorizacao.fluxo_geral', 'autorizacao.fluxo_particular') %}window.AUTORIZACAO_POST_URL = "{{ url_for(rota_atual) }}";{% endif %}
-    {% if rota_atual == 'autorizacao.fluxo_geral' %}window.SGC_FLUXO = "geral";{% elif rota_atual == 'autorizacao.fluxo_particular' %}window.SGC_FLUXO = "particular";{% endif %}
+    {% if rota_atual == 'autorizacao.fluxo_geral' %}window.SGC_FLUXO = "geral";{% elif rota_atual == 'autorizacao.fluxo_particular' %}window.SGC_FLUXO = "particular";{% elif rota_atual == 'autorizacao.fluxo_sus' %}window.SGC_FLUXO = "geral";{% endif %}
 </script>
 {# autorizacao.js traz abrirModalStatus (botão "Enviar para") e o tratamento do
    Desfazer. Ele já respeita window.SERVER_TABS, definido acima, e por isso não

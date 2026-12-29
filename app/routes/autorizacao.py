@@ -426,7 +426,7 @@ def _status_counts_cache_key(marcas_permitidas, termo_busca, filtros_medico,
     return (
         _filtro_modo_medico("s")[2],
         bool(g.get("aut_com_quimio")),   # Painel por etapa conta a quimio; Autorização, não
-        bool(g.get("aut_particular")), bool(g.get("aut_sem_particular")),
+        bool(g.get("aut_particular")), bool(g.get("aut_sem_particular")), bool(g.get("aut_sus")),
         tuple(sorted(v.strip() for v in request.args.getlist("orientador") if v.strip())),
         _sort(marcas_permitidas),
         (termo_busca or "").strip().lower(),
@@ -2061,6 +2061,12 @@ def autorizacao():
                 _fp.enriquecer(cards)
             except Exception as _e:
                 print(f"[AUTORIZACAO] fluxo particular: {_e}")
+        if g.get("aut_sus"):
+            try:
+                from app.utils import fluxo_sus as _fsus
+                _fsus.enriquecer(cards)
+            except Exception as _e:
+                print(f"[AUTORIZACAO] fluxo SUS: {_e}")
         if is_partial:
             # Debug: log do que está sendo retornado
             print(f"[AUTORIZACAO] Retornando página {page}/{total_paginas} | Cards nesta página: {len(cards)} | Total registros: {total_registros}")
@@ -6306,9 +6312,13 @@ def _filtro_particular(alias):
     from flask import g
     if g.get("aut_particular"):
         return f" AND {alias}.SolicitacaoID IN (SELECT SolicitacaoID FROM particular_geral)"
+    # Fluxo SUS do Geral (app/utils/fluxo_sus.py): só as guias dele; elas saem do Fluxo Geral.
+    if g.get("aut_sus"):
+        return f" AND {alias}.SolicitacaoID IN (SELECT SolicitacaoID FROM sus_geral)"
     if g.get("aut_sem_particular"):
         return (f" AND {alias}.SolicitacaoID NOT IN (SELECT pg.SolicitacaoID FROM particular_geral pg"
-                f" JOIN autorizacao apg ON apg.SolicitacaoID = pg.SolicitacaoID WHERE apg.StatusID IN (1, 16))")
+                f" JOIN autorizacao apg ON apg.SolicitacaoID = pg.SolicitacaoID WHERE apg.StatusID IN (1, 16))"
+                f" AND {alias}.SolicitacaoID NOT IN (SELECT SolicitacaoID FROM sus_geral)")
     return ""
 
 
@@ -6457,6 +6467,89 @@ def fluxo_particular_contadores():
     g.aut_marcas_so = [fg.MARCA]
     g.aut_particular = True
     return inspect.unwrap(autorizacao_contadores)()
+
+
+@bp.route('/fluxo_sus', methods=['GET', 'POST'])
+@login_required
+@perfil_required("Autorizacao", "AutorizacaoOrientador")
+def fluxo_sus():
+    """Fluxo SUS do Geral: contato → exames/pré-op → apto → agendada
+    (app/utils/fluxo_sus.py). Só as guias da tabela sus_geral."""
+    import inspect
+    from flask import g
+    from app.utils import fluxo_geral as fg, fluxo_sus as fs
+    marcas = session.get("marcas_permitidas") or []
+    if fg.MARCA not in marcas:
+        flash("Seu usuário não tem acesso ao Geral (MAX DAY HOSPITAL).", "error")
+        return redirect(url_for("core.index"))
+    fs.garantir()
+    vivas = [{"StatusID": s, "StatusNome": n} for s, n in fs.ETAPAS_TELA]
+    fim = [{"StatusID": s, "StatusNome": n} for s, n in fs.ENCERRADAS]
+    g.aut_status_list = vivas + fim
+    g.aut_fases = [{"slug": "sus", "nome": "Fluxo SUS", "etapas": vivas},
+                   {"slug": "encerradas", "nome": "Encerradas", "etapas": fim}]
+    g.aut_marcas_so = [fg.MARCA]
+    g.aut_titulo = "Fluxo SUS (Geral)"
+    g.aut_menu = "fluxo_sus"
+    g.aut_rota = "autorizacao.fluxo_sus"
+    g.aut_rota_contadores = "autorizacao.fluxo_sus_contadores"
+    g.aut_fluxo = "geral"
+    g.aut_sus = True
+    g.aut_nomes = fs.NOME
+    from app.utils import modo_medico
+    if modo_medico.contexto_medico() is not None:
+        g.aut_somente_leitura = True
+    resposta = inspect.unwrap(autorizacao)()
+    if getattr(resposta, "status_code", 200) in (301, 302, 303):
+        from urllib.parse import urlparse
+        destino = urlparse(resposta.headers.get("Location") or "")
+        if destino.path.rstrip("/").endswith("/autorizacao"):
+            resposta.headers["Location"] = url_for("autorizacao.fluxo_sus") + (
+                f"?{destino.query}" if destino.query else "")
+    return resposta
+
+
+@bp.route('/fluxo_sus/contadores', methods=['GET'])
+@login_required
+@perfil_required("Autorizacao", "AutorizacaoOrientador")
+def fluxo_sus_contadores():
+    import inspect
+    from flask import g
+    from app.utils import fluxo_geral as fg
+    g.aut_marcas_so = [fg.MARCA]
+    g.aut_sus = True
+    return inspect.unwrap(autorizacao_contadores)()
+
+
+@bp.route('/fluxo_sus/<sid>/agendar')
+@login_required
+@perfil_required("Autorizacao", "AutorizacaoOrientador")
+def fluxo_sus_agendar(sid):
+    """Apto para cirurgia → tela de agendar de sempre; sem prontuário o aviso
+    vai como paciente sem cadastro (a recepção vincula na admissão)."""
+    from app.utils import fluxo_sus as fs
+    sid = (sid or "").strip().upper()
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        etapa = fs.etapa_atual(cur, sid)
+        pode = fs.pode_agendar(cur, sid, etapa)
+        cur.execute("SELECT AutorizacaoID FROM autorizacao WHERE SolicitacaoID=%s", (sid,))
+        aut = (cur.fetchone() or {}).get("AutorizacaoID")
+    finally:
+        cur.close()
+        conn.close()
+    volta = url_for("autorizacao.fluxo_sus", status_id=etapa, busca=sid)
+    if not pode:
+        flash("Só se agenda pelo Fluxo SUS uma guia em Apto para Cirurgia.", "error")
+        return redirect(volta)
+    try:
+        fs.preparar_agendamento(sid, usuario_nome=session.get("UsuarioNome") or (session.get("user") or {}).get("Nome"))
+    except Exception as e:
+        print(f"[SUS_GERAL] agendar {sid}: {e}")
+        flash(f"Não foi possível preparar o agendamento: {e}", "error")
+        return redirect(volta)
+    return redirect(url_for("cirurgia.agendar_cirurgia", solicitacao_id=sid, autorizacao=aut or "", origem=volta))
 
 
 @bp.route('/fluxo_autorizacao', methods=['GET', 'POST'])
