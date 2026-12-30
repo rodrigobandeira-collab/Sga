@@ -1,154 +1,246 @@
 {% extends "base_sga.html" %}
-{% set active = 'configuracoes' if tem_config else 'aprovar_secretarias' %}
-{% set cf_ativa = 'cadastros_secretaria' %}
-{% block title %}Cadastros de secretárias · SGI Saúde Integrada{% endblock %}
+{% set active = 'aprovar_secretarias' %}
+{% block title %}Aprovar secretárias · SGI Saúde Integrada{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
 <style>
-  .cs-link { display:flex; gap:8px; align-items:center; flex-wrap:wrap; background: var(--surface); border:1px solid var(--border);
-             border-radius:10px; padding:12px 14px; margin: 0 0 18px; }
-  .cs-link input { flex:1; min-width: 260px; font-family: var(--font-mono, monospace); font-size: 12.5px; }
-  .cs-card { background: var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px; margin: 0 0 12px; }
-  .cs-card__topo { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
-  .cs-card__sub { font-size: 12px; color: var(--label); }
-  .cs-grid { display:grid; grid-template-columns: minmax(240px, 1.4fr) minmax(200px, 1fr); gap: 12px 18px; }
-  .cs-grid label.cs-campo { display:flex; flex-direction:column; gap:4px; font-size:12px; color: var(--ink-3); }
-  .cs-ops { display:flex; flex-direction:column; gap:4px; font-size:13px; }
-  .cs-ops label { display:flex; gap:6px; align-items:center; }
-  .cs-tit { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--label); margin: 0 0 4px; }
-  .cs-acoes { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px; }
-  .cs-recusa { display:flex; gap:8px; flex:1; min-width: 260px; }
-  .cs-recusa input { flex:1; }
-  .cs-tab { width:100%; border-collapse: collapse; background: var(--surface); border:1px solid var(--border); border-radius:10px; overflow:hidden; font-size:13px; }
-  .cs-tab th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color: var(--label); background: var(--surface-2); padding:8px 10px; }
-  .cs-tab td { padding:8px 10px; border-top:1px solid var(--divider, #eef0f3); vertical-align: top; }
-  .cs-st { font-weight:600; } .cs-st--A { color:#166534; } .cs-st--R { color:#b91c1c; }
-  .cs-tipo { display:inline-block; font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; border-radius:999px;
-             padding:2px 8px; margin-right:6px; background:#ecfdf5; color:#166534; }
-  .cs-tipo--M { background:#eff6ff; color:#1d4ed8; }
-  .cs-vazio { color: var(--label); padding: 10px 0 18px; }
-  @media (max-width: 800px) { .cs-grid { grid-template-columns: minmax(0, 1fr); } }
+  .as-barra { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin: 10px 0 4px; padding: 10px 14px;
+              border:1px solid var(--border); border-radius:10px; background: var(--surface, #fff); }
+  .as-barra__rot { font-size:12px; color: var(--ink-3); }
+  .as-barra input { flex: 1 1 320px; font-family: var(--font-mono, monospace); font-size: 12.5px; }
+  .as-barra form { margin:0; }
+  .as-abas { display:flex; gap:6px; margin: 10px 0 2px; }
+  .as-aba { padding:5px 12px; border-radius:999px; font-size:13px; text-decoration:none; color: var(--ink-2); border:1px solid var(--border); }
+  .as-aba.is-on { background: var(--primary-bg, #e8f0fe); color: var(--primary-ink); border-color: currentColor; }
+  .as-lista { display:grid; gap:12px; }
+  .as-card { background: var(--surface, #fff); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+  .as-card__topo { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 12px; padding: 12px 16px;
+                   border-bottom:1px solid var(--divider, #eef0f3); background: var(--surface-2, #f8fafc); }
+  .as-card__nome { font-size: 15px; font-weight: 600; }
+  .as-card__meta { display:flex; flex-wrap:wrap; gap: 4px 14px; font-size:12.5px; color: var(--ink-3); margin-top:3px; }
+  .as-card__meta i { width:14px; text-align:center; opacity:.7; }
+  .as-card__corpo { display:grid; grid-template-columns: minmax(260px, 1.5fr) minmax(200px, 1fr); gap: 14px 22px; padding: 14px 16px; }
+  .as-tit { font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color: var(--label); margin: 0 0 6px; font-weight:600; }
+  .as-campo { display:flex; flex-direction:column; gap:4px; font-size:12px; color: var(--ink-3); margin-bottom: 12px; }
+  .as-tipo { display:inline-block; font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; border-radius:999px;
+             padding:2px 8px; margin-right:8px; background:#ecfdf5; color:#166534; vertical-align: 2px; }
+  .as-tipo--M { background:#eff6ff; color:#1d4ed8; }
+  .as-chips { display:flex; flex-wrap:wrap; gap:6px; min-height: 30px; }
+  .as-chip { display:inline-flex; align-items:center; gap:6px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;
+             border-radius:999px; padding: 3px 4px 3px 11px; font-size:12.5px; }
+  .as-chip small { color:#64748b; }
+  .as-chip button { border:0; background:none; color:inherit; cursor:pointer; font-size:15px; line-height:1; padding: 0 5px; }
+  .as-chip--novo { background:#fefce8; color:#854d0e; border-color:#fde68a; }
+  .as-busca { position:relative; margin-top:8px; }
+  .as-busca__lista { position:absolute; z-index:5; left:0; right:0; top:100%; margin-top:2px; background: var(--surface, #fff);
+                     border:1px solid var(--border); border-radius:8px; max-height:260px; overflow:auto; box-shadow: 0 8px 20px rgba(0,0,0,.08); }
+  .as-busca__item { display:block; width:100%; text-align:left; border:0; background:none; padding:8px 10px; font-size:13px; cursor:pointer; }
+  .as-busca__item:hover { background: var(--surface-2, #f8fafc); }
+  .as-busca__nada { padding:8px 10px; font-size:12.5px; color: var(--ink-3); }
+  .as-atuais { font-size:12.5px; color: var(--ink-2); margin-bottom: 12px; }
+  .as-marcas { display:flex; flex-direction:column; gap:6px; font-size:13px; }
+  .as-marcas label { display:flex; gap:8px; align-items:center; }
+  .as-rodape { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding: 12px 16px; border-top:1px solid var(--divider, #eef0f3); }
+  .as-recusa { display:flex; gap:8px; flex: 1 1 320px; margin:0; }
+  .as-recusa input { flex:1; }
+  .as-tab { width:100%; border-collapse: collapse; background: var(--surface); border:1px solid var(--border); border-radius:10px; overflow:hidden; font-size:13px; }
+  .as-tab th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color: var(--label); background: var(--surface-2); padding:8px 10px; }
+  .as-tab td { padding:8px 10px; border-top:1px solid var(--divider, #eef0f3); vertical-align: top; }
+  .as-st { font-weight:600; } .as-st--A { color:#166534; } .as-st--R { color:#b91c1c; }
+  .as-sub { font-size:12px; color: var(--ink-3); }
+  .as-quem { margin-top: 10px; }
+  .as-quem summary { cursor:pointer; font-size:13px; color: var(--ink-2); }
+  .as-quem__caixa { margin-top:8px; padding: 10px 12px; border:1px solid var(--border); border-radius:10px; background: var(--surface, #fff); }
+  .as-quem__linha { display:flex; gap:8px; align-items:center; margin: 0 0 6px; }
+  @media (max-width: 820px) { .as-card__corpo { grid-template-columns: minmax(0, 1fr); } }
 </style>
 {% endblock %}
 
-{% block header %}{% endblock %}
+{% block header %}
+<header class="page-header">
+  <div class="page-header__top">
+    <div class="page-header__id">
+      <h1 class="page-title">Aprovar secretárias</h1>
+      <p class="page-sub">Cadastros feitos pelo link. Confira o nome completo e os médicos; ao aprovar, o SGI cria o usuário
+        (perfil Secretária, login = e-mail, senha que ela criou) já ligado aos médicos, ou acrescenta os médicos pedidos.</p>
+    </div>
+  </div>
+  <div class="as-barra">
+    <span class="as-barra__rot">Link de cadastro</span>
+    <input class="field" id="asLink" value="{{ link }}" readonly onclick="this.select()">
+    <button class="btn" type="button" id="asCopiar">Copiar</button>
+    <form method="post" action="{{ url_for('cadastro_secretaria.novo_link') }}"
+          onsubmit="return confirm('Gerar um novo link? O link atual deixa de funcionar.')">
+      <button class="btn" type="submit" title="Use se o link foi parar onde não devia">Gerar novo link</button>
+    </form>
+  </div>
+  <nav class="as-abas" aria-label="Situação">
+    <a class="as-aba{% if aba == 'pendentes' %} is-on{% endif %}" href="{{ url_for('cadastro_secretaria.lista') }}">Aguardando aprovação ({{ pendentes|length }})</a>
+    <a class="as-aba{% if aba == 'analisados' %} is-on{% endif %}" href="{{ url_for('cadastro_secretaria.lista', aba='analisados') }}">Analisados</a>
+  </nav>
+  {% if tem_config %}
+  <details class="as-quem">
+    <summary>Quem aprova: quem tem Configurações{% if aprovadores %} e {{ aprovadores|map(attribute='Nome')|join(', ') }}{% endif %}</summary>
+    <div class="as-quem__caixa">
+      {% for a in aprovadores %}
+      <form class="as-quem__linha" method="post" action="{{ url_for('cadastro_secretaria.aprovador') }}">
+        <input type="hidden" name="UsuarioID" value="{{ a.UsuarioID }}"><input type="hidden" name="acao" value="remover">
+        <span>{{ a.Nome }} <span class="as-sub">{{ a.Login or '' }}</span></span>
+        <button class="btn" type="submit" style="margin-left:auto">Remover</button>
+      </form>
+      {% endfor %}
+      <form class="as-quem__linha" method="post" action="{{ url_for('cadastro_secretaria.aprovador') }}">
+        <select class="field" name="UsuarioID" required style="flex:1">
+          <option value="">Liberar outra pessoa para aprovar…</option>
+          {% for u in usuarios %}<option value="{{ u.UsuarioID }}">{{ u.Nome }}{% if u.Login %} ({{ u.Login }}){% endif %}</option>{% endfor %}
+        </select>
+        <button class="btn btn--primary" type="submit">Liberar</button>
+      </form>
+    </div>
+  </details>
+  {% endif %}
+</header>
+{% endblock %}
 
 {% block content %}
-<div class="cf">
-{% if tem_config %}{% include 'partials/config_nav.html' %}{% endif %}
-<div class="cf-area">
-<header class="cf-topo">
-  <div class="cf-topo__txt">
-    <span class="cf-topo__grupo">Acesso</span>
-    <h1 class="cf-topo__titulo">Cadastros de secretárias</h1>
-    <p class="cf-topo__desc">Envie o link para a secretária. Ela informa nome completo, telefone, e-mail, cria a senha e marca
-      os médicos de quem é responsável. Ao aprovar, o SGI cria o usuário com o perfil <b>Secretária</b>, login = e-mail
-      e a senha que ela criou, já com o vínculo aos médicos. Confira se o nome está completo antes de aprovar.</p>
-  </div>
-</header>
-<div class="cf-corpo">
-
-<div class="cs-link">
-  <b>Link de cadastro</b>
-  <input class="field" id="csLink" value="{{ link }}" readonly onclick="this.select()">
-  <button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('csLink').value).then(function(){ this.textContent='Copiado'; }.bind(this))">Copiar</button>
-  <form method="post" action="{{ url_for('cadastro_secretaria.novo_link') }}"
-        onsubmit="return confirm('Gerar um novo link? O link atual deixa de funcionar.')">
-    <button class="btn" type="submit" title="Use se o link foi parar onde não devia">Gerar novo link</button>
-  </form>
-</div>
-
-{% if tem_config %}
-<details class="cs-card" style="margin-bottom:18px">
-  <summary><b>Quem aprova</b> <span class="cs-card__sub">— quem tem Configurações aprova sempre; aqui você libera outras pessoas</span></summary>
-  <div style="margin-top:10px">
-    {% for a in aprovadores %}
-    <form method="post" action="{{ url_for('cadastro_secretaria.aprovador') }}" style="display:flex;gap:8px;align-items:center;margin:0 0 6px">
-      <input type="hidden" name="UsuarioID" value="{{ a.UsuarioID }}"><input type="hidden" name="acao" value="remover">
-      <span>{{ a.Nome }} <span class="cs-card__sub">{{ a.Login or '' }}</span></span>
-      <button class="btn" type="submit" style="margin-left:auto">Remover</button>
-    </form>
-    {% else %}<p class="cs-card__sub">Ninguém além de quem tem Configurações.</p>{% endfor %}
-    <form method="post" action="{{ url_for('cadastro_secretaria.aprovador') }}" style="display:flex;gap:8px;margin-top:10px">
-      <select class="field" name="UsuarioID" required style="flex:1">
-        <option value="">Escolha o usuário…</option>
-        {% for u in usuarios %}<option value="{{ u.UsuarioID }}">{{ u.Nome }}{% if u.Login %} ({{ u.Login }}){% endif %}</option>{% endfor %}
-      </select>
-      <button class="btn btn--primary" type="submit">Liberar para aprovar</button>
-    </form>
-  </div>
-</details>
-{% endif %}
-
-<h2 class="cs-tit">Aguardando aprovação ({{ pendentes|length }})</h2>
-{% if not pendentes %}<p class="cs-vazio">Nenhum cadastro aguardando.</p>{% endif %}
-{% for r in pendentes %}
-<div class="cs-card">
-  <div class="cs-card__topo">
-    <div><span class="cs-tipo cs-tipo--{{ r.Tipo or 'N' }}">{{ 'Acrescentar médico(s)' if r.Tipo == 'M' else 'Cadastro novo' }}</span>
-      <b>{{ r.Nome }}</b>
-      <div class="cs-card__sub">{% if r.CPF %}CPF {{ r.CPF[:3] }}.{{ r.CPF[3:6] }}.{{ r.CPF[6:9] }}-{{ r.CPF[9:] }} · {% endif %}{{ r.Email }} · {{ r.Telefone }} · enviado em {{ r.CriadoEm.strftime('%d/%m/%Y %H:%M') }}</div></div>
-    <span class="cs-card__sub">nº {{ r.CadastroID }}</span>
-  </div>
-  <form method="post" action="{{ url_for('cadastro_secretaria.aprovar', cid=r.CadastroID) }}" id="csA{{ r.CadastroID }}"></form>
-  <div class="cs-grid">
-    <div>
-      {% if r.Tipo == 'M' %}
-      <p class="cs-tit">Já é secretária de</p>
-      <div class="cs-card__sub" style="margin-bottom:8px">{{ (r.MedicosAtuais or [])|map(attribute='MedicoNome')|join(', ') or '—' }}</div>
-      <p class="cs-tit" style="margin-top:10px">Pede para acrescentar</p>
-      {% else %}
-      <label class="cs-campo">Nome completo (corrija se precisar)
-        <input class="field" form="csA{{ r.CadastroID }}" name="Nome" value="{{ r.Nome }}" maxlength="255" required style="text-transform:uppercase"></label>
-      <p class="cs-tit" style="margin-top:10px">Médicos</p>
-      {% endif %}
-      <div class="cs-ops">
-        {% for m in r.MedicosLista %}
-        <label><input type="checkbox" form="csA{{ r.CadastroID }}" name="Medicos" value="{{ m.MedicoCod }}" checked> {{ m.MedicoNome }}</label>
-        {% endfor %}
+{% if aba == 'pendentes' %}
+  {% if not pendentes %}
+  <div class="empty"><div class="empty__mark"></div><div class="empty__title">Nenhum cadastro aguardando aprovação</div></div>
+  {% else %}
+  <div class="as-lista">
+  {% for r in pendentes %}
+  <article class="as-card">
+    <div class="as-card__topo">
+      <div>
+        <span class="as-tipo as-tipo--{{ r.Tipo or 'N' }}">{{ 'Acrescentar médico' if r.Tipo == 'M' else 'Cadastro novo' }}</span>
+        <span class="as-card__nome">{{ r.Nome }}</span>
+        <div class="as-card__meta">
+          {% if r.CPF %}<span><i class="fa-solid fa-id-card"></i> {{ r.CPF[:3] }}.{{ r.CPF[3:6] }}.{{ r.CPF[6:9] }}-{{ r.CPF[9:] }}</span>{% endif %}
+          <span><i class="fa-solid fa-envelope"></i> {{ r.Email }}</span>
+          {% set f = r.Telefone or '' %}
+          <span><i class="fa-solid fa-phone"></i> {% if f|length >= 10 %}({{ f[:2] }}) {{ f[2:-4] }}-{{ f[-4:] }}{% else %}{{ f }}{% endif %}</span>
+          <span><i class="fa-regular fa-clock"></i> {{ r.CriadoEm.strftime('%d/%m/%Y %H:%M') }}</span>
+        </div>
+      </div>
+      <span class="as-sub">nº {{ r.CadastroID }}</span>
+    </div>
+    <form method="post" action="{{ url_for('cadastro_secretaria.aprovar', cid=r.CadastroID) }}" id="asA{{ r.CadastroID }}"></form>
+    <div class="as-card__corpo">
+      <div>
+        {% if r.Tipo == 'M' %}
+        <p class="as-tit">Já é secretária de</p>
+        <div class="as-atuais">{{ (r.MedicosAtuais or [])|map(attribute='MedicoNome')|join(', ') or '—' }}</div>
+        {% else %}
+        <label class="as-campo">Nome completo (corrija se precisar)
+          <input class="field" form="asA{{ r.CadastroID }}" name="Nome" value="{{ r.Nome }}" maxlength="255" required style="text-transform:uppercase"></label>
+        {% endif %}
+        <p class="as-tit">{{ 'Médicos a acrescentar' if r.Tipo == 'M' else 'Médicos' }}</p>
+        <div class="as-chips" data-chips="asA{{ r.CadastroID }}">
+          {% for m in r.MedicosLista %}
+          <span class="as-chip" data-cod="{{ m.MedicoCod }}">{{ m.MedicoNome }}
+            <input type="hidden" form="asA{{ r.CadastroID }}" name="Medicos" value="{{ m.MedicoCod }}">
+            <button type="button" title="Tirar este médico" aria-label="Tirar {{ m.MedicoNome }}">×</button></span>
+          {% endfor %}
+        </div>
+        <div class="as-busca">
+          <input class="field" type="search" data-busca="asA{{ r.CadastroID }}" placeholder="Trocar ou acrescentar médico: nome ou CRM" autocomplete="off">
+          <div class="as-busca__lista" hidden></div>
+        </div>
+      </div>
+      <div>
+        <p class="as-tit">Marcas <span style="text-transform:none;letter-spacing:0;font-weight:400">(sugeridas pelas guias dos médicos)</span></p>
+        <div class="as-marcas">
+          {% for m in marcas %}
+          <label><input type="checkbox" form="asA{{ r.CadastroID }}" name="Marcas" value="{{ m }}" {% if m in r.MarcasSugeridas %}checked{% endif %}
+                        {% if r.Tipo == 'M' and m in (r.MarcasAtuais or []) %}disabled title="Ela já tem esta marca"{% endif %}>
+            {{ 'Geral (MAX DAY HOSPITAL)' if m == 'MAX DAY HOSPITAL' else 'Oftalmo (MAX DAY OFTALMO)' }}</label>
+          {% endfor %}
+        </div>
       </div>
     </div>
-    <div>
-      <p class="cs-tit">Marcas <span style="text-transform:none;letter-spacing:0">(sugeridas pelas guias dos médicos)</span></p>
-      <div class="cs-ops">
-        {% for m in marcas %}
-        <label><input type="checkbox" form="csA{{ r.CadastroID }}" name="Marcas" value="{{ m }}" {% if m in r.MarcasSugeridas %}checked{% endif %}>
-          {{ 'Geral (MAX DAY HOSPITAL)' if m == 'MAX DAY HOSPITAL' else 'Oftalmo (MAX DAY OFTALMO)' }}</label>
-        {% endfor %}
-      </div>
+    <div class="as-rodape">
+      <button class="btn btn--primary" type="submit" form="asA{{ r.CadastroID }}"
+              onclick="return confirm({{ (('Acrescentar os médicos a ' ~ r.Nome ~ '?') if r.Tipo == 'M' else ('Aprovar e criar o usuário de ' ~ r.Nome ~ '?'))|tojson|forceescape }})">
+        <i class="fa-solid fa-check"></i> {{ 'Aprovar e acrescentar' if r.Tipo == 'M' else 'Aprovar e criar usuário' }}</button>
+      <form class="as-recusa" method="post" action="{{ url_for('cadastro_secretaria.recusar', cid=r.CadastroID) }}">
+        <input class="field" name="Motivo" maxlength="500" required placeholder="Motivo da recusa (vai por e-mail), ex.: nome incompleto">
+        <button class="btn" type="submit">Recusar</button>
+      </form>
     </div>
-  </div>
-  <div class="cs-acoes">
-    <button class="btn btn--primary" type="submit" form="csA{{ r.CadastroID }}"
-            onclick="return confirm({{ (('Acrescentar o(s) médico(s) marcado(s) a ' ~ r.Nome ~ '?') if r.Tipo == 'M' else ('Aprovar e criar o usuário de ' ~ r.Nome ~ '?'))|tojson|forceescape }})">{{ 'Aprovar e acrescentar' if r.Tipo == 'M' else 'Aprovar e criar usuário' }}</button>
-    <form class="cs-recusa" method="post" action="{{ url_for('cadastro_secretaria.recusar', cid=r.CadastroID) }}">
-      <input class="field" name="Motivo" maxlength="500" required placeholder="Motivo da recusa (vai por e-mail), ex.: nome incompleto">
-      <button class="btn" type="submit">Recusar</button>
-    </form>
-  </div>
-</div>
-{% endfor %}
-
-<h2 class="cs-tit" style="margin-top:22px">Analisados recentemente</h2>
-{% if not feitos %}<p class="cs-vazio">Nenhum ainda.</p>{% else %}
-<table class="cs-tab">
-  <thead><tr><th>Nome</th><th>E-mail</th><th>Médicos</th><th>Situação</th><th>Por</th></tr></thead>
-  <tbody>
-  {% for r in feitos %}
-  <tr>
-    <td>{{ r.Nome }}{% if r.Tipo == 'M' %}<div class="cs-card__sub">acrescentar médico(s)</div>{% endif %}</td><td>{{ r.Email }}</td>
-    <td>{{ r.MedicosLista|map(attribute='MedicoNome')|join(', ') }}</td>
-    <td><span class="cs-st cs-st--{{ r.Status }}">{{ 'Aprovado' if r.Status == 'A' else 'Recusado' }}</span>
-      {% if r.Motivo %}<div class="cs-card__sub">{{ r.Motivo }}</div>{% endif %}</td>
-    <td>{{ r.AnalisadoPor or '—' }}<div class="cs-card__sub">{{ r.AnalisadoEm.strftime('%d/%m/%Y %H:%M') if r.AnalisadoEm else '' }}</div></td>
-  </tr>
+  </article>
   {% endfor %}
-  </tbody>
-</table>
+  </div>
+  {% endif %}
+{% else %}
+  {% if not feitos %}
+  <div class="empty"><div class="empty__mark"></div><div class="empty__title">Nenhum cadastro analisado ainda</div></div>
+  {% else %}
+  <table class="as-tab">
+    <thead><tr><th>Nome</th><th>E-mail</th><th>Médicos</th><th>Situação</th><th>Por</th></tr></thead>
+    <tbody>
+    {% for r in feitos %}
+    <tr>
+      <td>{{ r.Nome }}{% if r.Tipo == 'M' %}<div class="as-sub">acrescentar médico</div>{% endif %}</td><td>{{ r.Email }}</td>
+      <td>{{ r.MedicosLista|map(attribute='MedicoNome')|join(', ') }}</td>
+      <td><span class="as-st as-st--{{ r.Status }}">{{ 'Aprovado' if r.Status == 'A' else 'Recusado' }}</span>
+        {% if r.Motivo %}<div class="as-sub">{{ r.Motivo }}</div>{% endif %}</td>
+      <td>{{ r.AnalisadoPor or '—' }}<div class="as-sub">{{ r.AnalisadoEm.strftime('%d/%m/%Y %H:%M') if r.AnalisadoEm else '' }}</div></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
 {% endif %}
 
-</div>
-</div>
-</div>
+<script>
+(function () {
+  var copiar = document.getElementById('asCopiar');
+  copiar.addEventListener('click', function () {
+    navigator.clipboard.writeText(document.getElementById('asLink').value).then(function () {
+      copiar.textContent = 'Copiado'; setTimeout(function () { copiar.textContent = 'Copiar'; }, 2000);
+    });
+  });
+  var URL_BUSCA = {{ url_for('cadastro_secretaria.buscar_medico_aprovacao')|tojson }};
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.as-chip button');
+    if (b) { b.parentNode.remove(); }
+  });
+  document.querySelectorAll('[data-busca]').forEach(function (inp) {
+    var form = inp.dataset.busca, lista = inp.parentNode.querySelector('.as-busca__lista'),
+        chips = document.querySelector('[data-chips="' + form + '"]'), tempo = null, seq = 0;
+    function tem(cod) { return !!chips.querySelector('[data-cod="' + cod + '"]'); }
+    function acrescentar(m) {
+      if (tem(m.MedicoCod)) return;
+      var c = document.createElement('span'); c.className = 'as-chip as-chip--novo'; c.dataset.cod = m.MedicoCod;
+      c.appendChild(document.createTextNode(m.MedicoNome + ' '));
+      var h = document.createElement('input'); h.type = 'hidden'; h.name = 'Medicos'; h.value = m.MedicoCod; h.setAttribute('form', form);
+      var x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.title = 'Tirar este médico';
+      c.appendChild(h); c.appendChild(x); chips.appendChild(c);
+    }
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); if (e.key === 'Escape') lista.hidden = true; });
+    inp.addEventListener('input', function () {
+      clearTimeout(tempo);
+      var q = inp.value.trim();
+      if (q.replace(/\s/g, '').length < 3) { lista.hidden = true; return; }
+      tempo = setTimeout(function () {
+        var meu = ++seq;
+        fetch(URL_BUSCA + '?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); }).then(function (j) {
+          if (meu !== seq) return;
+          lista.innerHTML = '';
+          (j.itens || []).forEach(function (m) {
+            var i = document.createElement('button'); i.type = 'button'; i.className = 'as-busca__item';
+            i.textContent = (tem(m.MedicoCod) ? '✓ ' : '+ ') + m.MedicoNome + (m.CRM ? ' · CRM ' + m.CRM : '');
+            i.addEventListener('click', function () { acrescentar(m); inp.value = ''; lista.hidden = true; inp.focus(); });
+            lista.appendChild(i);
+          });
+          if (!(j.itens || []).length) { var n = document.createElement('div'); n.className = 'as-busca__nada';
+            n.textContent = 'Nenhum médico encontrado.'; lista.appendChild(n); }
+          lista.hidden = false;
+        }).catch(function () {});
+      }, 250);
+    });
+    document.addEventListener('click', function (e) { if (!inp.parentNode.contains(e.target)) lista.hidden = true; });
+  });
+})();
+</script>
 {% endblock %}

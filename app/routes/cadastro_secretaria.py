@@ -145,19 +145,13 @@ def consultar_cpf(token):
 def buscar_medico(token):
     """Busca de médico do link: a lista inteira nunca vai para a página, só até 10 nomes
     que contenham o que foi digitado (3 letras ou mais)."""
-    import unicodedata
-    def norm(t):
-        return "".join(ch for ch in unicodedata.normalize("NFD", t or "") if unicodedata.category(ch) != "Mn").upper()
-    q = norm(" ".join((request.args.get("q") or "").split()))
     conn = get_mysql_connection()
     cur = conn.cursor(dictionary=True, buffered=True)
     try:
         if not cs.token_valido(cur, token):
             return jsonify(itens=[]), 404
-        if len(q.replace(" ", "")) < 3:
-            return jsonify(itens=[])
-        termos = q.split()
-        itens = [m for m in cs.medicos(cur) if all(t in norm(m["MedicoNome"]) for t in termos)][:10]
+        itens = [{"MedicoCod": m["MedicoCod"], "MedicoNome": m["MedicoNome"], "CRM": m.get("CRM") or ""}
+                 for m in cs.buscar_medicos(cur, request.args.get("q"))]
         return jsonify(itens=itens)
     finally:
         cur.close()
@@ -173,6 +167,7 @@ def lista():
     cur = conn.cursor(dictionary=True, buffered=True)
     try:
         token = cs.token_atual(cur, usuario=_autor())
+        aba = "analisados" if request.args.get("aba") == "analisados" else "pendentes"
         pend = cs.listar(cur, "P")
         for r in pend:
             r["MarcasSugeridas"] = cs.marcas_sugeridas(cur, r["MedicosLista"])
@@ -194,7 +189,7 @@ def lista():
         conn.close()
     link = _url_publica() + url_for("cadastro_publico.secretaria", token=token)
     return render_template("cadastro_secretaria/lista.html", pendentes=pend, feitos=feitos, link=link,
-                           marcas=cs.MARCAS, tem_config=cfg, aprovadores=lista_aprov, usuarios=usuarios)
+                           marcas=cs.MARCAS, tem_config=cfg, aprovadores=lista_aprov, usuarios=usuarios, aba=aba)
 
 
 @bp.route("/aprovador", methods=["POST"])
@@ -229,6 +224,21 @@ def aprovador():
         print(f"[CADASTRO_SECRETARIA] auditoria: {e}")
     flash(f"{u['Nome']} {'agora aprova' if ligar else 'não aprova mais'} cadastros de secretárias.")
     return redirect(url_for("cadastro_secretaria.lista"))
+
+
+@bp.route("/medicos")
+@login_required
+@aprovador_required()
+def buscar_medico_aprovacao():
+    """Busca de médico na aprovação (trocar ou acrescentar médico)."""
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True, buffered=True)
+    try:
+        return jsonify(itens=[{"MedicoCod": m["MedicoCod"], "MedicoNome": m["MedicoNome"], "CRM": m.get("CRM") or ""}
+                              for m in cs.buscar_medicos(cur, request.args.get("q"), limite=15)])
+    finally:
+        cur.close()
+        conn.close()
 
 
 @bp.route("/novo_link", methods=["POST"])

@@ -99,7 +99,7 @@ def token_valido(cur, token):
 
 
 # ------------------------------------------------------------------ médicos
-_MV_CACHE = {"em": 0.0, "lista": []}
+_MV_CACHE = {"em": 0.0, "lista": [], "crm": {}}
 
 
 def _medicos_mv():
@@ -109,10 +109,11 @@ def _medicos_mv():
         return _MV_CACHE["lista"]
     try:
         from conexao_mv import fetch_all
-        linhas = fetch_all("""SELECT CD_PRESTADOR, NM_PRESTADOR FROM DBAMV.PRESTADOR
-                               WHERE TP_SITUACAO = 'A' AND CD_CONSELHO = 1 AND NM_PRESTADOR IS NOT NULL""") or []
+        linhas = fetch_all("""SELECT CD_PRESTADOR, NM_PRESTADOR, DS_CODIGO_CONSELHO, TP_SITUACAO FROM DBAMV.PRESTADOR
+                               WHERE CD_CONSELHO = 1 AND NM_PRESTADOR IS NOT NULL""") or []
+        _MV_CACHE["crm"] = {str(r["CD_PRESTADOR"]): re.sub(r"\D", "", str(r["DS_CODIGO_CONSELHO"] or "")) for r in linhas}
         _MV_CACHE["lista"] = [{"MedicoCod": str(r["CD_PRESTADOR"]), "MedicoNome": " ".join(str(r["NM_PRESTADOR"]).split()).upper()}
-                              for r in linhas]
+                              for r in linhas if r["TP_SITUACAO"] == "A"]
         _MV_CACHE["em"] = time.time()
     except Exception as e:
         print(f"[CADASTRO_SECRETARIA] médicos do MV: {type(e).__name__}: {str(e)[:120]}")
@@ -135,7 +136,42 @@ def medicos(cur):
         saida.setdefault(str(r["MedicoCod"]), r["MedicoNome"].strip())
     for m in _medicos_mv():
         saida.setdefault(m["MedicoCod"], m["MedicoNome"])
-    return sorted(({"MedicoCod": c, "MedicoNome": n} for c, n in saida.items()), key=lambda m: m["MedicoNome"])
+    crm = _MV_CACHE.get("crm") or {}
+    return sorted(({"MedicoCod": c, "MedicoNome": n, "CRM": crm.get(c, "")} for c, n in saida.items()),
+                  key=lambda m: m["MedicoNome"])
+
+
+def _sem_acento(t):
+    import unicodedata
+    return "".join(ch for ch in unicodedata.normalize("NFD", t or "") if unicodedata.category(ch) != "Mn").upper()
+
+
+def buscar_medicos(cur, q, limite=10):
+    """Até `limite` médicos pelo nome (partes, sem acento, 3+ letras) ou pelo CRM (números)."""
+    q = _sem_acento(" ".join(str(q or "").split()))
+    termos = q.split()
+    numeros = [t for t in termos if t.isdigit()]
+    letras = [t for t in termos if not t.isdigit()]
+    if numeros:
+        if len("".join(numeros)) < 3:
+            return []
+    elif len("".join(letras)) < 3:
+        return []
+    saida = []
+    for m in medicos(cur):
+        crm = m.get("CRM") or ""
+        if numeros and not all(crm.startswith(n) or crm == n.lstrip("0") for n in numeros):
+            continue
+        if letras and not all(t in _sem_acento(m["MedicoNome"]) for t in letras):
+            continue
+        saida.append(m)
+        if len(saida) >= limite:
+            break
+    return saida
+
+
+def nomes_medicos(cur):
+    return {m["MedicoCod"]: m["MedicoNome"] for m in medicos(cur)}
 
 
 def _garantir_medico_local(cur, cod, nome):
@@ -343,9 +379,10 @@ def aprovar(cur, cadastro_id, nome, marcas, medicos_cods, autor):
     if not marcas:
         return None, "Escolha ao menos uma marca."
     pedidos = {str(m["MedicoCod"]): m["MedicoNome"] for m in r["MedicosLista"]}
-    cods = [str(c) for c in (medicos_cods or []) if str(c) in pedidos]
+    pedidos.update({c: n for c, n in nomes_medicos(cur).items() if c not in pedidos})
+    cods = list(dict.fromkeys(str(c) for c in (medicos_cods or []) if str(c) in pedidos))
     if not cods:
-        return None, "Mantenha ao menos um médico."
+        return None, "Deixe ao menos um médico."
     cur.execute("SELECT UsuarioID FROM usuarios WHERE Login = %s OR SSO_Identificador = %s", (r["Email"], r["Email"]))
     if cur.fetchone():
         return None, f"Já existe usuário com o login {r['Email']}."
@@ -359,8 +396,10 @@ def aprovar(cur, cadastro_id, nome, marcas, medicos_cods, autor):
         _garantir_medico_local(cur, c, pedidos[c])
         cur.execute("INSERT INTO usuario_medico (UsuarioID, MedicoCod, MedicoNome) VALUES (%s, %s, %s)",
                     (uid, c, pedidos[c]))
-    cur.execute("""UPDATE cadastro_secretaria SET Status = 'A', Nome = %s, AnalisadoPor = %s, AnalisadoEm = NOW(),
-                          UsuarioID = %s WHERE CadastroID = %s""", (nome, (autor or "")[:150], uid, cadastro_id))
+    cur.execute("""UPDATE cadastro_secretaria SET Status = 'A', Nome = %s, Medicos = %s, AnalisadoPor = %s, AnalisadoEm = NOW(),
+                          UsuarioID = %s WHERE CadastroID = %s""",
+                (nome, __import__("json").dumps([{"MedicoCod": c, "MedicoNome": pedidos[c]} for c in cods], ensure_ascii=False),
+                 (autor or "")[:150], uid, cadastro_id))
     return uid, None
 
 
@@ -377,9 +416,10 @@ def _aprovar_mais_medicos(cur, r, marcas, medicos_cods, autor):
     if not u or not u["Ativo"]:
         return None, "O usuário da secretária não está ativo."
     pedidos = {str(m["MedicoCod"]): m["MedicoNome"] for m in r["MedicosLista"]}
-    cods = [str(c) for c in (medicos_cods or []) if str(c) in pedidos]
+    pedidos.update({c: n for c, n in nomes_medicos(cur).items() if c not in pedidos})
+    cods = list(dict.fromkeys(str(c) for c in (medicos_cods or []) if str(c) in pedidos))
     if not cods:
-        return None, "Mantenha ao menos um médico (ou recuse o pedido)."
+        return None, "Deixe ao menos um médico (ou recuse o pedido)."
     ja = {m["MedicoCod"] for m in medicos_do_usuario(cur, uid)}
     for c in cods:
         if c not in ja:

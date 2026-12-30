@@ -117,7 +117,7 @@
       <div id="sec-medicos" {% if not modo %}hidden{% endif %}>
       <label for="busca-med" id="rot-med">{{ 'Médico(s) que você quer acrescentar' if modo == 'medicos' else 'Médico(s) de quem você é secretária' }} * <small>(pode marcar mais de um)</small></label>
       <div class="meds">
-        <input type="search" id="busca-med" placeholder="Digite ao menos 3 letras do nome do médico" autocomplete="off"
+        <input type="search" id="busca-med" placeholder="Nome (3 letras ou mais) ou CRM do médico" autocomplete="off"
                data-url="{{ url_busca }}">
         <div class="meds__lista" id="lista-med" hidden></div>
       </div>
@@ -149,11 +149,11 @@
         function mostrar(itens, q) {
           lista.innerHTML = '';
           if (!itens.length) { var p = document.createElement('div'); p.className = 'meds__nada';
-            p.textContent = 'Nenhum médico encontrado com "' + q + '".'; lista.appendChild(p); }
+            p.textContent = 'Nenhum médico encontrado com "' + q + '". Tente outra parte do nome ou o CRM.'; lista.appendChild(p); }
           var ja = escolhidos();
           itens.forEach(function (m) {
             var i = document.createElement('button'); i.type = 'button'; i.className = 'meds__item';
-            i.textContent = (ja.indexOf(String(m.MedicoCod)) >= 0 ? '✓ ' : '+ ') + m.MedicoNome;
+            i.textContent = (ja.indexOf(String(m.MedicoCod)) >= 0 ? '✓ ' : '+ ') + m.MedicoNome + (m.CRM ? ' · CRM ' + m.CRM : '');
             i.addEventListener('click', function () { adicionar(m); busca.value = ''; lista.hidden = true; busca.focus(); });
             lista.appendChild(i);
           });
