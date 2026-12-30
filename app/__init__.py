@@ -142,7 +142,7 @@ def create_app(config_class=Config):
     # botões não basta, porque botão escondido não impede um POST.
     LIVRES_MEDICO = {"auth.login", "auth.logout", "auth.trocar_senha", "auth.preencher_dados",
                      "relatorios.executar", "static", "treinamento.assistido",
-                     "particular_publico.cadastro"}
+                     "particular_publico.cadastro", "cadastro_publico.secretaria"}
     # Médico e secretária abrem solicitação no nome do(s) médico(s) do vínculo
     # (inserir_externa trava o médico; pedido_completo.salvar grava por ela).
     LIVRES_SECRETARIA = {"solicitacao.inserir_solicitacao_externa", "lookups.cadastrar_paciente_mv",
@@ -322,6 +322,9 @@ def create_app(config_class=Config):
     from app.routes import particular
     app.register_blueprint(particular.bp)
     app.register_blueprint(particular.publico)   # link do paciente, sem login
+    from app.routes import cadastro_secretaria as _cad_sec
+    app.register_blueprint(_cad_sec.bp)
+    app.register_blueprint(_cad_sec.publico)    # link de cadastro da secretária, sem login
     
     # Registra blueprints - Módulos individuais
     from app.routes import anexos, auditoria, cirurgia, configuracoes

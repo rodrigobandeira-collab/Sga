@@ -430,8 +430,9 @@ def valores_iniciais(atual):
     return {c: ("" if v is None else v) for c, v in valores.items()}
 
 
-def validar(form):
-    """form → (dados normalizados, erros)."""
+def validar(form, parcial=False):
+    """form → (dados normalizados, erros). parcial (equipe, Completar dados): só o nome é
+    exigido; o que faltar continua barrando orçamento/liberação (faltando)."""
     g = lambda k: " ".join(str(form.get(k) or "").split())
     d = {"NomeCompleto": g("NomeCompleto").upper(), "RG": g("RG").upper(), "CPF": so_digitos(form.get("CPF")),
          "NomeMae": g("NomeMae").upper(), "Endereco": g("Endereco"), "CEP": so_digitos(form.get("CEP")),
@@ -443,7 +444,7 @@ def validar(form):
         d["Nascimento"] = None
         erros.append("Data de nascimento inválida.")
     for c, r, ob in CAMPOS:
-        if ob and not d.get(c) and not (c == "Nascimento" and erros):
+        if ob and (not parcial or c == "NomeCompleto") and not d.get(c) and not (c == "Nascimento" and erros):
             erros.append(f"Informe {r.lower()}.")
     if d["Nascimento"] and not (date(1900, 1, 1) <= d["Nascimento"] <= date.today()):
         erros.append("Data de nascimento fora do intervalo.")

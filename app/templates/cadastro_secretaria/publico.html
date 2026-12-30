@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Cadastro de secretária · Max Day Hospital</title>
+<style>
+  :root { --tinta:#0f172a; --suave:#475569; --linha:#cbd5e1; --azul:#1d4ed8; --erro:#b91c1c; --ok:#166534; --alerta:#92400e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--tinta);
+         background:#f1f5f9; line-height:1.45; }
+  main { max-width: 600px; margin: 0 auto; padding: 24px 16px 48px; }
+  .logo { display:block; height:44px; margin: 4px 0 20px; }
+  .cartao { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:20px; }
+  h1 { font-size: 1.3rem; margin: 0 0 6px; }
+  p { margin: 0 0 14px; color: var(--suave); }
+  label { display:block; margin: 0 0 14px; font-weight: 600; font-size: .95rem; }
+  label small { font-weight: 400; color: var(--suave); }
+  input[type=text], input[type=email], input[type=tel], input[type=password], input[type=search] {
+          display:block; width:100%; margin-top:6px; padding: 12px; font-size: 1rem; border:1px solid var(--linha);
+          border-radius:8px; background:#fff; color:var(--tinta); }
+  input:focus { outline: 2px solid var(--azul); outline-offset: 1px; border-color: var(--azul); }
+  .dupla { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 460px) { .dupla { grid-template-columns: 1fr; } }
+  button { width:100%; padding: 14px; font-size:1rem; font-weight:700; color:#fff; background:var(--azul);
+           border:0; border-radius:8px; cursor:pointer; margin-top: 6px; }
+  .erros { border:1px solid #fecaca; background:#fef2f2; color:var(--erro); border-radius:8px; padding:12px; margin-bottom:16px; }
+  .erros ul { margin: 6px 0 0 18px; padding:0; }
+  .aviso { border:1px solid #fcd34d; background:#fffbeb; color:var(--alerta); border-radius:8px; padding:12px; margin: 0 0 16px; font-size:.95rem; }
+  .ok { color: var(--ok); }
+  .meds { border:1px solid var(--linha); border-radius:8px; margin-top:6px; }
+  .meds input[type=search] { margin:0; border:0; border-radius:8px; }
+  .meds__lista:not([hidden]) { border-top:1px solid var(--linha); }
+  .meds__lista { max-height: 260px; overflow:auto; padding: 4px 0; }
+  .meds__item { display:block; width:100%; margin:0; padding: 10px 12px; text-align:left; font-size:.95rem; font-weight:400;
+                color:var(--tinta); background:none; border:0; border-radius:0; cursor:pointer; }
+  .meds__item:hover, .meds__item:focus { background:#eff6ff; }
+  .meds__nada { padding: 10px 12px; color: var(--suave); font-size:.9rem; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; background:#eff6ff; color:var(--azul); border:1px solid #bfdbfe;
+          border-radius:999px; padding: 4px 6px 4px 12px; font-size:.9rem; }
+  .chip button { width:auto; margin:0; padding: 0 6px; background:none; color:var(--azul); font-size:1.1rem; line-height:1; }
+  .meds__sel { font-size:.85rem; color:var(--suave); font-weight:400; margin-top:6px; }
+  .oculto { display:none; }
+  fieldset.secao { border:0; margin:0; padding:0; min-width:0; }
+  .cpf-linha { display:flex; gap:8px; align-items:flex-end; }
+  .btn-sec { width:auto; margin:0; padding: 12px 18px; }
+  .btn-sec--claro { background:#e2e8f0; color:var(--tinta); }
+  .cpf-msg { margin: 8px 0 14px; min-height: 1em; }
+  .aviso--azul { border-color:#bfdbfe; background:#eff6ff; color:#1e3a8a; }
+  .rodape { font-size:.8rem; color: var(--suave); margin-top: 16px; text-align:center; }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="{{ url_for('static', filename='img/maxday-logo-horizontal.png') }}" alt="Max Day Hospital">
+  <div class="cartao">
+  {% if estado == 'invalido' %}
+    <h1>Link indisponível</h1>
+    <p>Este link de cadastro não vale mais. Peça um novo link à equipe do Max Day Hospital.</p>
+  {% elif estado == 'ok' %}
+    <h1 class="ok">Cadastro enviado</h1>
+    <p>Obrigado{{ (', ' ~ primeiro) if primeiro else '' }}! Seu cadastro foi enviado para aprovação da equipe do Max Day Hospital.
+      Quando for aprovado, você recebe um e-mail e já pode entrar no SGI com o seu <b>e-mail</b> e a <b>senha</b> que criou.</p>
+  {% elif estado == 'ok_medicos' %}
+    <h1 class="ok">Pedido enviado</h1>
+    <p>Obrigado{{ (', ' ~ primeiro) if primeiro else '' }}! Seu pedido para acrescentar médico(s) foi enviado para aprovação da
+      equipe do Max Day Hospital. Quando for aprovado, você recebe um e-mail e os médicos aparecem no seu acesso ao SGI.</p>
+  {% else %}
+    {% set modo = v.Modo or '' %}
+    <h1>Cadastro de secretária</h1>
+    <p>Comece pelo seu CPF. Se você ainda não tem cadastro, preencha seus dados; se já tem, pode pedir para acrescentar médicos.
+      Tudo passa por aprovação da equipe do Max Day Hospital.</p>
+    {% if erros %}<div class="erros" role="alert"><strong>Confira os dados:</strong><ul>{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+    <form method="post" autocomplete="on" novalidate id="form-cad">
+      <label class="oculto" aria-hidden="true">Site <input type="text" name="site" tabindex="-1" autocomplete="off"></label>
+      <input type="hidden" name="Modo" id="modo" value="{{ modo }}">
+      <div class="cpf-linha">
+        <label style="flex:1;margin:0">CPF *
+          <input type="text" name="CPF" id="cpf" value="{{ v.CPF or '' }}" required inputmode="numeric" maxlength="14"
+                 placeholder="000.000.000-00" data-url="{{ url_cpf }}" {% if modo %}readonly{% endif %}></label>
+        <button type="button" id="cpf-ok" class="btn-sec" {% if modo %}hidden{% endif %}>Continuar</button>
+        <button type="button" id="cpf-trocar" class="btn-sec btn-sec--claro" {% if not modo %}hidden{% endif %}>Trocar CPF</button>
+      </div>
+      <p class="cpf-msg" id="cpf-msg" aria-live="polite"></p>
+
+      <fieldset id="sec-novo" class="secao" {% if modo != 'novo' %}hidden disabled{% endif %}>
+        <div class="aviso" role="note"><b>Atenção:</b> preencha o seu <b>nome completo, sem abreviar</b> (como está no seu documento).
+          Cadastro com nome incompleto, apelido ou abreviado <b>não será aprovado</b>.</div>
+        <label>Nome completo *
+          <input type="text" name="Nome" value="{{ v.Nome or '' }}" required maxlength="255" autocomplete="name"
+                 placeholder="Ex.: MARIA JOSÉ DA SILVA SANTOS" style="text-transform:uppercase"></label>
+        <div class="dupla">
+          <label>Telefone (WhatsApp) *
+            <input type="tel" name="Telefone" value="{{ v.Telefone or '' }}" required inputmode="tel" maxlength="16"
+                   placeholder="(81) 99999-9999" autocomplete="tel"></label>
+          <label>E-mail *
+            <input type="email" name="Email" value="{{ v.Email or '' }}" required maxlength="100" autocomplete="email"></label>
+        </div>
+        <div class="dupla">
+          <label>Crie uma senha * <small>(8+ caracteres, letras e números)</small>
+            <input type="password" name="Senha" required minlength="8" autocomplete="new-password"></label>
+          <label>Repita a senha *
+            <input type="password" name="Senha2" required minlength="8" autocomplete="new-password"></label>
+        </div>
+      </fieldset>
+
+      <fieldset id="sec-existe" class="secao" {% if modo != 'medicos' %}hidden disabled{% endif %}>
+        <div class="aviso aviso--azul" role="note">Encontramos o seu cadastro. Para acrescentar médicos, confirme com a
+          <b>senha com que você entra no SGI</b> e escolha os médicos abaixo. O pedido passa por aprovação.</div>
+        <label>Sua senha do SGI *
+          <input type="password" name="SenhaAtual" required autocomplete="current-password"></label>
+      </fieldset>
+
+      <div id="sec-medicos" {% if not modo %}hidden{% endif %}>
+      <label for="busca-med" id="rot-med">{{ 'Médico(s) que você quer acrescentar' if modo == 'medicos' else 'Médico(s) de quem você é secretária' }} * <small>(pode marcar mais de um)</small></label>
+      <div class="meds">
+        <input type="search" id="busca-med" placeholder="Digite ao menos 3 letras do nome do médico" autocomplete="off"
+               data-url="{{ url_busca }}">
+        <div class="meds__lista" id="lista-med" hidden></div>
+      </div>
+      <div class="chips" id="sel-med" aria-live="polite">
+        {% for m in v.Medicos or [] %}
+        <span class="chip" data-cod="{{ m.MedicoCod }}">{{ m.MedicoNome }}<input type="hidden" name="Medicos" value="{{ m.MedicoCod }}">
+          <button type="button" aria-label="Remover {{ m.MedicoNome }}">×</button></span>
+        {% endfor %}
+      </div>
+      <p class="meds__sel" id="sel-vazio">Nenhum médico selecionado.</p>
+      <button type="submit" id="enviar">{{ 'Pedir médico(s)' if modo == 'medicos' else 'Enviar cadastro' }}</button>
+      </div>
+    </form>
+    <script>
+      (function () {
+        var busca = document.getElementById('busca-med'), lista = document.getElementById('lista-med'),
+            sel = document.getElementById('sel-med'), vazio = document.getElementById('sel-vazio'), tempo = null, seq = 0;
+        function escolhidos() { return Array.prototype.map.call(sel.querySelectorAll('.chip'), function (c) { return c.dataset.cod; }); }
+        function atualizar() { vazio.style.display = sel.querySelector('.chip') ? 'none' : ''; }
+        function adicionar(m) {
+          if (escolhidos().indexOf(String(m.MedicoCod)) >= 0) return;
+          var c = document.createElement('span'); c.className = 'chip'; c.dataset.cod = m.MedicoCod;
+          c.appendChild(document.createTextNode(m.MedicoNome));
+          var h = document.createElement('input'); h.type = 'hidden'; h.name = 'Medicos'; h.value = m.MedicoCod; c.appendChild(h);
+          var b = document.createElement('button'); b.type = 'button'; b.textContent = '×'; b.setAttribute('aria-label', 'Remover ' + m.MedicoNome);
+          c.appendChild(b); sel.appendChild(c); atualizar();
+        }
+        sel.addEventListener('click', function (e) { if (e.target.tagName === 'BUTTON') { e.target.parentNode.remove(); atualizar(); } });
+        function mostrar(itens, q) {
+          lista.innerHTML = '';
+          if (!itens.length) { var p = document.createElement('div'); p.className = 'meds__nada';
+            p.textContent = 'Nenhum médico encontrado com "' + q + '".'; lista.appendChild(p); }
+          var ja = escolhidos();
+          itens.forEach(function (m) {
+            var i = document.createElement('button'); i.type = 'button'; i.className = 'meds__item';
+            i.textContent = (ja.indexOf(String(m.MedicoCod)) >= 0 ? '✓ ' : '+ ') + m.MedicoNome;
+            i.addEventListener('click', function () { adicionar(m); busca.value = ''; lista.hidden = true; busca.focus(); });
+            lista.appendChild(i);
+          });
+          lista.hidden = false;
+        }
+        busca.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+        busca.addEventListener('input', function () {
+          clearTimeout(tempo);
+          var q = busca.value.trim();
+          if (q.replace(/\s/g, '').length < 3) { lista.hidden = true; lista.innerHTML = ''; return; }
+          tempo = setTimeout(function () {
+            var meu = ++seq;
+            fetch(busca.dataset.url + '?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); })
+              .then(function (j) { if (meu === seq) mostrar(j.itens || [], q); }).catch(function () {});
+          }, 250);
+        });
+        atualizar();
+
+        var cpf = document.getElementById('cpf'), ok = document.getElementById('cpf-ok'), trocar = document.getElementById('cpf-trocar'),
+            msg = document.getElementById('cpf-msg'), modo = document.getElementById('modo'), enviar = document.getElementById('enviar'),
+            rot = document.getElementById('rot-med');
+        cpf.addEventListener('input', function () {
+          var d = cpf.value.replace(/\D/g, '').slice(0, 11), f = d;
+          if (d.length > 9) f = d.slice(0,3)+'.'+d.slice(3,6)+'.'+d.slice(6,9)+'-'+d.slice(9);
+          else if (d.length > 6) f = d.slice(0,3)+'.'+d.slice(3,6)+'.'+d.slice(6);
+          else if (d.length > 3) f = d.slice(0,3)+'.'+d.slice(3);
+          cpf.value = f;
+        });
+        function secao(qual) {
+          [['sec-novo', 'novo'], ['sec-existe', 'medicos']].forEach(function (x) {
+            var el = document.getElementById(x[0]), on = qual === x[1];
+            el.hidden = !on; el.disabled = !on;
+          });
+          document.getElementById('sec-medicos').hidden = !qual;
+          modo.value = qual || '';
+          cpf.readOnly = !!qual; ok.hidden = !!qual; trocar.hidden = !qual;
+          enviar.textContent = qual === 'medicos' ? 'Pedir médico(s)' : 'Enviar cadastro';
+          rot.firstChild.nodeValue = (qual === 'medicos' ? 'Médico(s) que você quer acrescentar' : 'Médico(s) de quem você é secretária') + ' * ';
+        }
+        function consultar() {
+          var d = cpf.value.replace(/\D/g, '');
+          if (d.length !== 11) { msg.textContent = 'Informe os 11 números do CPF.'; return; }
+          msg.textContent = 'Consultando…'; ok.disabled = true;
+          var fd = new FormData(); fd.append('cpf', d);
+          fetch(cpf.dataset.url, { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (j) {
+            ok.disabled = false;
+            if (j.estado === 'cpf_invalido') { msg.textContent = 'CPF inválido. Confira os números.'; return; }
+            if (j.estado === 'pendente') { msg.textContent = 'Já existe um cadastro com este CPF aguardando aprovação. Aguarde o e-mail da equipe.'; return; }
+            if (j.estado === 'existe') { msg.textContent = ''; secao('medicos'); return; }
+            if (j.estado === 'novo') { msg.textContent = 'CPF sem cadastro: preencha seus dados.'; secao('novo'); return; }
+            msg.textContent = 'Não foi possível consultar agora. Tente de novo.';
+          }).catch(function () { ok.disabled = false; msg.textContent = 'Não foi possível consultar agora. Tente de novo.'; });
+        }
+        ok.addEventListener('click', consultar);
+        cpf.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (!cpf.readOnly) consultar(); } });
+        trocar.addEventListener('click', function () { secao(''); msg.textContent = ''; cpf.focus(); });
+      })();
+    </script>
+  {% endif %}
+  </div>
+  <p class="rodape">Max Day Hospital · seus dados são usados só para o seu acesso ao SGI.</p>
+</main>
+</body>
+</html>

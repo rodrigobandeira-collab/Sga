@@ -52,7 +52,7 @@
 
   <section class="bloco">
     <header class="bloco__head"><span class="bloco__n">1</span><h2 class="bloco__titulo">Cadastro</h2>
-      <span class="bloco__nota">Campos com * são obrigatórios para o pagamento</span></header>
+      <span class="bloco__nota">Pode salvar aos poucos: os campos com * são exigidos para o orçamento e o pagamento</span></header>
     <div class="bloco__grid">
       <label class="campo campo--full"><span class="campo__label">Nome completo <b class="req">*</b></span>
         <span style="display:flex;gap:8px">
@@ -60,11 +60,11 @@
         <button class="btn" type="button" data-salvar-nome="{{ url_for('particular.nome', sid=sid) }}"
                 title="Grava só o nome, sem exigir os outros dados">Salvar só o nome</button></span></label>
       <label class="campo"><span class="campo__label">Data de nascimento <b class="req">*</b></span>
-        <input class="field" type="date" name="Nascimento" value="{{ v.Nascimento or '' }}" required></label>
+        <input class="field" type="date" name="Nascimento" value="{{ v.Nascimento or '' }}"></label>
       <label class="campo"><span class="campo__label">RG <b class="req">*</b></span>
-        <input class="field field--mono" type="text" name="RG" value="{{ v.RG or '' }}" required maxlength="30" data-mascara="maiusculas"></label>
+        <input class="field field--mono" type="text" name="RG" value="{{ v.RG or '' }}" maxlength="30" data-mascara="maiusculas"></label>
       <label class="campo"><span class="campo__label">CPF <b class="req">*</b></span>
-        <input class="field field--mono" type="text" name="CPF" value="{{ v.CPF or '' }}" required inputmode="numeric"
+        <input class="field field--mono" type="text" name="CPF" value="{{ v.CPF or '' }}" inputmode="numeric"
                maxlength="14" placeholder="000.000.000-00" data-mascara="cpf"></label>
       <label class="campo"><span class="campo__label">Sexo <b class="req" id="sexo-req" hidden>*</b></span>
         <select class="field" name="Sexo" id="campo-sexo">
@@ -82,12 +82,12 @@
       <input type="hidden" name="cep_bairro" value="{{ v.cep_bairro or '' }}">
       <input type="hidden" name="cep_ibge" value="{{ v.cep_ibge or '' }}">
       <label class="campo campo--full"><span class="campo__label">Nome da mãe <b class="req">*</b></span>
-        <input class="field" type="text" name="NomeMae" value="{{ v.NomeMae or '' }}" required maxlength="255" data-mascara="maiusculas"></label>
+        <input class="field" type="text" name="NomeMae" value="{{ v.NomeMae or '' }}" maxlength="255" data-mascara="maiusculas"></label>
       <label class="campo"><span class="campo__label">CEP <b class="req">*</b> <small data-cep-estado style="font-weight:400"></small></span>
-        <input class="field field--mono" type="text" name="CEP" value="{{ v.CEP or '' }}" required inputmode="numeric"
+        <input class="field field--mono" type="text" name="CEP" value="{{ v.CEP or '' }}" inputmode="numeric"
                maxlength="9" placeholder="00000-000" data-cep-para="Endereco" data-mascara="cep"></label>
       <label class="campo campo--full"><span class="campo__label">Endereço (rua, número, complemento, bairro, cidade) <b class="req">*</b></span>
-        <input class="field" type="text" name="Endereco" value="{{ v.Endereco or '' }}" required maxlength="400"></label>
+        <input class="field" type="text" name="Endereco" value="{{ v.Endereco or '' }}" maxlength="400"></label>
       <label class="campo"><span class="campo__label">E-mail <b class="req" id="email-req" hidden>*</b></span>
         <input class="field" type="email" name="Email" value="{{ v.Email or '' }}" maxlength="200"
                placeholder="se o paciente não tiver, deixe vazio"></label>

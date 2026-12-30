@@ -1,0 +1,154 @@
+{% extends "base_sga.html" %}
+{% set active = 'configuracoes' if tem_config else 'aprovar_secretarias' %}
+{% set cf_ativa = 'cadastros_secretaria' %}
+{% block title %}Cadastros de secretárias · SGI Saúde Integrada{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/sga-config-v2.css') }}">
+<style>
+  .cs-link { display:flex; gap:8px; align-items:center; flex-wrap:wrap; background: var(--surface); border:1px solid var(--border);
+             border-radius:10px; padding:12px 14px; margin: 0 0 18px; }
+  .cs-link input { flex:1; min-width: 260px; font-family: var(--font-mono, monospace); font-size: 12.5px; }
+  .cs-card { background: var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px; margin: 0 0 12px; }
+  .cs-card__topo { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  .cs-card__sub { font-size: 12px; color: var(--label); }
+  .cs-grid { display:grid; grid-template-columns: minmax(240px, 1.4fr) minmax(200px, 1fr); gap: 12px 18px; }
+  .cs-grid label.cs-campo { display:flex; flex-direction:column; gap:4px; font-size:12px; color: var(--ink-3); }
+  .cs-ops { display:flex; flex-direction:column; gap:4px; font-size:13px; }
+  .cs-ops label { display:flex; gap:6px; align-items:center; }
+  .cs-tit { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--label); margin: 0 0 4px; }
+  .cs-acoes { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+  .cs-recusa { display:flex; gap:8px; flex:1; min-width: 260px; }
+  .cs-recusa input { flex:1; }
+  .cs-tab { width:100%; border-collapse: collapse; background: var(--surface); border:1px solid var(--border); border-radius:10px; overflow:hidden; font-size:13px; }
+  .cs-tab th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color: var(--label); background: var(--surface-2); padding:8px 10px; }
+  .cs-tab td { padding:8px 10px; border-top:1px solid var(--divider, #eef0f3); vertical-align: top; }
+  .cs-st { font-weight:600; } .cs-st--A { color:#166534; } .cs-st--R { color:#b91c1c; }
+  .cs-tipo { display:inline-block; font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; border-radius:999px;
+             padding:2px 8px; margin-right:6px; background:#ecfdf5; color:#166534; }
+  .cs-tipo--M { background:#eff6ff; color:#1d4ed8; }
+  .cs-vazio { color: var(--label); padding: 10px 0 18px; }
+  @media (max-width: 800px) { .cs-grid { grid-template-columns: minmax(0, 1fr); } }
+</style>
+{% endblock %}
+
+{% block header %}{% endblock %}
+
+{% block content %}
+<div class="cf">
+{% if tem_config %}{% include 'partials/config_nav.html' %}{% endif %}
+<div class="cf-area">
+<header class="cf-topo">
+  <div class="cf-topo__txt">
+    <span class="cf-topo__grupo">Acesso</span>
+    <h1 class="cf-topo__titulo">Cadastros de secretárias</h1>
+    <p class="cf-topo__desc">Envie o link para a secretária. Ela informa nome completo, telefone, e-mail, cria a senha e marca
+      os médicos de quem é responsável. Ao aprovar, o SGI cria o usuário com o perfil <b>Secretária</b>, login = e-mail
+      e a senha que ela criou, já com o vínculo aos médicos. Confira se o nome está completo antes de aprovar.</p>
+  </div>
+</header>
+<div class="cf-corpo">
+
+<div class="cs-link">
+  <b>Link de cadastro</b>
+  <input class="field" id="csLink" value="{{ link }}" readonly onclick="this.select()">
+  <button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('csLink').value).then(function(){ this.textContent='Copiado'; }.bind(this))">Copiar</button>
+  <form method="post" action="{{ url_for('cadastro_secretaria.novo_link') }}"
+        onsubmit="return confirm('Gerar um novo link? O link atual deixa de funcionar.')">
+    <button class="btn" type="submit" title="Use se o link foi parar onde não devia">Gerar novo link</button>
+  </form>
+</div>
+
+{% if tem_config %}
+<details class="cs-card" style="margin-bottom:18px">
+  <summary><b>Quem aprova</b> <span class="cs-card__sub">— quem tem Configurações aprova sempre; aqui você libera outras pessoas</span></summary>
+  <div style="margin-top:10px">
+    {% for a in aprovadores %}
+    <form method="post" action="{{ url_for('cadastro_secretaria.aprovador') }}" style="display:flex;gap:8px;align-items:center;margin:0 0 6px">
+      <input type="hidden" name="UsuarioID" value="{{ a.UsuarioID }}"><input type="hidden" name="acao" value="remover">
+      <span>{{ a.Nome }} <span class="cs-card__sub">{{ a.Login or '' }}</span></span>
+      <button class="btn" type="submit" style="margin-left:auto">Remover</button>
+    </form>
+    {% else %}<p class="cs-card__sub">Ninguém além de quem tem Configurações.</p>{% endfor %}
+    <form method="post" action="{{ url_for('cadastro_secretaria.aprovador') }}" style="display:flex;gap:8px;margin-top:10px">
+      <select class="field" name="UsuarioID" required style="flex:1">
+        <option value="">Escolha o usuário…</option>
+        {% for u in usuarios %}<option value="{{ u.UsuarioID }}">{{ u.Nome }}{% if u.Login %} ({{ u.Login }}){% endif %}</option>{% endfor %}
+      </select>
+      <button class="btn btn--primary" type="submit">Liberar para aprovar</button>
+    </form>
+  </div>
+</details>
+{% endif %}
+
+<h2 class="cs-tit">Aguardando aprovação ({{ pendentes|length }})</h2>
+{% if not pendentes %}<p class="cs-vazio">Nenhum cadastro aguardando.</p>{% endif %}
+{% for r in pendentes %}
+<div class="cs-card">
+  <div class="cs-card__topo">
+    <div><span class="cs-tipo cs-tipo--{{ r.Tipo or 'N' }}">{{ 'Acrescentar médico(s)' if r.Tipo == 'M' else 'Cadastro novo' }}</span>
+      <b>{{ r.Nome }}</b>
+      <div class="cs-card__sub">{% if r.CPF %}CPF {{ r.CPF[:3] }}.{{ r.CPF[3:6] }}.{{ r.CPF[6:9] }}-{{ r.CPF[9:] }} · {% endif %}{{ r.Email }} · {{ r.Telefone }} · enviado em {{ r.CriadoEm.strftime('%d/%m/%Y %H:%M') }}</div></div>
+    <span class="cs-card__sub">nº {{ r.CadastroID }}</span>
+  </div>
+  <form method="post" action="{{ url_for('cadastro_secretaria.aprovar', cid=r.CadastroID) }}" id="csA{{ r.CadastroID }}"></form>
+  <div class="cs-grid">
+    <div>
+      {% if r.Tipo == 'M' %}
+      <p class="cs-tit">Já é secretária de</p>
+      <div class="cs-card__sub" style="margin-bottom:8px">{{ (r.MedicosAtuais or [])|map(attribute='MedicoNome')|join(', ') or '—' }}</div>
+      <p class="cs-tit" style="margin-top:10px">Pede para acrescentar</p>
+      {% else %}
+      <label class="cs-campo">Nome completo (corrija se precisar)
+        <input class="field" form="csA{{ r.CadastroID }}" name="Nome" value="{{ r.Nome }}" maxlength="255" required style="text-transform:uppercase"></label>
+      <p class="cs-tit" style="margin-top:10px">Médicos</p>
+      {% endif %}
+      <div class="cs-ops">
+        {% for m in r.MedicosLista %}
+        <label><input type="checkbox" form="csA{{ r.CadastroID }}" name="Medicos" value="{{ m.MedicoCod }}" checked> {{ m.MedicoNome }}</label>
+        {% endfor %}
+      </div>
+    </div>
+    <div>
+      <p class="cs-tit">Marcas <span style="text-transform:none;letter-spacing:0">(sugeridas pelas guias dos médicos)</span></p>
+      <div class="cs-ops">
+        {% for m in marcas %}
+        <label><input type="checkbox" form="csA{{ r.CadastroID }}" name="Marcas" value="{{ m }}" {% if m in r.MarcasSugeridas %}checked{% endif %}>
+          {{ 'Geral (MAX DAY HOSPITAL)' if m == 'MAX DAY HOSPITAL' else 'Oftalmo (MAX DAY OFTALMO)' }}</label>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  <div class="cs-acoes">
+    <button class="btn btn--primary" type="submit" form="csA{{ r.CadastroID }}"
+            onclick="return confirm({{ (('Acrescentar o(s) médico(s) marcado(s) a ' ~ r.Nome ~ '?') if r.Tipo == 'M' else ('Aprovar e criar o usuário de ' ~ r.Nome ~ '?'))|tojson|forceescape }})">{{ 'Aprovar e acrescentar' if r.Tipo == 'M' else 'Aprovar e criar usuário' }}</button>
+    <form class="cs-recusa" method="post" action="{{ url_for('cadastro_secretaria.recusar', cid=r.CadastroID) }}">
+      <input class="field" name="Motivo" maxlength="500" required placeholder="Motivo da recusa (vai por e-mail), ex.: nome incompleto">
+      <button class="btn" type="submit">Recusar</button>
+    </form>
+  </div>
+</div>
+{% endfor %}
+
+<h2 class="cs-tit" style="margin-top:22px">Analisados recentemente</h2>
+{% if not feitos %}<p class="cs-vazio">Nenhum ainda.</p>{% else %}
+<table class="cs-tab">
+  <thead><tr><th>Nome</th><th>E-mail</th><th>Médicos</th><th>Situação</th><th>Por</th></tr></thead>
+  <tbody>
+  {% for r in feitos %}
+  <tr>
+    <td>{{ r.Nome }}{% if r.Tipo == 'M' %}<div class="cs-card__sub">acrescentar médico(s)</div>{% endif %}</td><td>{{ r.Email }}</td>
+    <td>{{ r.MedicosLista|map(attribute='MedicoNome')|join(', ') }}</td>
+    <td><span class="cs-st cs-st--{{ r.Status }}">{{ 'Aprovado' if r.Status == 'A' else 'Recusado' }}</span>
+      {% if r.Motivo %}<div class="cs-card__sub">{{ r.Motivo }}</div>{% endif %}</td>
+    <td>{{ r.AnalisadoPor or '—' }}<div class="cs-card__sub">{{ r.AnalisadoEm.strftime('%d/%m/%Y %H:%M') if r.AnalisadoEm else '' }}</div></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+</div>
+</div>
+</div>
+{% endblock %}

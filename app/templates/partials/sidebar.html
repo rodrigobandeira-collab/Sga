@@ -96,6 +96,11 @@
     {'id': 'treinamento', 'modulo': 'Configuracoes', 'label': 'Portal de treinamento', 'icone': 'fa-graduation-cap', 'url': '/treinamento/'},
     {'id': 'trocar_senha', 'label': 'Minha conta', 'icone': 'fa-user-gear', 'url': '/trocar_senha'}
 ] %}
+{# Aprovar secretárias: quem tem Configurações ou foi liberado na tela (cadastro_secretaria). #}
+{% if pode_aprovar_secretaria is defined and pode_aprovar_secretaria() %}
+  {% set NAV_SISTEMA = NAV_SISTEMA[:-1] + [{'id': 'aprovar_secretarias', 'label': 'Aprovar secretárias', 'icone': 'fa-user-check',
+                                            'url': '/configuracoes/cadastros_secretaria/'}] + NAV_SISTEMA[-1:] %}
+{% endif %}
 
 {# Categoria à mostra: a da tela aberta, quando ela é de uma das duas (link
    direto para /central/mapa com o modo em Cirurgias não pode sumir com o item

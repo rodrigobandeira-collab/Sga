@@ -13,7 +13,8 @@
    — foi o que aconteceu com o Modo treinamento, que existia na página e não
    aparecia em lugar nenhum. Ao criar seção nova, crie o item junto. #}
 {% set _grupos = [
-     ('Acesso', [('usuarios', 'Usuários', none), ('perfis', 'Perfis', none)]),
+     ('Acesso', [('usuarios', 'Usuários', none), ('perfis', 'Perfis', none),
+                 ('cadastros_secretaria', 'Cadastros de secretárias', '/configuracoes/cadastros_secretaria/')]),
      ('Cadastros', [('profissionais', 'Profissionais', none),
                     ('convenios', 'Convênios', url_for('configuracoes.convenios')),
                     ('tipos_anexo', 'Tipos de anexo', url_for('configuracoes.tipos_anexo')),

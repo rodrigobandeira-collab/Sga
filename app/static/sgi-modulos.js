@@ -1,4 +1,4 @@
-/* Menu de módulos: atalho para os outros sistemas do hospital (SGI, SGI Saúde Integrada, RH, Notas fiscais, Repasse).
+/* Menu de módulos: atalho para os outros sistemas do hospital (SGI, SGI Saúde Integrada, RH, Notas fiscais, Repasse, BI).
  *
  * O MESMO arquivo (e o sgi-modulos.css e o sgi_modulos.py) fica em cada sistema: SGI (Cirurgia), SGI Saúde Integrada,
  * RH, Consulta NF e Repasse Médico. Quem muda a lista muda nos cinco (cópia idêntica).
@@ -23,7 +23,9 @@
     { id: 'nf', nome: 'Notas fiscais', desc: 'Notas recebidas, aprovação e crédito', sigla: 'NF', cor: '#c2620a',
       url: 'http://192.168.1.90:5004/', obs: 'Só na rede do hospital' },
     { id: 'repasse', nome: 'Repasse Médico', desc: 'Repasse, notas e pagamentos dos médicos', sigla: 'RM', cor: '#b8324a',
-      url: 'https://medicos.maxdayhospital.com/' }
+      url: 'https://medicos.maxdayhospital.com/' },
+    { id: 'bi', nome: 'BI', desc: 'Painéis e indicadores (Metabase)', sigla: 'BI', cor: '#2f6f3e',
+      url: 'http://192.168.1.11:3021/', obs: 'Só na rede do hospital' }
   ];
   var atual = eu.getAttribute('data-atual') || '';
   var ir = eu.getAttribute('data-ir') || '';

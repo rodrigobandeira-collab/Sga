@@ -73,7 +73,7 @@ def dados(sid):
 
     erros = []
     if request.method == "POST":
-        d, erros = fp.validar(request.form)
+        d, erros = fp.validar(request.form, parcial=True)
         plano = None
         if not erros:
             # Guia sem prontuário: CPF achado no MV liga o prontuário escolhido;

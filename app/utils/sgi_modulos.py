@@ -38,6 +38,7 @@ MODULOS = {
     'rh': 'https://rh.maxdayhospital.com',
     'nf': 'http://192.168.1.90:5004',
     'repasse': 'https://medicos.maxdayhospital.com',
+    'bi': 'http://192.168.1.11:3021',  # porta de entrada do Metabase (bi-maxday/deploy/srv11/bi_sso): o Metabase não tem SSO
 }
 VALIDADE = 60          # segundos que o passe vale
 PENDENTE_SEG = 600     # quanto tempo a ligação da conta espera o login com senha
@@ -46,7 +47,7 @@ CENTRAL = 'sgi'        # o login central: o SGI (Cirurgia) confere a senha do MV
 COOKIE_DICA = 'sgi_central'      # "este navegador entra pelo login central" (só "1", nenhum dado da pessoa)
 COOKIE_IR = 'sgi_central_ir'     # no login central: para qual sistema voltar depois de entrar (assinado, 10 min)
 DICA_SEG = 180 * 86400
-NOMES = {'sgi': 'SGI', 'sgi-saude': 'SGI Saúde Integrada', 'rh': 'RH', 'nf': 'Notas fiscais', 'repasse': 'Repasse Médico'}
+NOMES = {'sgi': 'SGI', 'sgi-saude': 'SGI Saúde Integrada', 'rh': 'RH', 'nf': 'Notas fiscais', 'repasse': 'Repasse Médico', 'bi': 'BI'}
 _lock = threading.Lock()
 
 
