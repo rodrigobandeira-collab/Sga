@@ -109,6 +109,32 @@ def dados(sid):
                            campos=fp.CAMPOS, proximo=proximo)
 
 
+@bp.route("/<sid>/nome", methods=["POST"])
+@login_required
+@perfil_required("Autorizacao", "AutorizacaoOrientador", "FluxoParticular")
+def nome(sid):
+    """Corrige só o nome do paciente, sem exigir os outros dados (Completar dados)."""
+    if not _tem_geral():
+        flash("Seu usuário não tem acesso ao Geral (MAX DAY HOSPITAL).", "error")
+        return redirect(url_for("core.index"))
+    sid = (sid or "").strip().upper()
+    fp.garantir()
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        existe = fp.ler(cur, sid)
+    finally:
+        cur.close()
+        conn.close()
+    if not existe:
+        flash(f"A guia {sid} não é do Fluxo Particular.", "error")
+        return redirect(url_for("autorizacao.fluxo_particular"))
+    uid, usuario = _usuario()
+    ok, msg = fp.salvar_nome(sid, request.form.get("NomeCompleto"), usuario_id=uid, usuario_nome=usuario)
+    flash(msg, "success" if ok else "error")
+    return redirect(url_for("particular.dados", sid=sid, proximo=request.form.get("proximo") or None))
+
+
 @bp.route("/<sid>/contatos", methods=["POST"])
 @login_required
 @perfil_required("Autorizacao", "AutorizacaoOrientador", "FluxoParticular")

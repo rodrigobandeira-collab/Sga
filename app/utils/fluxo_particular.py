@@ -505,6 +505,61 @@ def salvar_dados(sid, d, usuario_id=None, usuario_nome=None, pelo_paciente=False
         conn.close()
 
 
+def salvar_nome(sid, nome, usuario_id=None, usuario_nome=None):
+    """Corrige só o nome do paciente (Completar dados, sem exigir os demais campos).
+    Vale para a guia, o cadastro do Fluxo Particular e o nome provisório do
+    paciente sem cadastro; aviso no MV ainda sem paciente leva o nome novo.
+    Não mexe no cadastro do paciente no MV. Devolve (ok, mensagem)."""
+    nome = " ".join(str(nome or "").split()).upper()[:255]
+    if len(nome) < 3:
+        return False, "Informe o nome completo."
+    garantir()
+    conn = get_mysql_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT MAX(PacienteNome) AS n, MAX(PacienteID) AS p FROM solicitacoes WHERE SolicitacaoID=%s", (sid,))
+        r = cur.fetchone() or {}
+        antes = r.get("n") or ""
+        if antes.strip().upper() == nome:
+            return True, "O nome já estava assim."
+        cur.execute("SET @usuario_id = %s", (usuario_id or 0,))
+        cur.execute("UPDATE particular_geral SET NomeCompleto=%s WHERE SolicitacaoID=%s", (nome, sid))
+        cur.execute("UPDATE solicitacoes SET PacienteNome=%s WHERE SolicitacaoID=%s", (nome, sid))
+        from app.utils import paciente_sem_cadastro as _psc
+        _psc.atualizar_nome(cur, sid, nome)
+        psc = _psc.ler(cur, sid)
+        extra = ""
+        if psc and psc.get("CdAviso") and not psc.get("CdPacienteMV") and not str(r.get("p") or "").strip():
+            try:
+                from conexao_mv import get_mv_connection
+                mc = get_mv_connection()
+                mcur = mc.cursor()
+                try:
+                    mcur.execute("""UPDATE DBAMV.AVISO_CIRURGIA SET NM_PACIENTE = :n
+                                     WHERE CD_AVISO_CIRURGIA = :a AND CD_PACIENTE IS NULL""",
+                                 n=nome[:60], a=int(psc["CdAviso"]))
+                    if mcur.rowcount:
+                        extra = f" Aviso {psc['CdAviso']} do MV atualizado."
+                    mc.commit()
+                finally:
+                    mcur.close()
+                    mc.close()
+            except Exception as e:
+                print(f"[PARTICULAR] nome no aviso de {sid}: {e}")
+                extra = f" Atenção: o aviso {psc['CdAviso']} do MV não foi atualizado ({str(e).splitlines()[0]})."
+        elif str(r.get("p") or "").strip():
+            extra = " O cadastro do paciente no MV não foi alterado."
+        cur.execute("""INSERT INTO auditoria (SolicitacaoID, UsuarioID, Modulo, Acao, Descricao, Origem)
+                       VALUES (%s, %s, 'Solicitacao', 'UPDATE', %s, 'SGC')""",
+                    (sid, usuario_id, f"Nome do paciente corrigido por {usuario_nome or 'Usuário'} no Fluxo Particular "
+                                      f"(antes: {antes or '—'}; agora: {nome}).{extra}"[:1000]))
+        conn.commit()
+        return True, "Nome do paciente atualizado." + extra
+    finally:
+        cur.close()
+        conn.close()
+
+
 # ------------------------------------------- prontuário do MV pelo CPF (Completar dados)
 
 def pacientes_mv_por_cpf(cpf, limite=5):

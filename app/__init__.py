@@ -269,6 +269,22 @@ def create_app(config_class=Config):
     from app.routes.auth import init_context_processors
     init_context_processors(app)
 
+    # Menu de módulos (atalho para os outros sistemas do hospital): só a equipe, nas telas com o menu lateral.
+    # Médico e modo demonstração ficam de fora.
+    from flask import session as _sess, url_for as _url_for
+    from flask_login import current_user as _cu
+    from app.utils import sgi_modulos, sso_sgc as _sso
+    sgi_modulos.registrar(
+        app, "sgi", "#sidebar .sidebar__brand|depois", 'id="sidebar"',
+        lambda: bool(_cu.is_authenticated and _sess.get("tipo_usuario") != "medico" and not _demo.ativo()),
+        lambda n: _url_for("static", filename=n), app.static_folder,
+        sso={"segredo": "" if _demo.ativo() else os.getenv("SGI_SSO_SEGREDO", ""), "pasta": os.path.join(os.path.dirname(base_dir), "instance", "sso"),
+             "quem": lambda: _sso.quem(), "achar": lambda i: _sso.achar(i), "logar": lambda c: _sso.logar(c),
+             "url_login": lambda: _url_for("auth.login"), "completar": lambda i: _sso.completar(i),
+             "login_endpoint": "auth.login", "inicio": lambda: _url_for("core.index"), "sair": lambda: _sso.sair()},
+        liberados=os.getenv("SGI_MODULOS_LIBERADOS", ""),
+        central=os.getenv("SGI_LOGIN_CENTRAL", "") == "1" and not _demo.ativo())
+
     # Modo treinamento: liga o resolvedor que manda as conexões do MV para o
     # ambiente de homologação de quem estiver treinando. Antes dos blueprints
     # porque as rotas já consultam o MV no primeiro acesso.

@@ -179,6 +179,15 @@ def _area_logada(pg):
         return False
 
 
+def _menu_ok(pg, espera=15000):
+    """O menu da área logada carregou (link do Histórico de Pedido)."""
+    try:
+        pg.wait_for_selector("a[data-href*='atd0021a.asp?ind_forma_abertura=H']", state="attached", timeout=espera)
+        return True
+    except Exception:
+        return False
+
+
 def _guardar_sessao(ctx):
     try:
         ARQ_SESSAO.parent.mkdir(exist_ok=True)
@@ -226,7 +235,9 @@ def sessao():
                     ctx, pg = _novo_contexto(nav, guardada=True)
                     pg.goto(AREA, wait_until="domcontentloaded", timeout=60000)
                     pg.wait_for_timeout(2000)
-                    if not _area_logada(pg):
+                    # Sessão vencida no portal ainda abre a URL da AreaLogada, mas sem o menu: sem o link
+                    # do Histórico de Pedido, a sessão não vale (em 28/12 os ciclos davam 10 timeouts de 30 s).
+                    if not _area_logada(pg) or not _menu_ok(pg):
                         ctx.close()
                         ctx = pg = None
                 except Exception:

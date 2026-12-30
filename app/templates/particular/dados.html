@@ -55,7 +55,10 @@
       <span class="bloco__nota">Campos com * são obrigatórios para o pagamento</span></header>
     <div class="bloco__grid">
       <label class="campo campo--full"><span class="campo__label">Nome completo <b class="req">*</b></span>
-        <input class="field" type="text" name="NomeCompleto" value="{{ v.NomeCompleto or '' }}" required maxlength="255" data-mascara="maiusculas"></label>
+        <span style="display:flex;gap:8px">
+        <input class="field" type="text" name="NomeCompleto" value="{{ v.NomeCompleto or '' }}" required maxlength="255" data-mascara="maiusculas" style="flex:1">
+        <button class="btn" type="button" data-salvar-nome="{{ url_for('particular.nome', sid=sid) }}"
+                title="Grava só o nome, sem exigir os outros dados">Salvar só o nome</button></span></label>
       <label class="campo"><span class="campo__label">Data de nascimento <b class="req">*</b></span>
         <input class="field" type="date" name="Nascimento" value="{{ v.Nascimento or '' }}" required></label>
       <label class="campo"><span class="campo__label">RG <b class="req">*</b></span>
@@ -101,6 +104,14 @@
   </div>
 </form>
 <form id="form-contatos" method="post" action="{{ url_for('particular.contatos', sid=sid) }}"></form>
+<script>
+  /* Só o nome: botão comum (não é o padrão do Enter), envia o formulário sem validar os outros campos. */
+  document.querySelector('[data-salvar-nome]').addEventListener('click', function () {
+    var f = this.closest('form'), campo = f.querySelector('[name="NomeCompleto"]');
+    if (!campo.value.trim()) { campo.focus(); return; }
+    f.noValidate = true; f.action = this.dataset.salvarNome; f.submit();
+  });
+</script>
 <script src="{{ url_for('static', filename='js/cep-endereco.js', v='20261223a') }}"></script>
 <script>
 /* CPF → paciente no MV (guia sem prontuário). */
